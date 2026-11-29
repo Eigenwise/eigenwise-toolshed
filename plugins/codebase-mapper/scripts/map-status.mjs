@@ -5,7 +5,14 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const CARD_DIRECTORY = ".claude/rules/map";
+export const INDEX_FILE = ".claude/rules/codebase-map.md";
 export const CARD_BYTE_LIMIT = 2560;
+// Git takes no abbreviation of a commit id shorter than four characters, and a SHA-256 id has 64.
+const COMMIT_ID_SHAPE = /^[0-9a-f]{4,64}$/i;
+const BRACE_ALTERNATIVES = /\{([^{}]*,[^{}]*)\}/;
+// Measured on Windows: 1024 pathspecs from one pattern still fit on a git command line and 2048 do not. A quarter of
+// that leaves room for a card with several such patterns, and no real card comes near it.
+const MOST_PATTERNS_FROM_ONE = 256;
 
 function unquote(text) {
   return text.trim().replace(/^["']|["']$/g, "");
@@ -26,8 +33,26 @@ function readBlockList(lines) {
   return items;
 }
 
+function braceDepthChange(character) {
+  if (character === "{") return 1;
+  return character === "}" ? -1 : 0;
+}
+
+// A brace that is never closed, or closed and never opened, is a typing mistake: every comma splits then, so the
+// mistake cannot swallow the pattern after it.
+function splitAtCommasOutsideBraces(text) {
+  const pieces = [""];
+  let braceDepth = 0;
+  for (const character of text) {
+    braceDepth += braceDepthChange(character);
+    if (character === "," && braceDepth === 0) pieces.push("");
+    else pieces[pieces.length - 1] += character;
+  }
+  return braceDepth === 0 ? pieces : text.split(",");
+}
+
 function readInlineList(text) {
-  return text.replace(/^\[|\]$/g, "").split(",").map(unquote).filter(Boolean);
+  return splitAtCommasOutsideBraces(text.replace(/^\[|\]$/g, "")).map(unquote).filter(Boolean);
 }
 
 function readPaths(lines) {
@@ -65,15 +90,39 @@ export function cardPathspec(glob) {
   return glob.includes("/") ? `:(glob)${glob}` : `:(glob)**/${glob}`;
 }
 
+function expandFirstBraceGroup(glob) {
+  const group = glob.match(BRACE_ALTERNATIVES);
+  if (!group) return [glob];
+  const before = glob.slice(0, group.index);
+  const after = glob.slice(group.index + group[0].length);
+  return group[1].split(",").map((alternative) => `${before}${alternative}${after}`);
+}
+
+// The host expands braces in a card's paths. A git pathspec reads them as plain characters, so each alternative
+// becomes a pattern of its own. Braces with no comma inside stay as written. So does a pattern that would become
+// more patterns than a git command line holds: this runs at every session start and must not hang there.
+export function expandBraces(glob) {
+  let patterns = [glob];
+  while (patterns.some((pattern) => BRACE_ALTERNATIVES.test(pattern))) {
+    patterns = [...new Set(patterns.flatMap(expandFirstBraceGroup))];
+    if (patterns.length > MOST_PATTERNS_FROM_ONE) return [glob];
+  }
+  return patterns;
+}
+
+function cardPathspecs(glob) {
+  return expandBraces(glob).map(cardPathspec).filter((pathspec) => pathspec !== null);
+}
+
 function classifyPatterns(paths) {
   return {
-    loadable: paths.filter((glob) => cardPathspec(glob) !== null),
-    neverLoaded: paths.filter((glob) => cardPathspec(glob) === null),
+    loadable: paths.filter((glob) => cardPathspecs(glob).length > 0),
+    neverLoaded: paths.filter((glob) => cardPathspecs(glob).length === 0),
   };
 }
 
 function matchesAnyFile(root, glob) {
-  const output = runGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "--", cardPathspec(glob)]);
+  const output = runGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "--", ...cardPathspecs(glob)]);
   return Boolean(output && output.trim());
 }
 
@@ -81,20 +130,42 @@ function isKnownCommit(root, sha) {
   return runGit(root, ["rev-parse", "--verify", "--quiet", `${sha}^{commit}`]) !== null;
 }
 
-function uncountableReason(root, verifiedAt) {
-  return isKnownCommit(root, verifiedAt)
-    ? "git could not count the commits"
-    : "verified-at is not a commit in this repository";
+function isAncestor(root, olderSha, newerSha) {
+  return runGit(root, ["merge-base", "--is-ancestor", olderSha, newerSha]) !== null;
+}
+
+const STAMP_MISSING = "missing";
+const STAMP_ON_THIS_HISTORY = "on this history";
+const STAMP_ON_ANOTHER_HISTORY = "on another history";
+const STAMP_NOT_HELD_HERE = "a commit id this repository does not hold";
+const STAMP_NEVER_A_COMMIT = "never a commit";
+
+// A commit id this repository does not hold can still be a real one: a branch commit that was squashed away never
+// reaches a fresh clone. Anything else that git cannot resolve was never a commit.
+function stampStanding(root, verifiedAt) {
+  if (!verifiedAt) return STAMP_MISSING;
+  if (isAncestor(root, verifiedAt, "HEAD")) return STAMP_ON_THIS_HISTORY;
+  if (isKnownCommit(root, verifiedAt)) return STAMP_ON_ANOTHER_HISTORY;
+  return COMMIT_ID_SHAPE.test(verifiedAt) ? STAMP_NOT_HELD_HERE : STAMP_NEVER_A_COMMIT;
 }
 
 function noPathsReason(neverLoaded) {
   return neverLoaded.length > 0 ? "only patterns the host never loads (a ./ pattern)" : "no paths";
 }
 
-function staleReason(root, { paths, neverLoaded, verifiedAt, commits }) {
+const REASON_FOR_STAMP = {
+  [STAMP_MISSING]: "no verified-at",
+  [STAMP_NEVER_A_COMMIT]: "verified-at is not a commit id",
+  [STAMP_NOT_HELD_HERE]: "verified-at is not a commit in this repository",
+};
+
+function uncountedReason(commits) {
+  return commits === null ? "git could not count the commits" : null;
+}
+
+function staleReason({ paths, neverLoaded, standing, commits }) {
   if (paths.length === 0) return noPathsReason(neverLoaded);
-  if (commits !== null) return null;
-  return verifiedAt ? uncountableReason(root, verifiedAt) : "no verified-at";
+  return REASON_FOR_STAMP[standing] ?? uncountedReason(commits);
 }
 
 function cardFilePath(fileName) {
@@ -107,6 +178,7 @@ function commitList(root, args) {
 }
 
 // --follow keeps a rename from looking like a new card: a rename adds no verified-at line, only the path changes.
+// -G also matches the commit that removed the line, so this is only asked for a card that carries a stamp.
 function stampCommit(root, fileName) {
   const args = ["log", "-1", "--follow", "--format=%H", "-G^verified-at:", "--", cardFilePath(fileName)];
   return commitList(root, args)[0] ?? null;
@@ -119,25 +191,25 @@ function commitsTouchingCardSince(root, fileName, sha) {
 // A merge commit is not counted: it only joins commits that are counted on their own side.
 // A commit that changed the card together with its area vouches for itself only. The stamp vouches for what came before it.
 function countCommitsSince(root, fileName, sha, paths) {
-  const areaCommits = runGit(root, ["rev-list", "--no-merges", `${sha}..HEAD`, "--", ...paths.map(cardPathspec)]);
+  const areaCommits = runGit(root, ["rev-list", "--no-merges", `${sha}..HEAD`, "--", ...paths.flatMap(cardPathspecs)]);
   if (areaCommits === null) return null;
   const commitsWithCard = new Set(commitsTouchingCardSince(root, fileName, sha));
   return areaCommits.split("\n").filter((commit) => commit && !commitsWithCard.has(commit)).length;
 }
 
-function isAncestor(root, olderSha, newerSha) {
-  return runGit(root, ["merge-base", "--is-ancestor", olderSha, newerSha]) !== null;
-}
+const STANDINGS_COUNTED_FROM_THE_CARD_COMMIT = [STAMP_ON_ANOTHER_HISTORY, STAMP_NOT_HELD_HERE];
 
-// A stamp counts only when it is on this history, so two clones agree. Otherwise the last commit that moved the stamp does.
-function countingBase(root, fileName, verifiedAt) {
-  if (verifiedAt && isAncestor(root, verifiedAt, "HEAD")) return { sha: verifiedAt, source: "verified-at" };
+// A stamp counts only when it is on this history, so two clones agree. A stamp that is a commit somewhere else is
+// counted from the last commit that moved the stamp. A card with no stamp, or one that was never a commit, is not counted.
+function countingBase(root, fileName, verifiedAt, standing) {
+  if (standing === STAMP_ON_THIS_HISTORY) return { sha: verifiedAt, source: "verified-at" };
+  if (!STANDINGS_COUNTED_FROM_THE_CARD_COMMIT.includes(standing)) return null;
   const stamped = stampCommit(root, fileName);
   return stamped ? { sha: stamped, source: "card-commit" } : null;
 }
 
-function countCardCommits(root, fileName, verifiedAt, paths) {
-  const base = paths.length > 0 ? countingBase(root, fileName, verifiedAt) : null;
+function countCardCommits(root, fileName, { verifiedAt, standing }, paths) {
+  const base = paths.length > 0 ? countingBase(root, fileName, verifiedAt, standing) : null;
   const commits = base ? countCommitsSince(root, fileName, base.sha, paths) : null;
   return { commits, countedFrom: commits === null ? null : base.source };
 }
@@ -146,14 +218,14 @@ export function assessCard(root, fileName) {
   const filePath = join(root, CARD_DIRECTORY, fileName);
   const { paths: declaredPaths, verifiedAt } = parseCard(readFileSync(filePath, "utf8"));
   const { loadable: paths, neverLoaded } = classifyPatterns(declaredPaths);
-  const { commits, countedFrom } = countCardCommits(root, fileName, verifiedAt, paths);
-  const reason = staleReason(root, { paths, neverLoaded, verifiedAt, commits });
+  const standing = stampStanding(root, verifiedAt);
+  const { commits, countedFrom } = countCardCommits(root, fileName, { verifiedAt, standing }, paths);
   return {
     card: fileName,
-    status: !reason && commits === 0 ? "fresh" : "stale",
+    status: commits === 0 ? "fresh" : "stale",
     commits,
     countedFrom,
-    reason,
+    reason: staleReason({ paths, neverLoaded, standing, commits }),
     emptyGlobs: paths.filter((glob) => !matchesAnyFile(root, glob)),
     neverLoaded,
     oversize: statSync(filePath).size > CARD_BYTE_LIMIT,
@@ -166,18 +238,23 @@ export function listCardFiles(root) {
   return readdirSync(directory).filter((name) => name.endsWith(".md")).sort();
 }
 
-function findingNotes({ withEmptyGlobs, withNeverLoaded }) {
-  const notes = [];
-  if (withEmptyGlobs > 0) notes.push(`${withEmptyGlobs} point at files that are gone`);
-  if (withNeverLoaded > 0) notes.push(`${withNeverLoaded} use a path pattern Claude Code never loads`);
+function findingNotes({ withEmptyGlobs, withNeverLoaded, withOversize, indexMissing }) {
+  const countedNotes = [
+    [withEmptyGlobs, "point at files that are gone"],
+    [withNeverLoaded, "use a path pattern Claude Code never loads"],
+    [withOversize, `over ${CARD_BYTE_LIMIT / 1024} KB`],
+  ]
+    .filter(([count]) => count > 0)
+    .map(([count, finding]) => `${count} ${finding}`);
+  const notes = indexMissing ? [...countedNotes, "the index codebase-map.md is missing"] : countedNotes;
   return notes.map((note) => `, ${note}`).join("");
 }
 
-export function formatLine({ total, stale, withEmptyGlobs, withNeverLoaded = 0 }) {
+export function formatLine({ total, stale, ...findings }) {
   if (total === 0) return "Codebase map: no areas yet.";
-  if (stale === 0 && withEmptyGlobs + withNeverLoaded === 0) return `Codebase map: all ${total} areas up to date.`;
-  const findings = findingNotes({ withEmptyGlobs, withNeverLoaded });
-  return `Codebase map: ${stale} of ${total} areas out of date${findings}. /codebase-mapper:refresh updates them.`;
+  const notes = findingNotes(findings);
+  if (stale === 0 && notes === "") return `Codebase map: all ${total} areas up to date.`;
+  return `Codebase map: ${stale} of ${total} areas out of date${notes}. /codebase-mapper:refresh updates them.`;
 }
 
 export function mapStatus(root) {
@@ -187,6 +264,8 @@ export function mapStatus(root) {
     stale: cards.filter((card) => card.status === "stale").length,
     withEmptyGlobs: cards.filter((card) => card.emptyGlobs.length > 0).length,
     withNeverLoaded: cards.filter((card) => card.neverLoaded.length > 0).length,
+    withOversize: cards.filter((card) => card.oversize).length,
+    indexMissing: cards.length > 0 && !existsSync(join(root, INDEX_FILE)),
   };
   return { ...counts, line: formatLine(counts), cards };
 }

@@ -38,13 +38,13 @@ Nothing is injected by a hook and nothing is asked of the model every turn. No p
 git rev-list --count <starting commit>..HEAD -- <globs>
 ```
 
-A card is stale by every commit under its globs since its stamp that did not also change the card file, so a card changed together with its area stays fresh however it lands, by merge, squash or rebase. A refresh moves `verified-at` to HEAD, and the stamp vouches for everything before it, even before the stamp is committed. Fixing a card's wording or renaming it vouches for nothing. When the stamp is not a commit on this history (no stamp, or a branch commit that was squashed or rebased away), the check counts from the last commit that moved the stamp, so two clones agree, and a card git does not hold with no usable stamp is reported with a reason. Each card in the JSON says which applied in `countedFrom` (`verified-at` or `card-commit`). One case stays hidden: a stamp from a branch commit that was squashed away, plus a teammate's change to the area made while that branch was open, reads fresh.
+A card is stale by every commit under its globs since its stamp that did not also change the card file, so a card changed together with its area stays fresh however it lands, by merge, squash or rebase. A refresh moves `verified-at` to HEAD, and the stamp vouches for everything before it, even before the stamp is committed. Fixing a card's wording or renaming it vouches for nothing. When the stamp is a commit that is not on this history (a branch commit that was squashed or rebased away), the check counts from the last commit that moved the stamp, so two clones agree. A commit id this clone does not hold is counted the same way, with a `reason` that says so: git cannot tell a made-up id from one that was squashed away. A card with no stamp, or a stamp that cannot be a commit id, is stale with a `reason` and nothing is counted, even when an earlier commit of the card held one. Each card in the JSON says which applied in `countedFrom` (`verified-at` or `card-commit`). One case stays hidden: a stamp from a branch commit that was squashed away, plus a teammate's change to the area made while that branch was open, reads fresh.
 
 Zero means fresh. Anything else means stale, with the count. Because each card has its own commit and its own globs, refreshing one card never vouches for another.
 
 The check runs from the folder that holds `.claude`, found by walking up from the working directory (or `--root`) to the git top level, so a project in a subfolder of a larger repository is judged by its own commits.
 
-It also reports cards whose globs match no file, cards with a `./` pattern (the host never loads it, so the status line says so and nothing is counted for it), cards over about 2.5 KB, and cards with no `verified-at`.
+It also reports cards whose globs match no file, cards with a `./` pattern (the host never loads it, and nothing is counted for it), cards over 2.5 KB (`oversize`), and cards whose index file `.claude/rules/codebase-map.md` is gone (`indexMissing`). The one-line summary names each of these, so a map with any of them never reads as up to date.
 
 ```
 node plugins/codebase-mapper/scripts/map-status.mjs            # JSON
@@ -52,7 +52,7 @@ node plugins/codebase-mapper/scripts/map-status.mjs --line     # Codebase map: 2
 node plugins/codebase-mapper/scripts/map-status.mjs --root <dir>
 ```
 
-Globs are git glob pathspecs, so no braces and no negation: list each pattern on its own line instead of `src/**/*.{ts,tsx}`. `src/billing/**` and `src/**/*.ts` work. Claude Code reads a card's paths from the folder that holds its `.claude` folder, and the status check reads them the same way: a name with no slash (`README.md`, `*.md`) loads at any depth, and a leading slash (`/README.md`) means that top folder only. A `./README.md` pattern loads for nothing.
+The check hands each pattern to git as a glob pathspec, so negation is not read. Braces are: Claude Code expands them, and the check does the same before git sees the pattern, so `src/**/*.{ts,tsx}` is checked as `src/**/*.ts` and `src/**/*.tsx`. Braces with no comma inside stay as written, and so does a pattern that would become more than 256 patterns. `src/billing/**` and `src/**/*.ts` work as written. Claude Code reads a card's paths from the folder that holds its `.claude` folder, and the status check reads them the same way: a name with no slash (`README.md`, `*.md`) loads at any depth, and a leading slash (`/README.md`) means that top folder only. A `./README.md` pattern loads for nothing.
 
 ## The session line
 

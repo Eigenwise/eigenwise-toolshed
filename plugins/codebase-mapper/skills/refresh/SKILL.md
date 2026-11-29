@@ -7,7 +7,7 @@ description: Bring stale map cards back in line with the code. Use when the sess
 
 Cards go stale one at a time. Each card says the commit it was last checked at (`verified-at`), so only the cards whose area changed need work.
 
-If there is no `.claude/rules/codebase-map.md`, there is no map yet. Use `map` instead.
+If there is no `.claude/rules/codebase-map.md` and no card under `.claude/rules/map/`, there is no map yet. Use `map` instead.
 
 ## Steps
 
@@ -17,15 +17,17 @@ If there is no `.claude/rules/codebase-map.md`, there is no map yet. Use `map` i
    node "${CLAUDE_SKILL_DIR}/../../scripts/map-status.mjs"
    ```
 
-   It prints JSON: one entry per card with `status` (`fresh` or `stale`), the number of `commits` under that card's globs since its `verified-at` that did not also change the card (or since the last commit that moved the stamp when the stamp is not on this history; `countedFrom` says which), a `reason` when it cannot tell, `emptyGlobs` (globs that match no file), `neverLoaded` (`./` patterns the host never loads) and `oversize`.
+   It prints JSON: one entry per card with `status` (`fresh` or `stale`), the number of `commits` under that card's globs since its `verified-at` that did not also change the card (or since the last commit that moved the stamp when the stamp is not on this history; `countedFrom` says which), a `reason` when it cannot tell or could not use the stamp, `emptyGlobs` (globs that match no file), `neverLoaded` (`./` patterns the host never loads) and `oversize`. Beside the cards, `indexMissing` is true when cards exist and `.claude/rules/codebase-map.md` does not.
 
 2. **Decide what needs work.**
+   - `indexMissing`: the map lost its index. Bring it back from git when it was deleted by accident: `git restore .claude/rules/codebase-map.md` while the deletion is not committed, else from the commit before the one `git log -1 -- .claude/rules/codebase-map.md` names. Otherwise write it again from the cards and the code: what the system is in two or three lines, one line per area with its card, the three to five key flows, 40 lines at most, no frontmatter. Say which you did.
    - `stale` with commits: the area changed. Re-derive the card.
-   - `stale` with a `reason`: fix the frontmatter, then re-derive.
+   - `stale` with a `reason` and no commits counted (no `verified-at`, a stamp that is not a commit id, no usable paths, a pattern git could not count): fix the frontmatter, then re-derive.
+   - `fresh` with the `reason` that `verified-at` is not a commit in this repository: the stamp is a commit this clone never got, usually a branch commit that was squashed away. Leave the card. Its next refresh replaces the stamp.
    - `emptyGlobs`: the area moved or was deleted. Fix the glob, or drop the card, or fold it into another.
    - `neverLoaded`: drop the `./`. `README.md` loads at any depth, `/README.md` only in the top folder.
    - `oversize`: shrink it. Cut what a file name already says.
-   - Everything fresh: say so in one line and stop.
+   - Everything fresh and none of the above: say so in one line and stop.
 
    Also look at the index. If areas were added, removed or renamed, or a key flow changed, it needs an edit too. The script does not watch the index, so check it against the stale cards.
 
@@ -37,7 +39,7 @@ If there is no `.claude/rules/codebase-map.md`, there is no map yet. Use `map` i
 
 5. **Re-run the status script.** Every card you touched should be fresh with no empty globs.
 
-6. **Show the diff** (`git diff`). Leave the files in the working tree and do not commit. Keep `paths` free of braces and negation: list each pattern on its own line.
+6. **Show the diff** (`git diff`). Leave the files in the working tree and do not commit. Keep `paths` free of negation: the status script does not read it. Braces are fine (`src/**/*.{ts,tsx}`).
 
 ## Cadence
 
