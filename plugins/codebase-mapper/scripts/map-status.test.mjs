@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { cardPathspec, formatLine, mapRoot, mapStatus, parseCard, repositoryRoot } from "./map-status.mjs";
+import { cardPathspec, expandBraces, formatLine, mapRoot, mapStatus, parseCard, repositoryRoot } from "./map-status.mjs";
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "map-status.mjs");
 const gitEnvironment = {
@@ -84,6 +84,7 @@ describe("mapStatus in a git repository", () => {
     writeCard("api", `paths:\n  - "src/api/**"\nverified-at: ${verified}`);
     writeCard("store", `paths:\n  - lib/**\nverified-at: ${verified}`);
     writeCard("ghost", `paths:\n  - nowhere/**\nverified-at: ${verified}`);
+    writeIn(".claude/rules/codebase-map.md", "# Map\n");
     git("add", "-A");
     git("commit", "-m", "add cards");
     commitFile("src/api/routes.ts", "two");
@@ -534,6 +535,7 @@ describe("a project whose .claude folder sits below the repository top", () => {
     commitFile("project/src/area/file.ts", "one");
     commitFile("other/src/area/file.ts", "one");
     const verified = git("rev-parse", "HEAD");
+    commitFile("project/.claude/rules/codebase-map.md", "# Map\n");
     commitFile(
       "project/.claude/rules/map/area.md",
       `---\npaths:\n  - "src/area/**"\nverified-at: ${verified}\n---\nCard body.\n`,
@@ -565,6 +567,262 @@ describe("a project whose .claude folder sits below the repository top", () => {
     } finally {
       rmSync(empty, { recursive: true, force: true });
     }
+  });
+});
+
+function openScratchRepository(prefix) {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  const git = (...args) => execFileSync("git", args, { cwd: root, env: gitEnvironment, encoding: "utf8" }).trim();
+  const writeIn = (relativePath, text) => {
+    mkdirSync(dirname(join(root, relativePath)), { recursive: true });
+    writeFileSync(join(root, relativePath), text);
+  };
+  const commitAll = (message) => {
+    git("add", "-A");
+    git("commit", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  const cardNamed = (name) => mapStatus(root).cards.find((card) => card.card === `${name}.md`);
+  git("init", "-q");
+  return { root, git, writeIn, commitAll, cardNamed };
+}
+
+describe("a card over the size limit", () => {
+  let repository;
+
+  before(() => {
+    repository = openScratchRepository("map-status-oversize-");
+    repository.writeIn("lib/store.ts", "one");
+    const verified = repository.commitAll("code");
+    repository.writeIn(".claude/rules/codebase-map.md", "# Map\n");
+    repository.writeIn(".claude/rules/map/store.md", `---\npaths:\n  - lib/**\nverified-at: ${verified}\n---\n${"x".repeat(4000)}\n`);
+    repository.writeIn(".claude/rules/map/small.md", `---\npaths:\n  - lib/**\nverified-at: ${verified}\n---\nBody.\n`);
+    repository.commitAll("map");
+  });
+
+  after(() => rmSync(repository.root, { recursive: true, force: true }));
+
+  test("is counted, and the line no longer says every area is up to date", () => {
+    const status = mapStatus(repository.root);
+    assert.equal(status.stale, 0);
+    assert.equal(status.withOversize, 1);
+    assert.equal(status.line, "Codebase map: 0 of 2 areas out of date, 1 over 2.5 KB. /codebase-mapper:refresh updates them.");
+  });
+
+  test("the line names it beside the other findings", () => {
+    assert.equal(
+      formatLine({ total: 4, stale: 1, withEmptyGlobs: 1, withNeverLoaded: 0, withOversize: 2 }),
+      "Codebase map: 1 of 4 areas out of date, 1 point at files that are gone, 2 over 2.5 KB. /codebase-mapper:refresh updates them.",
+    );
+  });
+});
+
+describe("cards whose index file is gone", () => {
+  let repository;
+
+  before(() => {
+    repository = openScratchRepository("map-status-index-");
+    repository.writeIn("lib/store.ts", "one");
+    const verified = repository.commitAll("code");
+    repository.writeIn(".claude/rules/codebase-map.md", "# Map\n");
+    repository.writeIn(".claude/rules/map/store.md", `---\npaths:\n  - lib/**\nverified-at: ${verified}\n---\nBody.\n`);
+    repository.commitAll("map");
+  });
+
+  after(() => rmSync(repository.root, { recursive: true, force: true }));
+
+  test("with the index in place nothing is said about it", () => {
+    const status = mapStatus(repository.root);
+    assert.equal(status.indexMissing, false);
+    assert.equal(status.line, "Codebase map: all 1 areas up to date.");
+  });
+
+  test("with the index deleted the JSON and the line say so", () => {
+    rmSync(join(repository.root, ".claude/rules/codebase-map.md"));
+    const status = mapStatus(repository.root);
+    assert.equal(status.indexMissing, true);
+    assert.equal(status.line, "Codebase map: 0 of 1 areas out of date, the index codebase-map.md is missing. /codebase-mapper:refresh updates them.");
+  });
+
+  test("a folder with no cards and no index is no map, with nothing missing", () => {
+    const empty = mkdtempSync(join(tmpdir(), "map-status-no-index-"));
+    try {
+      const status = mapStatus(empty);
+      assert.equal(status.indexMissing, false);
+      assert.equal(status.line, "Codebase map: no areas yet.");
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("expandBraces", () => {
+  test("a pattern with no braces stays one pattern", () => {
+    assert.deepEqual(expandBraces("src/billing/**"), ["src/billing/**"]);
+  });
+
+  test("each alternative becomes its own pattern, across several groups", () => {
+    assert.deepEqual(expandBraces("src/{a,b}/**/*.spec.ts"), ["src/a/**/*.spec.ts", "src/b/**/*.spec.ts"]);
+    assert.deepEqual(expandBraces("{src,lib}/**/*.{ts,tsx}"), ["src/**/*.ts", "src/**/*.tsx", "lib/**/*.ts", "lib/**/*.tsx"]);
+  });
+
+  test("a group inside a group gives each alternative once", () => {
+    assert.deepEqual(expandBraces("src/{a,{b,c}}/**").sort(), ["src/a/**", "src/b/**", "src/c/**"]);
+  });
+
+  test("braces with no comma are plain characters", () => {
+    assert.deepEqual(expandBraces("src/{a}/**"), ["src/{a}/**"]);
+  });
+
+  test("a pattern that would become more than 256 patterns stays as written, and is answered at once", () => {
+    const eightGroups = `src/${"{a,b}".repeat(8)}/**`;
+    const fortyGroups = `src/${"{a,b}".repeat(40)}/**`;
+    assert.equal(expandBraces(eightGroups).length, 256);
+    assert.deepEqual(expandBraces(fortyGroups), [fortyGroups]);
+  });
+});
+
+describe("a card whose paths use braces", () => {
+  let repository;
+
+  before(() => {
+    repository = openScratchRepository("map-status-braces-");
+    repository.writeIn("src/a/one.spec.ts", "1");
+    repository.writeIn("src/b/two.spec.ts", "2");
+    repository.writeIn("lib/three.ts", "3");
+    const verified = repository.commitAll("code");
+    repository.writeIn(".claude/rules/codebase-map.md", "# Map\n");
+    repository.writeIn(".claude/rules/map/specs.md", `---\npaths:\n  - "src/{a,b}/**/*.spec.ts"\nverified-at: ${verified}\n---\nBody.\n`);
+    repository.writeIn(".claude/rules/map/inline.md", `---\npaths: ["src/{a,b}/**/*.spec.ts", "lib/**"]\nverified-at: ${verified}\n---\nBody.\n`);
+    repository.writeIn(".claude/rules/map/gone.md", `---\npaths:\n  - "old/{a,b}/**"\nverified-at: ${verified}\n---\nBody.\n`);
+    repository.commitAll("map");
+  });
+
+  after(() => rmSync(repository.root, { recursive: true, force: true }));
+
+  test("is not listed as pointing at files that are gone when the files exist", () => {
+    assert.deepEqual(repository.cardNamed("specs").emptyGlobs, []);
+    assert.equal(repository.cardNamed("specs").status, "fresh");
+  });
+
+  test("is still listed, as written, when no alternative matches a file", () => {
+    assert.deepEqual(repository.cardNamed("gone").emptyGlobs, ["old/{a,b}/**"]);
+  });
+
+  test("a brace that is never closed in an inline list does not swallow the next pattern", () => {
+    assert.deepEqual(parseCard('---\npaths: ["src/{a/**", "lib/**"]\n---\n').paths, ["src/{a/**", "lib/**"]);
+    assert.deepEqual(parseCard('---\npaths: ["src/a}/**", "lib/**"]\n---\n').paths, ["src/a}/**", "lib/**"]);
+  });
+
+  test("an inline list keeps a brace pattern in one piece", () => {
+    assert.deepEqual(parseCard('---\npaths: ["src/{a,b}/**", "lib/**"]\n---\n').paths, ["src/{a,b}/**", "lib/**"]);
+    assert.deepEqual(repository.cardNamed("inline").emptyGlobs, []);
+  });
+
+  test("a commit under one alternative makes the card out of date", () => {
+    repository.writeIn("src/b/two.spec.ts", "changed");
+    repository.commitAll("change one alternative");
+    assert.equal(repository.cardNamed("specs").status, "stale");
+    assert.equal(repository.cardNamed("specs").commits, 1);
+    assert.equal(repository.cardNamed("inline").commits, 1);
+  });
+});
+
+describe("a stamp that cannot be counted from", () => {
+  const roots = [];
+  const cardPath = ".claude/rules/map/area.md";
+
+  function openRepositoryWithArea() {
+    const repository = openScratchRepository("map-status-stamp-");
+    roots.push(repository.root);
+    repository.writeIn("src/area/file.ts", "one");
+    repository.commitAll("base");
+    const writeCard = (stampLine) => repository.writeIn(cardPath, `---\npaths:\n  - "src/area/**"\n${stampLine}---\nCard body.\n`);
+    return { ...repository, writeCard };
+  }
+
+  after(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  test("a card whose stamp line was removed in a later commit has no stamp, and nothing is counted", () => {
+    const repository = openRepositoryWithArea();
+    repository.writeCard(`verified-at: ${repository.git("rev-parse", "HEAD")}\n`);
+    repository.commitAll("add the card");
+    repository.writeCard("");
+    repository.commitAll("remove the stamp");
+    repository.writeIn("src/area/file.ts", "two");
+    repository.commitAll("change the area");
+    const card = repository.cardNamed("area");
+    assert.equal(card.status, "stale");
+    assert.equal(card.reason, "no verified-at");
+    assert.equal(card.commits, null);
+    assert.equal(card.countedFrom, null);
+  });
+
+  test("a committed card whose stamp cannot be a commit id is out of date, with nothing counted", () => {
+    const repository = openRepositoryWithArea();
+    repository.writeCard("verified-at: yesterday\n");
+    repository.commitAll("add the card");
+    const card = repository.cardNamed("area");
+    assert.equal(card.status, "stale");
+    assert.equal(card.reason, "verified-at is not a commit id");
+    assert.equal(card.commits, null);
+    assert.equal(card.countedFrom, null);
+  });
+
+  test("a committed card whose stamp is a commit id this repository does not hold is counted from its own commit, and says so", () => {
+    const repository = openRepositoryWithArea();
+    repository.writeCard("verified-at: 1234567890abcdef1234567890abcdef12345678\n");
+    repository.commitAll("add the card");
+    const fresh = repository.cardNamed("area");
+    assert.equal(fresh.status, "fresh");
+    assert.equal(fresh.countedFrom, "card-commit");
+    assert.equal(fresh.reason, "verified-at is not a commit in this repository");
+    repository.writeIn("src/area/file.ts", "two");
+    repository.commitAll("change the area");
+    const stale = repository.cardNamed("area");
+    assert.equal(stale.status, "stale");
+    assert.equal(stale.commits, 1);
+    assert.equal(stale.reason, "verified-at is not a commit in this repository");
+  });
+
+  test("a stamp that is a commit of another branch is counted from the card's commit with no reason", () => {
+    const repository = openRepositoryWithArea();
+    const mainBranch = repository.git("branch", "--show-current");
+    repository.git("checkout", "-q", "-b", "elsewhere");
+    repository.writeIn("docs/readme.md", "elsewhere");
+    const commitOffThisHistory = repository.commitAll("a commit on another branch");
+    repository.git("checkout", "-q", mainBranch);
+    repository.writeCard(`verified-at: ${commitOffThisHistory}\n`);
+    repository.commitAll("add the card");
+    const card = repository.cardNamed("area");
+    assert.equal(card.status, "fresh");
+    assert.equal(card.countedFrom, "card-commit");
+    assert.equal(card.reason, null);
+  });
+
+  test("a clone that never got the stamp's commit reads the same status and names the stamp", () => {
+    const repository = openRepositoryWithArea();
+    const mainBranch = repository.git("branch", "--show-current");
+    repository.git("checkout", "-q", "-b", "feature");
+    repository.writeIn("src/area/file.ts", "two");
+    const branchCommit = repository.commitAll("change the area");
+    repository.writeCard(`verified-at: ${branchCommit}\n`);
+    repository.commitAll("add the card stamped with the branch commit");
+    repository.git("checkout", "-q", mainBranch);
+    repository.git("merge", "--squash", "feature");
+    repository.commitAll("squashed feature");
+    repository.git("branch", "-D", "feature");
+    const clonedFolder = mkdtempSync(join(tmpdir(), "map-status-stamp-clone-"));
+    roots.push(clonedFolder);
+    // A plain clone of a folder copies every object, also the ones no branch reaches. --no-local fetches as from a remote.
+    execFileSync("git", ["clone", "-q", "--no-local", repository.root, clonedFolder], { env: gitEnvironment });
+    const cloned = mapStatus(clonedFolder).cards[0];
+    assert.equal(cloned.status, "fresh");
+    assert.equal(cloned.countedFrom, "card-commit");
+    assert.equal(cloned.reason, "verified-at is not a commit in this repository");
+    assert.equal(repository.cardNamed("area").status, "fresh");
   });
 });
 
