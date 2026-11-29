@@ -8,6 +8,15 @@ Releases before v3.208.0 predate this file and are not backfilled; `git log` is 
 those. Entries are generated from `.release/unreleased/*.md` by `scripts/release/cut.mjs`, so
 nothing here is hand-written.
 
+## v3.627.0 (2026-11-30)
+
+### sidequest 6.10.3 → 6.10.4
+
+#### Fixes
+
+- The integration quality gate no longer says measured for a change it did not measure (GH-896)
+  A change with only Python files, with a quality gate configured, got a receipt saying measured with nothing in it, and the closeout read Quality: measured, passed. A change with Python and JavaScript files got measured for the JavaScript and nothing said the Python was left out. Now, with coverageCommand set in .claude/quality-gate/crap.json, the gate gets every file type it can score, Python included. Without it, a change whose source files the gate could not read gets not measured, and the receipt and the closeout name the files and say how to measure them.
+
 ## v3.626.0 (2026-11-25)
 
 ### quartermaster 1.1.2 → 1.1.3

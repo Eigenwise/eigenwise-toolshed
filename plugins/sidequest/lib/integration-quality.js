@@ -29,6 +29,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var integration_quality_exports = {};
 __export(integration_quality_exports, {
   DEFAULT_QUALITY_POLICY: () => DEFAULT_QUALITY_POLICY,
+  GATE_SOURCE: () => GATE_SOURCE,
   configuredIntegrationGate: () => configuredIntegrationGate,
   configuredProjectQualityPolicy: () => configuredProjectQualityPolicy,
   runIntegrationQuality: () => runIntegrationQuality
@@ -122,11 +123,29 @@ function generatedCounterpart(file, files) {
   const source = file.replace(/\/(lib|bin)\//, "/src/$1/").replace(/\.js$/, ".ts");
   return source !== file && files.includes(source);
 }
-function sourceFiles(input) {
-  return input.changedPaths.filter((file) => /\.[cm]?[jt]sx?$/.test(file)).filter((file) => !generatedCounterpart(file, input.changedPaths)).filter((file) => import_node_fs.default.existsSync(import_node_path.default.resolve(input.project, file)));
+const GATE_SOURCE = /\.(?:[cm]?[jt]s|[jt]sx|py|php|vue|rs|go|kt|kts|java|c|cc|cpp|cxx|h|hh|hpp|hxx|swift|rb|cs|scala|sc|m|mm|lua|pl|pm|r|gd|ttcn|ttcn3|sol)$/i;
+const V8_SOURCE = /\.[cm]?[jt]sx?$/;
+function changedSourceFiles(input, measurable) {
+  return input.changedPaths.filter((file) => measurable.test(file)).filter((file) => !generatedCounterpart(file, input.changedPaths)).filter((file) => import_node_fs.default.existsSync(import_node_path.default.resolve(input.project, file)));
+}
+function sourceFiles(input, producer) {
+  return changedSourceFiles(input, producer ? GATE_SOURCE : V8_SOURCE);
+}
+function coverageCommandHint(unmeasured) {
+  return "the measure path reads JavaScript and TypeScript only; set coverageCommand in .claude/quality-gate/crap.json to measure " + unmeasured.join(", ");
 }
 function emptyQuality(status) {
   return { status, enforced: 0, failures: [], unverified: [], branches: [] };
+}
+function skippedQuality(input) {
+  const unmeasured = changedSourceFiles(input, GATE_SOURCE);
+  const reason = unmeasured.length ? coverageCommandHint(unmeasured) : "no changed source file the quality gate measures";
+  return { ...emptyQuality("skipped"), measurementSummary: "nothing measured: " + reason };
+}
+function withFilesLeftOut(quality, leftOut) {
+  if (!leftOut.length) return quality;
+  const measurementSummary = [quality.measurementSummary, "partly measured: " + coverageCommandHint(leftOut)].filter(Boolean).join("; ");
+  return { ...quality, measurementSummary, status: quality.status === "measured" ? "skipped" : quality.status };
 }
 function unverifiedQuality(error) {
   return { ...emptyQuality("unverified"), unverified: [{ name: "integration measurement", unverified: String(error) }] };
@@ -178,8 +197,7 @@ function pluginCoverageProducer(input) {
   if (!plugin.scripts?.["coverage:lcov"]) return void 0;
   return { command: "npm --prefix " + quoteArgument(directory) + " run coverage:lcov", base: directory };
 }
-function measurementCommand(input, files, captureDirectory) {
-  const producer = coverageProducer(input);
+function measurementCommand(input, files, captureDirectory, producer) {
   if (!producer) return ["measure", "--json", "--project", input.project, "--base", input.base, "--coverage", captureDirectory, ...files];
   const command = ["crap", "--json", "--project", input.project, "--base", input.base, "--receipts-dir", input.directory, "--coverage-command", producer.command, "--coverage-timeout-ms", String(input.timeoutMilliseconds)];
   if (producer.base) command.push("--lcov-base", producer.base);
@@ -188,13 +206,16 @@ function measurementCommand(input, files, captureDirectory) {
 function measuredQuality(gate, input, captureDirectory) {
   const configured = configuredProjectQualityPolicy(input.project, input.registeredProject);
   if (!configured) return emptyQuality("none");
-  const files = sourceFiles(input);
-  if (!files.length) return emptyQuality("measured");
-  const command = measurementCommand(input, files, captureDirectory);
+  const producer = coverageProducer(input);
+  const files = sourceFiles(input, producer);
+  if (!files.length) return skippedQuality(input);
+  const command = measurementCommand(input, files, captureDirectory, producer);
   const report = runNativeReport(gate, input, command, command[0]);
   const quality = reportQuality(report, input.base, configured.policy.threshold);
-  if (!report.changedMetrics?.length) return missingMeasurement(gate, input, files, report, quality, configured.policy.threshold);
-  return { ...quality, measurementPath: command[0] === "crap" ? "crap" : "measure" };
+  const measurementPath = command[0] === "crap" ? "crap" : "measure";
+  const scored = report.changedMetrics?.length ? quality : missingMeasurement(gate, input, files, report, quality, configured.policy.threshold);
+  const leftOut = changedSourceFiles(input, GATE_SOURCE).filter((file) => !files.includes(file));
+  return withFilesLeftOut({ ...scored, measurementPath }, leftOut);
 }
 function missingMeasurement(gate, input, files, report, quality, threshold) {
   const inventory = runNativeReport(gate, input, ["crap", "--json", "--project", input.project, "--base", input.base, "--cc-only", "--receipts-dir", input.directory, ...files.flatMap((file) => ["--source", file])], "complexity");
@@ -206,7 +227,8 @@ function missingMeasurement(gate, input, files, report, quality, threshold) {
 }
 function persistQuality(input, quality) {
   const receipt = import_node_path.default.join(input.directory, "receipt.json");
-  const recorded = { ...quality, receipt, coverageSupport: "Vitest-run projects get no measurement until quality-gate supports Vitest workers." };
+  const coverageSupport = quality.measurementPath === "measure" ? { coverageSupport: "Vitest-run projects get no measurement until quality-gate supports Vitest workers." } : {};
+  const recorded = { ...quality, receipt, ...coverageSupport };
   import_node_fs.default.writeFileSync(receipt, JSON.stringify(recorded, null, 2) + "\n");
   return recorded;
 }
@@ -275,6 +297,7 @@ function enforceQuality(result, mode) {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   DEFAULT_QUALITY_POLICY,
+  GATE_SOURCE,
   configuredIntegrationGate,
   configuredProjectQualityPolicy,
   runIntegrationQuality

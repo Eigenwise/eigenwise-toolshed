@@ -86,8 +86,8 @@ const VERIFY_STATUS = {
   attestation: "manual"
 };
 const DELIVERY_METHOD = { merge: "merge", apply: "apply", replay: "replay", "cherry-pick": "replay", rebase: "replay" };
-const QUALITY_STATUS = { measured: "measured-pass", failed: "measured-fail", unverified: "unverified", none: "none" };
-const QUALITY_PRECEDENCE = ["measured-fail", "unverified", "none", "measured-pass"];
+const QUALITY_STATUS = { measured: "measured-pass", failed: "measured-fail", unverified: "unverified", skipped: "not-measured", none: "none" };
+const QUALITY_PRECEDENCE = ["measured-fail", "unverified", "not-measured", "none", "measured-pass"];
 const QUALITY_WORDING = {
   "measured-pass": "measured, passed",
   "measured-fail": "measured, FAILED",
@@ -208,7 +208,13 @@ function qualityFacts(ticket) {
   if (!rows.length) return { status: "not-measured", detail: null };
   const statuses = new Set(rows.map((row) => QUALITY_STATUS[String(row.status)] ?? "unverified"));
   const status = QUALITY_PRECEDENCE.find((candidate) => statuses.has(candidate)) ?? "unverified";
-  return { status, detail: qualityDetail(rows) };
+  return { status, detail: status === "not-measured" ? skippedQualityReason(rows) : qualityDetail(rows) };
+}
+function skippedQualityReason(rows) {
+  return rows.filter((row) => row.status === "skipped").map((row) => text(row.measurementSummary)).find(Boolean) ?? null;
+}
+function qualityWording(quality) {
+  return quality.status === "not-measured" && quality.detail ? quality.detail : QUALITY_WORDING[quality.status];
 }
 function notRequiredControl(ticket) {
   const declared = text(ticket.dispatch?.workProvenance?.kind);
@@ -520,7 +526,7 @@ function checkedSection(view) {
   return [
     verifyClause(facts.verify),
     demonstrationClause(view.acceptance),
-    `Quality: ${QUALITY_WORDING[facts.quality.status]}.`,
+    `Quality: ${qualityWording(facts.quality)}.`,
     controlClause(facts.negativeControl),
     reviewClause(facts.review)
   ].filter(Boolean).join(" ") + agent;
@@ -557,7 +563,8 @@ function verifyDoubt(view) {
 }
 function qualityDoubt(view) {
   const status = view.facts.quality.status;
-  return hasCandidate(view) && status !== "measured-pass" ? `Quality ${QUALITY_WORDING[status]}.` : null;
+  if (!hasCandidate(view) || status === "measured-pass") return null;
+  return view.facts.quality.detail && status === "not-measured" ? "Quality not measured." : `Quality ${QUALITY_WORDING[status]}.`;
 }
 function controlDoubt(view) {
   const evidence = view.facts.negativeControl.evidence;

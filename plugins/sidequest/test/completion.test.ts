@@ -261,3 +261,27 @@ test('SQ-3993: executor history keeps separate generations and unidentified reco
   persist(fixture.slug, ticket);
   assert.deepEqual(store.pulsePayload(fixture.slug, ticket.ref).dispatch.attempts, []);
 });
+
+test('quality skipped renders as not measured and never as a pass', () => {
+  const { slug } = board('quality-skipped');
+  const ticket = ticketWith(slug, 'Skipped work', {
+    status: 'done',
+    submission: deliveredSubmission({ status: 'passed', command: 'pytest', quality: [{ status: 'skipped', enforced: 0, failures: [], unverified: [], branches: [], measurementSummary: 'nothing measured: no changed source file the quality gate measures' }] }),
+  });
+  const view = viewOf(slug, ticket.ref);
+  assert.equal(view.facts.quality.status, 'not-measured');
+  assert.doesNotMatch(view.text, /Quality: measured, passed/);
+});
+
+test('a skipped quality row shows the reason from its receipt, never "no quality record"', () => {
+  const { slug } = board('quality-skipped-reason');
+  const reason = 'nothing measured: the measure path reads JavaScript and TypeScript only; set coverageCommand in .claude/quality-gate/crap.json to measure a.py';
+  const ticket = ticketWith(slug, 'Python work', {
+    status: 'done',
+    submission: deliveredSubmission({ status: 'passed', command: 'pytest', quality: [{ status: 'skipped', enforced: 0, failures: [], unverified: [], branches: [], measurementSummary: reason }] }),
+  });
+  const view = viewOf(slug, ticket.ref);
+  assert.equal(view.facts.quality.detail, reason);
+  assert.doesNotMatch(view.text, /no quality record/);
+  assert.match(view.text, /Quality: nothing measured: the measure path reads JavaScript and TypeScript only; set coverageCommand in \.claude\/quality-gate\/crap\.json to measure a\.py\./);
+});

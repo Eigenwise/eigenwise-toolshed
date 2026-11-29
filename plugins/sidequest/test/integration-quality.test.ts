@@ -459,3 +459,65 @@ test('debt filing follows per-delivery and none project policies', (context) => 
   assert.deepEqual(disabled.debts, []);
   assert.match(disabled.result.verify.quality[0].debtTicketNote, /without creating a debt ticket/);
 });
+
+test('a Python-only candidate reaches the gate when a coverage command is configured', (context) => {
+  const input = withQualityFixture(context, 9, true);
+  fs.writeFileSync(path.join(input.project, '.claude/quality-gate/crap.json'), JSON.stringify({ coverageCommand: 'python -m coverage run -m pytest' }));
+  fs.writeFileSync(path.join(input.project, 'a.py'), 'def branchy(x):\n    return x\n');
+  fs.writeFileSync(path.join(input.project, 'test_a.py'), 'def test_branchy():\n    assert True\n');
+  input.changedPaths = ['a.py', 'test_a.py'];
+  const row = { relativePath: 'a.py', line: 1, name: 'branchy', complexity: 9, crap: 9, classification: 'new', branches: [] };
+  fs.writeFileSync(path.join(input.project, 'gate/bin/quality-gate.js'), `
+const assert = require('node:assert/strict');
+assert.equal(process.argv[2], 'crap');
+assert.deepEqual(process.argv.filter((value, index) => process.argv[index - 1] === '--source'), ['a.py', 'test_a.py']);
+process.stdout.write(${JSON.stringify(JSON.stringify({ changedMetrics: [row], failures: [], unverified: [] }))});`);
+  const result = runIntegrationQuality([input], () => ({ kind: 'command', status: 'passed', evidence: 'fixture verifier' }));
+  assert.equal(result.status, 'failed_check', JSON.stringify(result.quality));
+  assert.equal(result.quality[0]!.measurementPath, 'crap');
+  assert.match(result.evidence, /branchy cc=9/);
+});
+
+test('a candidate with no file the selected path measures records skipped with the reason, never measured', (context) => {
+  const input = withQualityFixture(context, 3, true);
+  fs.writeFileSync(path.join(input.project, 'a.py'), 'def a():\n    return 1\n');
+  input.changedPaths = ['a.py', 'README.md'];
+  const result = runIntegrationQuality([input], () => ({ kind: 'command', status: 'passed', evidence: 'fixture verifier' }));
+  const receipt = JSON.parse(fs.readFileSync(result.quality[0]!.receipt!, 'utf8'));
+  assert.equal(receipt.status, 'skipped');
+  assert.match(receipt.measurementSummary, /^nothing measured: .*coverageCommand.* a\.py$/);
+  assert.equal(receipt.coverageSupport, undefined);
+});
+
+test('a measure-path candidate that leaves out a file the gate could score never reads measured and names the file', (context) => {
+  const input = withQualityFixture(context, 3, true);
+  fs.writeFileSync(path.join(input.project, 'a.py'), 'def a():\n    return 1\n');
+  input.changedPaths = ['source.js', 'a.py'];
+  const result = runIntegrationQuality([input], () => ({ kind: 'command', status: 'passed', evidence: 'fixture verifier' }));
+  const receipt = JSON.parse(fs.readFileSync(result.quality[0]!.receipt!, 'utf8'));
+  assert.equal(result.status, 'passed');
+  assert.equal(receipt.measurementPath, 'measure');
+  assert.equal(receipt.enforced, 1);
+  assert.equal(receipt.status, 'skipped');
+  assert.equal(receipt.measurementSummary, 'partly measured: the measure path reads JavaScript and TypeScript only; set coverageCommand in .claude/quality-gate/crap.json to measure a.py');
+});
+
+test('the coverageCommand hint leaves out deleted files and generated twins', (context) => {
+  const input = withQualityFixture(context, 3, true);
+  fs.writeFileSync(path.join(input.project, 'a.py'), 'def a():\n    return 1\n');
+  fs.mkdirSync(path.join(input.project, 'pkg/lib'), { recursive: true });
+  fs.writeFileSync(path.join(input.project, 'pkg/lib/old.js'), 'function old() {}\n');
+  input.changedPaths = ['a.py', 'gone.py', 'pkg/src/lib/old.ts', 'pkg/lib/old.js'];
+  const result = runIntegrationQuality([input], () => ({ kind: 'command', status: 'passed', evidence: 'fixture verifier' }));
+  const receipt = JSON.parse(fs.readFileSync(result.quality[0]!.receipt!, 'utf8'));
+  assert.equal(receipt.status, 'skipped');
+  assert.equal(receipt.measurementSummary, 'nothing measured: the measure path reads JavaScript and TypeScript only; set coverageCommand in .claude/quality-gate/crap.json to measure a.py');
+});
+
+test('the measurable file list equals the Quality Gate source list', async () => {
+  const { GATE_SOURCE } = require('../lib/integration-quality.js');
+  const { SOURCE } = await import(require('node:url').pathToFileURL(path.resolve(__dirname, '../../quality-gate/lib/crap-inputs.mjs')).href);
+  assert.ok(GATE_SOURCE, 'integration quality exports the list it measures');
+  assert.equal(GATE_SOURCE.source, SOURCE.source);
+  assert.equal(GATE_SOURCE.flags, SOURCE.flags);
+});
