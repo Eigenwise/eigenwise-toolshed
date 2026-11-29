@@ -100,7 +100,7 @@ interface NativeReport {
 }
 
 export interface IntegrationQuality {
-  status: 'none' | 'measured' | 'failed' | 'unverified';
+  status: 'none' | 'skipped' | 'measured' | 'failed' | 'unverified';
   receipt?: string;
   measurementPath?: 'crap' | 'measure';
   sourceMapTranslations?: unknown[];
@@ -177,14 +177,40 @@ function generatedCounterpart(file: string, files: string[]): boolean {
   return source !== file && files.includes(source);
 }
 
-function sourceFiles(input: QualityInput): string[] {
-  return input.changedPaths.filter((file) => /\.[cm]?[jt]sx?$/.test(file))
+// Same list as quality-gate lib/crap-inputs.mjs SOURCE. The crap path scores all of these; the V8 measure path only JS/TS.
+export const GATE_SOURCE = /\.(?:[cm]?[jt]s|[jt]sx|py|php|vue|rs|go|kt|kts|java|c|cc|cpp|cxx|h|hh|hpp|hxx|swift|rb|cs|scala|sc|m|mm|lua|pl|pm|r|gd|ttcn|ttcn3|sol)$/i;
+const V8_SOURCE = /\.[cm]?[jt]sx?$/;
+
+function changedSourceFiles(input: QualityInput, measurable: RegExp): string[] {
+  return input.changedPaths.filter((file) => measurable.test(file))
     .filter((file) => !generatedCounterpart(file, input.changedPaths))
     .filter((file) => fs.existsSync(path.resolve(input.project, file)));
 }
 
+function sourceFiles(input: QualityInput, producer: CoverageProducer | undefined): string[] {
+  return changedSourceFiles(input, producer ? GATE_SOURCE : V8_SOURCE);
+}
+
+function coverageCommandHint(unmeasured: string[]): string {
+  return 'the measure path reads JavaScript and TypeScript only; set coverageCommand in .claude/quality-gate/crap.json to measure ' + unmeasured.join(', ');
+}
+
 function emptyQuality(status: IntegrationQuality['status']): IntegrationQuality {
   return { status, enforced: 0, failures: [], unverified: [], branches: [] };
+}
+
+function skippedQuality(input: QualityInput): IntegrationQuality {
+  const unmeasured = changedSourceFiles(input, GATE_SOURCE);
+  const reason = unmeasured.length ? coverageCommandHint(unmeasured) : 'no changed source file the quality gate measures';
+  return { ...emptyQuality('skipped'), measurementSummary: 'nothing measured: ' + reason };
+}
+
+// A clean pass on the files the measure path read says nothing about the ones it dropped, so the
+// candidate as a whole reads not measured, the same as when it drops every file.
+function withFilesLeftOut(quality: IntegrationQuality, leftOut: string[]): IntegrationQuality {
+  if (!leftOut.length) return quality;
+  const measurementSummary = [quality.measurementSummary, 'partly measured: ' + coverageCommandHint(leftOut)].filter(Boolean).join('; ');
+  return { ...quality, measurementSummary, status: quality.status === 'measured' ? 'skipped' : quality.status };
 }
 
 function unverifiedQuality(error: unknown): IntegrationQuality {
@@ -251,8 +277,7 @@ function pluginCoverageProducer(input: QualityInput): CoverageProducer | undefin
   return { command: 'npm --prefix ' + quoteArgument(directory) + ' run coverage:lcov', base: directory };
 }
 
-function measurementCommand(input: QualityInput, files: string[], captureDirectory: string): string[] {
-  const producer = coverageProducer(input);
+function measurementCommand(input: QualityInput, files: string[], captureDirectory: string, producer: CoverageProducer | undefined): string[] {
   if (!producer) return ['measure', '--json', '--project', input.project, '--base', input.base, '--coverage', captureDirectory, ...files];
   const command = ['crap', '--json', '--project', input.project, '--base', input.base, '--receipts-dir', input.directory, '--coverage-command', producer.command, '--coverage-timeout-ms', String(input.timeoutMilliseconds)];
   if (producer.base) command.push('--lcov-base', producer.base);
@@ -262,13 +287,16 @@ function measurementCommand(input: QualityInput, files: string[], captureDirecto
 function measuredQuality(gate: string, input: QualityInput, captureDirectory: string): IntegrationQuality {
   const configured = configuredProjectQualityPolicy(input.project, input.registeredProject);
   if (!configured) return emptyQuality('none');
-  const files = sourceFiles(input);
-  if (!files.length) return emptyQuality('measured');
-  const command = measurementCommand(input, files, captureDirectory);
+  const producer = coverageProducer(input);
+  const files = sourceFiles(input, producer);
+  if (!files.length) return skippedQuality(input);
+  const command = measurementCommand(input, files, captureDirectory, producer);
   const report = runNativeReport(gate, input, command, command[0]!);
   const quality = reportQuality(report, input.base, configured.policy.threshold);
-  if (!report.changedMetrics?.length) return missingMeasurement(gate, input, files, report, quality, configured.policy.threshold);
-  return { ...quality, measurementPath: command[0] === 'crap' ? 'crap' : 'measure' };
+  const measurementPath = command[0] === 'crap' ? 'crap' : 'measure';
+  const scored = report.changedMetrics?.length ? quality : missingMeasurement(gate, input, files, report, quality, configured.policy.threshold);
+  const leftOut = changedSourceFiles(input, GATE_SOURCE).filter((file) => !files.includes(file));
+  return withFilesLeftOut({ ...scored, measurementPath }, leftOut);
 }
 
 function missingMeasurement(gate: string, input: QualityInput, files: string[], report: NativeReport, quality: IntegrationQuality, threshold: number): IntegrationQuality {
@@ -282,7 +310,8 @@ function missingMeasurement(gate: string, input: QualityInput, files: string[], 
 
 function persistQuality(input: QualityInput, quality: IntegrationQuality): IntegrationQuality {
   const receipt = path.join(input.directory, 'receipt.json');
-  const recorded = { ...quality, receipt, coverageSupport: 'Vitest-run projects get no measurement until quality-gate supports Vitest workers.' };
+  const coverageSupport = quality.measurementPath === 'measure' ? { coverageSupport: 'Vitest-run projects get no measurement until quality-gate supports Vitest workers.' } : {};
+  const recorded = { ...quality, receipt, ...coverageSupport };
   fs.writeFileSync(receipt, JSON.stringify(recorded, null, 2) + '\n');
   return recorded;
 }
