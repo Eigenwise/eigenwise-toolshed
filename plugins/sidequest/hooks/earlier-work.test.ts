@@ -24,7 +24,7 @@ const paneFor = (tickets: readonly Ticket[], touchedHere: ReadonlySet<string>): 
   running: [],
   sessionWork: { isWorking: false, steps: 0 },
   finishedAgents: [],
-  worktreeCount: 0,
+  leftoverWorktreeLines: [],
   touchedHere,
   showsIntro: false,
   columns: 80,

@@ -67,7 +67,7 @@ test('a board with nothing dropped, nothing old and nothing of this session draw
     running: [],
     sessionWork: { isWorking: false, steps: 0 },
     finishedAgents: [],
-    worktreeCount: 0,
+    leftoverWorktreeLines: [],
     touchedHere: new Set(['SQ-1', 'SQ-2', 'SQ-3', 'SQ-4', 'SQ-5']),
     showsIntro: false,
     columns: 80,

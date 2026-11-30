@@ -48,6 +48,11 @@ export type BoardCard = {
   // A doing or review ticket nothing runs in this session: what was known of its last activity when the cards were
   // drawn, in words like "files changed 40s ago" or "no run in this session".
   interrupted?: string
+  // When the transcript of its last agent, one another session spawned that has not returned, last changed: the pane
+  // reads it as running in another session while that is recent, from the time it draws.
+  agentWroteAt?: number
+  // A done ticket whose last finish wrote that nothing was checked, or whose last verify note was not measured.
+  isUnverified?: true
   // The stamp of the last line on the ticket's log, else the day it was last written: how the pane tells old work.
   lastTouched?: string
   // Blockers of this ticket that were dropped, so it waits on them for good until someone patches blockedBy.
@@ -143,8 +148,12 @@ export type TicketForm = { id: string; picked: string; ticked: number[]; typed: 
 // words on it. A decision with no entry takes its recommended answer, A, and no words.
 export type DecisionAnswer = { decision: number; option: number | null; words: string }
 
+// What the person did with one proposed ticket at the playback, by its id: dropped it, and their own words on it. A
+// ticket with no entry is built as it stands.
+export type ProposedTicketAnswer = { ticket: string; isDropped: boolean; words: string }
+
 // `typed` is what the person says about the plan as a whole, beside the decisions, or their correction at the playback.
-export type PlanForm = { id: string; answers: DecisionAnswer[]; typed: string; remarkSent: string }
+export type PlanForm = { id: string; answers: DecisionAnswer[]; ticketAnswers: ProposedTicketAnswer[]; typed: string; remarkSent: string }
 
 // One stop on the path a change runs through. `note` may be empty; `changed` marks a stop the change touches.
 export type PathStep = { what: string; file: string; line: number; note: string; changed?: true }
@@ -196,7 +205,8 @@ declare module 'claude-code' {
       openTicket: Shaped<TicketDetail | null>
       // What the person picked and typed in a waiting ticket's form, kept apart so a redraw of the ticket keeps it until the send.
       ticketForm: Shaped<TicketForm>
-      // What the person picked and typed on a plan's decisions; a decision they left alone takes the recommended answer.
+      // What the person picked and typed on a plan's decisions and proposed tickets; a decision they left alone takes the
+      // recommended answer, a ticket they left alone is built as it stands.
       planForm: Shaped<PlanForm>
       openStory: Shaped<StoryDetail | null>
       storiesToRead: Shaped<StoryToRead[]>
@@ -218,9 +228,9 @@ declare module 'claude-code' {
       firstPromptSession: string
       // What the person could do themselves while something runs, the same lines the board tool's now view gives.
       whatYouCouldDo: string[]
-      // Linked worktrees of this repository, counted at session start from git's own folder.
-      worktreeCount: number
-      worktreeToastSession: string
+      // What the session start's sweep of leftover worktrees removed, and each kept one named for the first time.
+      leftoverWorktreeLines: string[]
+      worktreeSweepSession: string
     }
   }
 }

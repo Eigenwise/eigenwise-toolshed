@@ -51,10 +51,19 @@ export const playbackPointerLine = (count: number): string =>
 
 const SAY_ONLY_THE_PLAYBACK_POINTER = `Above the line below write one sentence on where it ends (a branch, a pull request, or the delivery rule), and nothing else: no ticket blocks, no defaults. ${sayOnly('three lines at most')}`
 
-const WRITE_THE_WHOLE_PLAYBACK = 'No board pane is placed, so write the playback in the chat as the plan page lays it out, with these ticket blocks as they are:'
+const WRITE_THE_WHOLE_PLAYBACK = 'No board pane is placed, so write the playback in the chat as the plan page lays it out, with these ticket blocks and the line after them as they are:'
 
 const ticketBlock = (ticket: Ticket, index: number): string =>
   [`${index + 1}. ${ticket.title}`, ticket.what.trim(), ticket.doneWhen.trim() === '' ? '' : `Done when:\n${ticket.doneWhen.trim()}`].filter(part => part !== '').join('\n\n')
+
+// The pane gives each proposed ticket its own words and drop; the chat names the same answers by the block's number.
+// Seen in a review: `2 drop` read the same as words on 2 that start with drop (`2 drop the count to one`), so a drop
+// leads with the word and stands on a line of its own.
+const answerPerTicketLine = (count: number): string => {
+  const number = Math.min(count, 2)
+
+  return `Answer one ticket by its number: ${number} and your words to change it. To leave one out, write drop ${number} on a line of its own. Or yes builds them as they stand.`
+}
 
 // Made from the tickets as filed, so what the playback shows is what reaches them.
 export const chatAfterPlayback = (proposed: readonly Ticket[]): ChatEnding | undefined =>
@@ -62,5 +71,5 @@ export const chatAfterPlayback = (proposed: readonly Ticket[]): ChatEnding | und
     ? undefined
     : {
         withBoardPlaced: `\n\n${SAY_ONLY_THE_PLAYBACK_POINTER}\n\n${playbackPointerLine(proposed.length)}`,
-        withNoBoard: `\n\n${WRITE_THE_WHOLE_PLAYBACK}\n\n${proposed.map(ticketBlock).join('\n\n')}`,
+        withNoBoard: `\n\n${WRITE_THE_WHOLE_PLAYBACK}\n\n${[...proposed.map(ticketBlock), answerPerTicketLine(proposed.length)].join('\n\n')}`,
       }

@@ -199,6 +199,24 @@ export const spawnLogLine = (agentId: string, run: SidequestRun, reason: string 
   return reason ? `${line}. ${reason}` : line
 }
 
+// The host writes no new spawn for an agent resumed by a message. Without this line its next return was written over
+// its first, and every other session read the ticket as stopped while the agent worked (six tickets on 30 November 2026).
+export const resumeLogLine = (agentId: string, category: string): string => `agent ${agentId} ${category} resumed`
+
+const SPAWN_LINE_OF = /^\S+ agent (\S+) (\S+) requested /
+
+export type SpawnOnTicket = { ticketId: string; category: string }
+
+const spawnsOnTicket = (ticket: Ticket, agentId: string): SpawnOnTicket[] =>
+  ticket.log.flatMap(line => {
+    const spawn = SPAWN_LINE_OF.exec(line)
+
+    return spawn?.[1] === agentId && spawn[2] !== undefined ? [{ ticketId: ticket.id, category: spawn[2] }] : []
+  })
+
+export const spawnOnTicketOf = (tickets: readonly Ticket[], agentId: string): SpawnOnTicket | undefined =>
+  tickets.flatMap(ticket => spawnsOnTicket(ticket, agentId)).at(-1)
+
 export const shortModelName = (model: string): string => CLAUDE_ALIASES.find(alias => model.includes(alias)) ?? model
 
 const rerouteFacts = (count: number, model: string, category: string): string =>

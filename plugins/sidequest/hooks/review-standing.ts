@@ -1,3 +1,4 @@
+import { shortModelName } from './routing'
 import type { Ticket } from './tickets'
 
 export type ReviewStandingKind = 'none' | 'skipped' | 'passed' | 'passed-on-second-read' | 'failed' | 'fixed-without-second-read'
@@ -99,25 +100,72 @@ const ENDS_AS_A_SENTENCE = /(?:\.\.\.|[?!])$/
 const endedAsSentence = (text: string): string => (ENDS_AS_A_SENTENCE.test(text) ? text : `${text}.`)
 
 // A colon and the finding as it was written: findings are whole sentences as often as they are a thing to fail on.
-const failedLine = (finding: string): string => {
+const failedLine = (finding: string, review: string): string => {
   const found = findingOnOneLine(finding)
 
-  return endedAsSentence(found === '' ? 'The review failed' : `The review failed: ${found}`)
+  return endedAsSentence(found === '' ? `${review} failed` : `${review} failed: ${found}`)
 }
 
-const SAYING: Record<ReviewStandingKind, (finding: string) => string> = {
+const SAYING: Record<ReviewStandingKind, (finding: string, review: string) => string> = {
   none: () => '',
   skipped: () => 'The review was skipped.',
-  passed: () => 'The review passed.',
-  'passed-on-second-read': () => 'The review passed on a second read, after a fix.',
+  passed: (_finding, review) => `${review} passed.`,
+  'passed-on-second-read': (_finding, review) => `${review} passed on a second read, after a fix.`,
   failed: failedLine,
-  'fixed-without-second-read': finding => `${failedLine(finding)} Fixed after, not reviewed again.`,
+  'fixed-without-second-read': (finding, review) => `${failedLine(finding, review)} Fixed after, not reviewed again.`,
 }
+
+// The note a standing reports: the pass a pass rests on, and the fail whose finding a fail or an unread fix carries.
+const VERDICT_REPORTED: Record<ReviewStandingKind, EventKind | undefined> = {
+  none: undefined,
+  skipped: undefined,
+  passed: 'pass',
+  'passed-on-second-read': 'pass',
+  failed: 'fail',
+  'fixed-without-second-read': 'fail',
+}
+
+const VERDICT_KINDS: ReadonlySet<EventKind | undefined> = new Set(['pass', 'fail', 'skipped'])
+
+const isVerdictNote = (line: string): boolean => VERDICT_KINDS.has(noteEventOf(line)?.kind)
+
+const ANSWERED_REVIEW_RETURN = /^\S+ returned review run after .*, agent (\S+)$/
+
+const REVIEWER_SPAWN = /^\S+ agent (\S+) review requested \S+ resolved (\S+?)\.?(?:\s|$)/
+
+const resolvedModelOf = (log: readonly string[], agentId: string): string | undefined =>
+  log
+    .flatMap(line => {
+      const spawn = REVIEWER_SPAWN.exec(line)
+
+      return spawn?.[1] === agentId && spawn[2] !== undefined ? [spawn[2]] : []
+    })
+    .at(-1)
+
+// Only the stretch since the verdict before it: a reviewer that answered for an earlier verdict did not give this one.
+const reviewerBefore = (log: readonly string[], verdictAt: number): string | undefined => {
+  const beforeVerdict = log.slice(0, verdictAt)
+  const stretch = beforeVerdict.slice(beforeVerdict.findLastIndex(isVerdictNote) + 1)
+
+  return stretch.flatMap(line => ANSWERED_REVIEW_RETURN.exec(line)?.[1] ?? []).at(-1)
+}
+
+// The model the host resolved for the reviewer whose answered return is the last before the verdict, from its spawn
+// line. A cut-off, errored or refused reviewer, or none at all, names none.
+export const reviewerModelOf = (ticket: Ticket): string | undefined => {
+  const verdict = VERDICT_REPORTED[reviewStandingOf(ticket).kind]
+  const verdictAt = ticket.log.findLastIndex(line => verdict !== undefined && noteEventOf(line)?.kind === verdict)
+  const reviewer = verdictAt === -1 ? undefined : reviewerBefore(ticket.log, verdictAt)
+
+  return reviewer === undefined ? undefined : resolvedModelOf(ticket.log, reviewer)
+}
+
+const reviewNamed = (model: string | undefined): string => (model === undefined ? 'The review' : `The ${shortModelName(model)} review`)
 
 export const reviewStandingLine = (ticket: Ticket): string => {
   const standing = reviewStandingOf(ticket)
 
-  return SAYING[standing.kind](standing.finding)
+  return SAYING[standing.kind](standing.finding, reviewNamed(reviewerModelOf(ticket)))
 }
 
 export const reviewReadsAsPassed = (ticket: Ticket): boolean => {

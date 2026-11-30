@@ -138,7 +138,7 @@ test('drop on a ticket with a merged branch and a clean worktree removes both an
       `SQ-1: removed its worktree ${WORKTREE} and branch worktree-agent-abc.`,
     ].join('\n'),
   )
-  expect(standIn.scriptCalls.map(argv => argv.slice(2))).toEqual([['--json', '--remove-safe', '--branch=worktree-agent-abc']])
+  expect(standIn.scriptCalls.map(argv => argv.slice(2))).toEqual([['--json', '--remove-safe', '--unasked', '--branch=worktree-agent-abc']])
   expect(files.get(`${TICKETS}/SQ-1.md`)).toContain('status: dropped')
   expect(logOf(files, 'SQ-1')).toContain(`dropped on the person's words: "drop the upload retry, we are not doing it"`)
 })
@@ -257,7 +257,7 @@ const quietContent = (cards: readonly BoardCard[]): PaneContent => ({
   running: [],
   sessionWork: { isWorking: false, steps: 0 },
   finishedAgents: [],
-  worktreeCount: 0,
+  leftoverWorktreeLines: [],
   touchedHere: new Set(cards.map(card => card.id)),
   showsIntro: false,
   columns: 80,

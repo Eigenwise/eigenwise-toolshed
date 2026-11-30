@@ -169,6 +169,21 @@ const earlierBlockOf = (log: readonly string[], agentId: string, category: strin
   return at !== -1 && isWholeBlockAt(texts, at) ? at : undefined
 }
 
+const RETURN_LINE = /^\S+ returned \S+ run\b/
+
+// A return written before returns named their agent is taken for the agent spawned before it.
+const isReturnLineOf = (agentId: string) => (line: string): boolean => RETURN_LINE.test(line) && (RETURN_OWNER.exec(line)?.[1] ?? agentId) === agentId
+
+// The agent spawned, or resumed, last for the ticket, while no return of its own follows that line. Any return counts,
+// an answer, a cut-off or an error: the agent is no longer at work.
+export const lastAgentWithNoReturn = (ticket: Ticket): string | undefined => {
+  const spawnedAt = ticket.log.findLastIndex(line => SPAWN_LINE.test(line))
+  const agentId = SPAWN_LINE.exec(ticket.log[spawnedAt] ?? '')?.[1]
+  if (agentId === undefined) return undefined
+
+  return ticket.log.slice(spawnedAt + 1).some(isReturnLineOf(agentId)) ? undefined : agentId
+}
+
 const holdsMoreThanResult = (fieldLines: readonly string[]): boolean => fieldLines.some(line => !line.endsWith(` ${NOT_RECORDED}`))
 
 const carriesContractFields = (fields: ResultFields): boolean => RESULT_FIELDS.some(field => field !== 'result' && fields[field] !== undefined)
@@ -229,15 +244,28 @@ const lastWorkReturnIndex = (ticket: Ticket, texts: readonly string[]): number =
   return texts.findLastIndex(text => RETURN_HEAD.exec(text)?.[1] === category)
 }
 
+// A resumed agent's later return is written after the line its resume left. On a log from before that line, it was
+// written over the earlier return where that one stood. Either way the work's last return block holds what it said last.
+export const workReturnFieldOf = (ticket: Ticket, field: ResultField): string | undefined => {
+  const texts = logTextsSinceLastStart(ticket.log)
+  const at = lastWorkReturnIndex(ticket, texts)
+  const fieldStart = `${LOG_NAMES[field]} `
+
+  return at === -1 ? undefined : texts.slice(at + 1, at + RETURN_BLOCK_LENGTH).find(text => text.startsWith(fieldStart))?.slice(fieldStart.length)
+}
+
 const isInterruptedReturn = (text: string | undefined): boolean => RETURN_HEAD.exec(text ?? '')?.[2] === ENDING_WORDS.aborted
 
 // A run the person cut off has nothing to record and nothing to ask: its ticket stays doing, started and not running,
 // and its return line already says it was interrupted and when. Moved to needs-you, it asked the person about nothing.
+// While the agent spawned last has not returned, an earlier agent's return is not the ticket's result yet: seen in
+// review, a session was told to call finish for a ticket another session's agent was still building.
 export const isReturnedNotRecorded = (ticket: Ticket): boolean => {
   const texts = logTextsSinceLastStart(ticket.log)
   const lastReturn = lastWorkReturnIndex(ticket, texts)
+  const isBack = lastReturn > texts.findLastIndex(isFinishLine) && !isInterruptedReturn(texts[lastReturn])
 
-  return ticket.status === 'doing' && lastReturn > texts.findLastIndex(isFinishLine) && !isInterruptedReturn(texts[lastReturn])
+  return ticket.status === 'doing' && isBack && lastAgentWithNoReturn(ticket) === undefined
 }
 
 const BACK_WORDS: Record<'one' | 'several', (ids: string) => string> = {

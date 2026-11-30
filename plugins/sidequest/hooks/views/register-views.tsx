@@ -1,10 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, RenderElement, ToolCallResult } from 'claude-code'
 
-import type { BoardCard, DecisionAnswer, FinishedAgentDetail, StoryDetail, TicketDetail } from '../../types'
+import type { BoardCard, FinishedAgentDetail, PlanForm, StoryDetail, TicketDetail } from '../../types'
 import {
   NO_PLAN_FORM,
   NO_TICKET_FORM,
+  formAfterCorrectionSent,
+  formAfterDecisionsSent,
   planFormFor,
   remarkSentLine,
   tickedItems,
@@ -14,6 +16,8 @@ import {
   withDecisionWordsTyped,
   withItemTicked,
   withPlanWordsTyped,
+  withProposedTicketDropToggled,
+  withProposedTicketWordsTyped,
   withTicketWordsTyped,
 } from './answer-form'
 import { boardLocation, publishSummary, queueBoardWrite, takeChatEnding, takePathToPlace, takeTicketsAfterWrite, takeViewToShow } from '../board-session'
@@ -23,6 +27,9 @@ import type { CodePathElements } from './code-path-drawing'
 import {
   answeredByHuman,
   approvedByHuman,
+  correctedAtThePlayback,
+  correctionRefusalOf,
+  decisionsRefusalOf,
   isAnswerWithSession,
   paneAnswerText,
   planAnsweredByHuman,
@@ -31,11 +38,12 @@ import {
   saidToItsAgent,
   saidYesOnThePlan,
   wordsForItsAgent,
+  yesRefusalOf,
 } from '../human-answers'
-import type { HumanWrite, StoryRemark } from '../human-answers'
-import { NO_INTERRUPTED_WORK } from '../interrupted-work'
+import type { HumanWrite, PlaybackAnswers, StoryRemark } from '../human-answers'
+import { agentWritesOf, NOTHING_LOOKED_UP, plainWorkAt } from '../interrupted-work'
 import { pressOnTheBoard } from '../register-drop'
-import { interruptedWorkOn } from '../register-interrupted'
+import { activityLookupOn } from '../register-interrupted'
 import { rememberSessionChanges, ticketsTouchedThisSession } from '../register-closing-report'
 import { readOutcome } from '../run-outcome'
 import { NO_STORIES } from '../pieces-of-work'
@@ -44,11 +52,10 @@ import { replyWithBoardPlaced } from '../chat-ending'
 import type { ChatEnding } from '../chat-ending'
 import { idsOfLastBoardRead, readBoard, readBoardConfig, readStoriesAndCheckout, readStory, readTicket, writeBoardDecision } from '../store'
 import type { BoardChange, BoardLocation } from '../store'
-import { minuteStamp, oneLine, withChangedTickets } from '../tickets'
+import { inIdOrder, minuteStamp, oneLine, withChangedTickets } from '../tickets'
 import type { Story, Ticket } from '../tickets'
 import { textOf } from '../tool-input'
 import { whatThePersonCouldDo } from '../what-can-move'
-import { askForTidy } from '../register-worktrees'
 import type { JsonRecord } from '../tool-input'
 import { drawBand } from './band'
 import {
@@ -59,6 +66,7 @@ import {
   oldestWaitingOf,
   piecesWaitingOnYou,
   returnedTicketsIn,
+  runningElsewhereTicketsIn,
   storiesToRead,
   storyDetail,
   ticketDetail,
@@ -90,14 +98,14 @@ const cardsOnBoard = atom({ plugin: 'sidequest', key: 'cards' } as const, null, 
 const openTicket = atom({ plugin: 'sidequest', key: 'openTicket' } as const, null, { shape: 'ticket-detail-8' })
 const openStory = atom({ plugin: 'sidequest', key: 'openStory' } as const, null, { shape: 'story-detail-7' })
 const ticketForm = atom({ plugin: 'sidequest', key: 'ticketForm' } as const, NO_TICKET_FORM, { shape: 'ticket-form-4' })
-const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-4' })
+const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-5' })
 const storiesToOpen = atom({ plugin: 'sidequest', key: 'storiesToRead' } as const, [], { shape: 'stories-to-read-3' })
 const boardSummary = atom({ plugin: 'sidequest', key: 'summary' } as const, { needsYou: 0, ready: 0, doing: 0, review: 0 })
 const agentRuns = atom({ plugin: 'sidequest', key: 'runs' } as const, {})
 const liveAgents = atom({ plugin: 'sidequest', key: 'agents' } as const, {}, { shape: 'live-agents-2' })
 const permissionWaits = atom({ plugin: 'sidequest', key: 'permissionWaits' } as const, {})
 const boardWasOpened = atom({ plugin: 'sidequest', key: 'boardWasOpened' } as const, false)
-const worktreeCount = atom({ plugin: 'sidequest', key: 'worktreeCount' } as const, 0)
+const leftoverWorktreeLines = atom({ plugin: 'sidequest', key: 'leftoverWorktreeLines' } as const, [])
 const sessionWork = atom({ plugin: 'sidequest', key: 'sessionWork' } as const, { isWorking: false, steps: 0 })
 const finishedAgents = atom({ plugin: 'sidequest', key: 'finishedAgents' } as const, [], { shape: 'finished-agents-1' })
 const openFinishedAgent = atom({ plugin: 'sidequest', key: 'openFinishedAgent' } as const, null)
@@ -134,14 +142,15 @@ const refreshedStory = (detail: StoryDetail | null, stories: readonly Story[], t
 
 export async function showTickets($: EngineInterface, tickets: readonly Ticket[]): Promise<BoardCard[]> {
   const location = await boardLocation($)
-  const [config, interrupted, storiesAndCheckout, now] = await Promise.all([
+  const [config, lookup, storiesAndCheckout, now] = await Promise.all([
     readBoardConfig($, location),
-    interruptedWorkOn($, tickets).catch(() => NO_INTERRUPTED_WORK),
+    activityLookupOn($, tickets).catch(() => NOTHING_LOOKED_UP),
     readStoriesAndCheckout($, location).catch(() => NO_STORIES),
     $.clock.now(),
   ])
   const openWork = withoutProposedTickets(tickets, storiesAndCheckout.stories)
-  const cards = boardCards(openWork, config, interrupted, { ...storiesAndCheckout, touched: ticketsTouchedThisSession() })
+  const workAround = { ...storiesAndCheckout, touched: ticketsTouchedThisSession() }
+  const cards = boardCards(openWork, config, plainWorkAt(lookup, lookup.lookedAt), workAround, agentWritesOf(lookup))
   await publishSummary($, tickets, storiesAndCheckout.stories)
   await update($, cardsOnBoard, () => cards)
   await update($, whatYouCouldDo, () => whatThePersonCouldDo(openWork))
@@ -276,40 +285,76 @@ const storyRemarkOn = (stories: readonly Story[], id: string, remarkOf: StoryRem
   return remark ? { sessionLine: remark.sessionLine, change: { tickets: [], stories: [remark.story] } } : {}
 }
 
-async function writeStoryRemark($: EngineInterface, id: string, remarkOf: StoryRemarkOf): Promise<string | undefined> {
+// What a press on a plan writes, and why the board turns it away when it writes nothing.
+type StoryPress = { remarkOf: StoryRemarkOf; refusalOf: (story: Story) => string | undefined }
+
+const NO_REFUSAL = (): undefined => undefined
+
+// A press the board turned away draws the plan again as the file has it, and the person is told why.
+async function showRefusedStoryPress($: EngineInterface, id: string, stories: readonly Story[], press: StoryPress): Promise<void> {
+  const story = stories.find(one => one.id === id)
+  const refusal = story === undefined ? undefined : press.refusalOf(story)
+  if (refusal === undefined) return
+  $.ui.toast(refusal)
+  await showStoryDetail($, id)
+}
+
+async function writeStoryRemark($: EngineInterface, id: string, press: StoryPress): Promise<string | undefined> {
   const stamp = minuteStamp(await $.clock.now())
-  const written = await writeBoardDecision($, await boardLocation($), files => storyRemarkOn(files.stories, id, remarkOf, stamp))
+  const written = await writeBoardDecision($, await boardLocation($), files => storyRemarkOn(files.stories, id, press.remarkOf, stamp))
   if (written.saved.notes.length > 0) $.ui.toast(written.saved.notes.join(' '))
-  if (written.saved.stories.length === 0) return undefined
+  if (written.saved.stories.length === 0) {
+    await showRefusedStoryPress($, id, written.files.stories, press)
+
+    return undefined
+  }
   await showTickets($, written.files.tickets)
   await showStoryDetail($, id)
 
   return written.decision.sessionLine
 }
 
-async function remarkOnStory($: EngineInterface, id: string, remarkOf: StoryRemarkOf): Promise<void> {
-  const line = await queueBoardWrite(() => writeStoryRemark($, id, remarkOf))
+// Says whether it was written, so a form is emptied only of what actually went out.
+async function remarkOnStory($: EngineInterface, id: string, press: StoryPress): Promise<boolean> {
+  const line = await queueBoardWrite(() => writeStoryRemark($, id, press))
   await tellSession($, line).catch(() => $.ui.toast('It is on the plan, but the session could not be told. Say it in the chat.'))
+
+  return line !== undefined
 }
 
-const planRemarkOf = (answers: readonly DecisionAnswer[], words: string): StoryRemarkOf => (story, stamp) =>
-  story.questions.length === 0 ? saidAboutStory(story, words, stamp) : planAnsweredByHuman(story, answers, words, stamp)
+const playbackAnswersOf = (story: Story, tickets: readonly Ticket[], form: PlanForm): PlaybackAnswers => ({
+  proposed: inIdOrder(proposedTicketsOf(story, tickets)),
+  ticketAnswers: form.ticketAnswers,
+  decisionAnswers: form.answers,
+  typed: form.typed,
+})
+
+// The decisions' Send carries no answer on a ticket: those wait in the form for the yes or the correction.
+const planRemarkOf = (form: PlanForm): StoryRemarkOf => (story, stamp) =>
+  story.questions.length === 0 ? correctedAtThePlayback(story, playbackAnswersOf(story, [], form), stamp) : planAnsweredByHuman(story, form.answers, form.typed, stamp)
+
+const formFor = async ($: EngineInterface, id: string): Promise<PlanForm> => planFormFor(await read($, planForm), id)
 
 // The person's yes on the playback, pressed on the board, reaches the session as their message and the plan's log, as
 // typing yes would; the session's patch on that yes makes the tickets live.
 async function sayYesToPlan($: EngineInterface, id: string): Promise<void> {
-  const form = planFormFor(await read($, planForm), id)
-  await update($, planForm, () => NO_PLAN_FORM)
-  const tickets = await loadTickets($)
-  await remarkOnStory($, id, (story, stamp) => saidYesOnThePlan(story, proposedTicketsOf(story, tickets).length, form.typed, stamp, form.answers))
+  const [form, tickets] = await Promise.all([formFor($, id), loadTickets($)])
+  const answersOf = (story: Story): PlaybackAnswers => playbackAnswersOf(story, tickets, form)
+  const press = { remarkOf: (story: Story, stamp: string) => saidYesOnThePlan(story, answersOf(story), stamp), refusalOf: (story: Story) => yesRefusalOf(story, answersOf(story)) }
+  if (await remarkOnStory($, id, press)) await update($, planForm, () => NO_PLAN_FORM)
 }
 
 // One send: the picked answers and any words reach the chat as the person's one message, and the plan's log. Send
 // takes what the field holds.
 async function sendPlanAnswers($: EngineInterface, id: string): Promise<void> {
-  const form = planFormFor(await read($, planForm), id)
-  await update($, planForm, () => NO_PLAN_FORM)
-  await remarkOnStory($, id, planRemarkOf(form.answers, form.typed))
+  const form = await formFor($, id)
+  if (await remarkOnStory($, id, { remarkOf: planRemarkOf(form), refusalOf: decisionsRefusalOf })) await update($, planForm, now => formAfterDecisionsSent(planFormFor(now, id)))
+}
+
+async function sendPlaybackCorrection($: EngineInterface, id: string): Promise<void> {
+  const [form, tickets] = await Promise.all([formFor($, id), loadTickets($)])
+  const press = { remarkOf: (story: Story, stamp: string) => correctedAtThePlayback(story, playbackAnswersOf(story, tickets, form), stamp), refusalOf: correctionRefusalOf }
+  if (await remarkOnStory($, id, press)) await update($, planForm, now => formAfterCorrectionSent(planFormFor(now, id)))
 }
 
 // One send: the picked answer, the ticked extras and any words go out as one answer on the ticket and in the chat.
@@ -335,7 +380,7 @@ async function sendStoryRemark($: EngineInterface, id: string): Promise<void> {
   const words = oneLine(planFormFor(await read($, planForm), id).typed)
   if (words === '') return
   await update($, planForm, () => ({ ...NO_PLAN_FORM, id, remarkSent: remarkSentLine(words, false) }))
-  await remarkOnStory($, id, (story, stamp) => saidAboutStory(story, words, stamp))
+  await remarkOnStory($, id, { remarkOf: (story, stamp) => saidAboutStory(story, words, stamp), refusalOf: NO_REFUSAL })
 }
 
 async function showAgentTranscript($: EngineInterface, agentId: string): Promise<void> {
@@ -392,8 +437,9 @@ async function boardActivity($: EngineInterface): Promise<BoardActivity> {
   const waiting = { oldestWaitingMs: oldestWaitingOf(cards ?? [], now, touchedHere), piecesWaitingOnYou: piecesWaitingOnYou(cards ?? [], now, touchedHere) }
 
   const beingCheckedTickets = cardsBeingChecked({ cards: cards ?? [], running, now }).map(card => card.id)
+  const runningElsewhereTickets = runningElsewhereTicketsIn(cards, now)
 
-  return { agents, runs, waits, doingTickets: doingTicketsIn(cards), returnedTickets: returnedTicketsIn(cards), beingCheckedTickets, ...waiting }
+  return { agents, runs, waits, doingTickets: doingTicketsIn(cards), returnedTickets: returnedTicketsIn(cards), runningElsewhereTickets, beingCheckedTickets, ...waiting }
 }
 
 // The desktop app answers a View press with "no main view here": the row has nowhere to put an agent's transcript.
@@ -405,13 +451,13 @@ async function paneContent($: EngineInterface, columns: number, surface?: string
     runningRows($),
     read($, sessionWork),
     read($, finishedAgents),
-    read($, worktreeCount),
+    read($, leftoverWorktreeLines),
     read($, showsBoardIntro),
     read($, whatYouCouldDo),
     read($, storiesToOpen),
     $.clock.now(),
   ])
-  const facts = { sessionWork: work, finishedAgents: finished, worktreeCount: worktrees, showsIntro, whatYouCouldDo: youCould, storiesToRead: stories }
+  const facts = { sessionWork: work, finishedAgents: finished, leftoverWorktreeLines: worktrees, showsIntro, whatYouCouldDo: youCould, storiesToRead: stories }
 
   return { cards: cards ?? [], running, ...facts, touchedHere: ticketsTouchedThisSession(), columns, now, hasMainView: surface === SURFACE_WITH_A_MAIN_VIEW }
 }
@@ -561,7 +607,14 @@ function paneActions($: EngineInterface): BoardPaneActions {
     typePlanWords: async (id, typed) => {
       await update($, planForm, form => withPlanWordsTyped(form, id, typed))
     },
+    toggleProposedTicketDrop: async (id, ticket) => {
+      await update($, planForm, form => withProposedTicketDropToggled(form, id, ticket))
+    },
+    typeProposedTicketWords: async (id, ticket, typed) => {
+      await update($, planForm, form => withProposedTicketWordsTyped(form, id, ticket, typed))
+    },
     sendPlanAnswers: id => sendPlanAnswers($, id),
+    sendPlaybackCorrection: id => sendPlaybackCorrection($, id),
     sayYesToPlan: id => sayYesToPlan($, id),
     viewAgent: agentId => showAgentTranscript($, agentId),
     closeTicket: () => closeTicketDetail($),
@@ -571,7 +624,6 @@ function paneActions($: EngineInterface): BoardPaneActions {
     closeOlder: () => listOlderTickets($, false),
     setAsideTicket: id => pressOnOlderTicket($, { op: 'move', id, status: 'parked' }),
     dropTicket: id => pressOnOlderTicket($, { op: 'drop', id }),
-    tidyWorktrees: () => askForTidy($),
     openFinishedAgent: agentId => showFinishedAgent($, agentId),
     closeFinishedAgent: () => closeFinishedAgent($),
     showMoreFinished: () => listMoreFinished($, true),

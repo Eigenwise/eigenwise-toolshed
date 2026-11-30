@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -13,6 +14,7 @@ import {
   parseWorktreeList,
   readRepository,
   removeSafeWorktree,
+  reportFailedRemoval,
   takeAwayLinksLeadingOut,
   worktreeVerdicts,
 } from "./worktrees.mjs";
@@ -433,6 +435,202 @@ describe("--branch given more than once and --worktree narrow the removal to wha
     const report = runScript(repository.main, "--remove-safe", "--branch=feature/my-own");
     assert.deepEqual(report.removals.map((removal) => [removal.branch, removal.isRemoved]), [["feature/my-own", true]]);
     assert.equal(existsSync(folders.personsHotfix), false);
+  });
+});
+
+describe("--only judges just the worktrees the board's sweep found no agent using, the way a run with no narrowing does", () => {
+  let repository;
+  let folders;
+
+  before(() => {
+    repository = makeScratchRepository();
+    const { scratch, main } = repository;
+    const agentFolder = join(main, ".claude", "worktrees");
+    mkdirSync(join(main, "shared"));
+    writeFileSync(join(main, "shared", "data.txt"), "keep me\n");
+    folders = {
+      finished: addWorktree(main, join(agentFolder, "agent-finished"), "worktree-agent-finished"),
+      justStarted: addWorktree(main, join(agentFolder, "agent-started"), "worktree-agent-started"),
+      withWork: addWorktree(main, join(agentFolder, "agent-work"), "worktree-agent-work"),
+      personsCheckout: addWorktree(main, join(scratch, "my-own-checkout"), "feature/my-own"),
+      shared: join(main, "shared"),
+    };
+    symlinkSync(folders.shared, join(folders.finished, "linked"), "junction");
+    writeFileSync(join(folders.withWork, "draft.txt"), "not committed\n");
+    git(main, "branch", "worktree-agent-merged-long-ago");
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  test("removes the safe agent worktree, leaves one it was not given unjudged and the person's alone, and the files behind its link stay", () => {
+    const filesBehindTheLink = filesUnder(folders.shared);
+    assert.deepEqual(filesBehindTheLink, ["data.txt"]);
+
+    const report = runScript(repository.main, "--remove-safe", "--unasked", ...[folders.finished, folders.withWork, folders.personsCheckout].map((path) => `--only=${path}`));
+
+    assert.deepEqual(filesUnder(folders.shared), filesBehindTheLink);
+    assert.deepEqual(report.worktrees.map((verdict) => [verdict.branch, verdict.verdict]).sort(), [
+      ["feature/my-own", "safe"],
+      ["worktree-agent-finished", "safe"],
+      ["worktree-agent-work", "keep"],
+    ]);
+    assert.equal(report.worktrees.every((verdict) => /^[0-9a-f]{40}$/.test(verdict.head)), true);
+    assert.deepEqual(report.removals.map((removal) => [removal.branch, removal.isRemoved, removal.linksTakenAway.length]), [["worktree-agent-finished", true, 1]]);
+    assert.equal(existsSync(folders.finished), false);
+    for (const kept of [folders.justStarted, folders.withWork, folders.personsCheckout]) assert.equal(existsSync(kept), true);
+    assert.equal(existsSync(join(folders.withWork, "draft.txt")), true);
+    assert.equal(report.branches.some((branch) => branch.branch === "worktree-agent-started"), false);
+    assert.deepEqual(report.branchRemovals, []);
+    assert.equal(git(repository.main, "branch", "--list", "worktree-agent-merged-long-ago") !== "", true);
+  });
+});
+
+describe("a removal nobody asked for counts a commit as held only by another local branch", () => {
+  let repository;
+  let worktree;
+
+  before(() => {
+    repository = makeScratchRepository();
+    const { main } = repository;
+    worktree = addWorktree(main, join(main, ".claude", "worktrees", "agent-pushed"), "worktree-agent-pushed");
+    commitFile(worktree, "work.txt", "pushed then deleted on the remote\n");
+    git(worktree, "push", "-q", "-u", "origin", "worktree-agent-pushed");
+    git(join(repository.scratch, "remote.git"), "branch", "-D", "worktree-agent-pushed");
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  test("a stale tracking ref holds nothing: the worktree is kept, and after a fetch with prune the commit is still on its branch", () => {
+    const tip = git(worktree, "rev-parse", "HEAD");
+    const report = runScript(repository.main, "--remove-safe", "--unasked", `--only=${worktree}`);
+
+    assert.deepEqual(report.worktrees.map((verdict) => [verdict.verdict, verdict.reasons]), [["keep", ["1 commit on no other local branch"]]]);
+    assert.deepEqual(report.removals, []);
+    assert.equal(existsSync(join(worktree, "work.txt")), true);
+    git(repository.main, "fetch", "-q", "--prune");
+    assert.equal(git(repository.main, "branch", "--contains", tip, "--format=%(refname:short)"), "worktree-agent-pushed");
+  });
+});
+
+describe("a removal narrowed to the default branch or to a branch a worker named", () => {
+  let repository;
+  let folders;
+
+  before(() => {
+    repository = makeScratchRepository();
+    const { scratch, main } = repository;
+    git(main, "checkout", "-q", "-b", "feature/elsewhere");
+    folders = {
+      personsMain: join(scratch, "on-main"),
+      workerNamed: addWorktree(main, join(main, ".claude", "worktrees", "agent-own"), "fix-upload"),
+    };
+    git(main, "worktree", "add", "-q", folders.personsMain, "main");
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  test("--branch=main with the main checkout elsewhere touches neither the person's worktree on main nor local main", () => {
+    const report = runScript(repository.main, "--remove-safe", "--unasked", "--branch=main");
+
+    assert.deepEqual([report.worktrees, report.removals, report.branchRemovals], [[], [], []]);
+    assert.equal(existsSync(folders.personsMain), true);
+    assert.equal(git(repository.main, "branch", "--list", "main"), "+ main");
+  });
+
+  test("--worktree on the agent's folder removes it and leaves the branch the worker named", () => {
+    const report = runScript(repository.main, "--remove-safe", "--unasked", `--worktree=${folders.workerNamed}`);
+
+    assert.deepEqual(report.removals.map((removal) => [removal.isRemoved, removal.branchDeletion]), [[true, { isDeleted: false, reason: "a person or a worker named it" }]]);
+    assert.equal(existsSync(folders.workerNamed), false);
+    assert.equal(git(repository.main, "branch", "--list", "fix-upload"), "fix-upload");
+  });
+});
+
+describe("a worktree folder a program has open", () => {
+  let repository;
+  let worktree;
+  let program;
+
+  before(() => {
+    repository = makeScratchRepository();
+    worktree = addWorktree(repository.main, join(repository.main, ".claude", "worktrees", "agent-open"), "worktree-agent-open");
+    mkdirSync(join(worktree, "inside"));
+    commitFile(join(worktree, "inside"), "file.txt", "file\n");
+    git(repository.main, "branch", "-f", "worktree-agent-held", "worktree-agent-open");
+    program = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: join(worktree, "inside"), stdio: "ignore" });
+  });
+
+  after(async () => {
+    const exited = once(program, "exit");
+    program.kill();
+    await exited;
+    rmSync(repository.scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  test("is kept whole with the reason, on Windows where an open folder cannot be renamed", (context) => {
+    if (process.platform !== "win32") return context.skip("only Windows refuses to rename a folder a program has open");
+    const filesBefore = filesUnder(worktree);
+
+    const report = runScript(repository.main, "--remove-safe", "--unasked", `--only=${worktree}`);
+
+    assert.deepEqual(report.removals.map((removal) => [removal.isRemoved, removal.reason]), [[false, "a program has it open"]]);
+    assert.deepEqual(filesUnder(worktree), filesBefore);
+    assert.match(git(repository.main, "worktree", "list"), /agent-open/);
+  });
+});
+
+describe("a removal git failed after it dropped its record", () => {
+  let repository;
+  let worktree;
+
+  before(() => {
+    repository = makeScratchRepository();
+    worktree = addWorktree(repository.main, join(repository.main, ".claude", "worktrees", "agent-half"), "worktree-agent-half");
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  test("is said to be half removed, with what is left, and never kept", () => {
+    git(repository.main, "worktree", "remove", worktree);
+    mkdirSync(join(worktree, "left"), { recursive: true });
+    writeFileSync(join(worktree, "left", "one.txt"), "left\n");
+    const failure = { exitCode: 1, stdout: "", stderr: "error: failed to delete 'agent-half': Directory not empty\n" };
+
+    const outcome = reportFailedRemoval({ path: worktree }, readRepository(repository.main), failure, []);
+
+    assert.deepEqual([outcome.isRemoved, outcome.isHalfRemoved], [false, true]);
+    assert.equal(outcome.reason, `git dropped its record and then failed, error: failed to delete 'agent-half': Directory not empty; left on disk: 1 file(s) in ${worktree}`);
+  });
+});
+
+describe("the sweep's lock in git's common folder", () => {
+  let repository;
+  let worktree;
+  let lock;
+
+  before(() => {
+    repository = makeScratchRepository();
+    worktree = addWorktree(repository.main, join(repository.main, ".claude", "worktrees", "agent-done"), "worktree-agent-done");
+    lock = join(repository.main, ".git", "sidequest-sweep.lock");
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  test("a sweep that finds another's lock touches nothing and says so", () => {
+    writeFileSync(lock, "");
+
+    assert.deepEqual(runScript(repository.main, "--remove-safe", "--unasked", `--only=${worktree}`), { isSweptElsewhere: true });
+    assert.equal(existsSync(worktree), true);
+  });
+
+  test("a lock older than a sweep can run is taken over, and the sweep leaves none behind", () => {
+    const longAgo = new Date(Date.now() - 6 * 60_000);
+    utimesSync(lock, longAgo, longAgo);
+
+    const report = runScript(repository.main, "--remove-safe", "--unasked", `--only=${worktree}`);
+
+    assert.deepEqual(report.removals.map((removal) => removal.isRemoved), [true]);
+    assert.equal(existsSync(lock), false);
   });
 });
 

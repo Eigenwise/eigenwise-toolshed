@@ -3,11 +3,10 @@ import { A_WEEK, daysWords } from '../ages'
 import { spokenDuration } from '../agent-returns'
 import { finishedAgentAside, isJustFinished, newestReturnFirst } from './finished-agents'
 import { sessionAside } from '../session-activity'
-import { spokenAgo } from '../interrupted-work'
+import { isRunningElsewhereAt, quietWhileAtWork, RUNNING_IN_ANOTHER_SESSION, spokenAgo } from '../interrupted-work'
 import { handleUnder, OTHER_TICKETS_HEADING, pieceHeading, shortPieceName, titleWithoutKey } from '../pieces-of-work'
 import { isCardFromEarlierWork, isStoryWaitingOnThePerson, isWaitingCard } from './board-view'
 import { idNumber, spokenMinutes } from '../tickets'
-import { hasManyWorktrees, worktreeRowText } from '../worktree-count'
 import { statusWords } from '../status-words'
 import { withTicketRef } from './running-agents'
 import type { RunningAgentRow } from './running-agents'
@@ -47,7 +46,6 @@ export type PaneLine =
   | { kind: 'set-aside'; text: string }
   | { kind: 'older'; text: string }
   | { kind: 'older-ticket'; id: string; text: string; aside: string }
-  | { kind: 'worktrees'; text: string }
   | { kind: 'scroll-cue'; text: string }
 
 export type PaneContent = {
@@ -55,7 +53,8 @@ export type PaneContent = {
   running: readonly RunningAgentRow[]
   sessionWork: SessionWork
   finishedAgents: readonly FinishedAgent[]
-  worktreeCount: number
+  // What the sweep of leftover worktrees at this session's start removed and kept, each kept one only the first time.
+  leftoverWorktreeLines: readonly string[]
   // The tickets this session created, started, finished, moved or noted: the rest of the board is other work.
   touchedHere: ReadonlySet<string>
   showsIntro: boolean
@@ -231,8 +230,9 @@ const sessionRows = (content: PaneContent): SectionRow[] =>
 const ticketsWithAnAgent = (running: readonly RunningAgentRow[]): Set<string> =>
   new Set(running.flatMap(agent => agent.ticket ?? []))
 
-// Shown under what runs so a person sees at a glance that it is not moving. A ticket that waits on the person is
-// listed with what waits and nowhere else: seen in a review, one left in progress drew twice, and one key twice.
+// Shown under what runs so a person sees at a glance whether it moves in another session or not at all. A ticket that
+// waits on the person is listed with what waits and nowhere else: seen in a review, one left in progress drew twice,
+// and one key twice.
 const interruptedCards = (content: PaneContent): BoardCard[] => {
   const withAgent = ticketsWithAnAgent(content.running)
 
@@ -243,14 +243,32 @@ const STOPPED = 'stopped, nothing runs it'
 
 const HOW_LONG_AGO = /\d+(?:s|m|h| days) ago/
 
-// A narrow pane cut the full words off mid-phrase, so the row keeps how long ago and drops which trace said so.
-const interruptedAside = (words: string): string => {
-  const ago = HOW_LONG_AGO.exec(words)?.[0]
+type InterruptedState = { state: string; ago: string; tone: SectionTone }
 
-  return ago === undefined ? STOPPED : `${STOPPED} (${ago})`
+// Cards are rebuilt only on a write, a session start or /board, so whether the agent elsewhere still works, and how long
+// ago it wrote, is worked out from the draw's own clock.
+const stoppedAgo = (card: BoardCard, now: number): string =>
+  card.agentWroteAt === undefined ? howLongAgo(card.interrupted ?? '') : spokenAgo(now - card.agentWroteAt)
+
+const interruptedStateOf = (card: BoardCard, now: number): InterruptedState => {
+  const quiet = quietWhileAtWork(card.agentWroteAt, now)
+
+  return quiet === undefined ? { state: STOPPED, ago: stoppedAgo(card, now), tone: 'dim' } : { state: RUNNING_IN_ANOTHER_SESSION, ago: spokenAgo(quiet), tone: 'live' }
 }
 
-const interruptedRow = (card: BoardCard): SectionRow => ticketRow(card, 'dim', card.title, interruptedAside(card.interrupted ?? ''), true)
+// A narrow pane cut the full words off mid-phrase, so the row keeps how long ago and drops which trace said so. At 46
+// columns the words for running elsewhere were cut before the time, so the time leads there.
+const interruptedAside = ({ state, ago }: InterruptedState): string => {
+  if (ago === '') return state
+
+  return state === RUNNING_IN_ANOTHER_SESSION ? `${ago}, ${state}` : `${state} (${ago})`
+}
+
+const interruptedRow = (card: BoardCard, now: number): SectionRow => {
+  const state = interruptedStateOf(card, now)
+
+  return ticketRow(card, state.tone, card.title, interruptedAside(state), true)
+}
 
 const MOST_LOOKUPS_NAMED = 2
 
@@ -285,11 +303,19 @@ const answeredRow = (card: BoardCard): SectionRow => ticketRow(card, 'plain', ca
 const nowRows = (content: PaneContent): SectionRow[] => [
   ...whatRunsRows(content, agentWords),
   ...answeredCards(content).map(answeredRow),
-  ...interruptedCards(content).map(interruptedRow),
+  ...interruptedCards(content).map(card => interruptedRow(card, content.now)),
 ]
 
 const nowBlock = (rows: readonly SectionRow[]): PaneLine[] =>
   rows.length === 0 ? [{ kind: 'sentence', text: NOTHING_IS_RUNNING, isDim: false }] : [label('Now', 'live'), ...rows]
+
+// Grouped by piece of work, a ticket running in another session is drawn under its piece, so nothing is said above it.
+const nowBlockByPiece = (content: PaneContent): PaneLine[] => {
+  const rows = whatRunsRows(content, agentWordsByPiece)
+  const isAnyRunningElsewhere = interruptedCards(content).some(card => isRunningElsewhereAt(card.agentWroteAt, content.now))
+
+  return rows.length === 0 && isAnyRunningElsewhere ? [] : nowBlock(rows)
+}
 
 const recommendedAside = (card: BoardCard): string => (card.recommended ? `recommended: ${card.recommended}` : '')
 
@@ -372,7 +398,13 @@ const recentDoneCards = (content: PaneContent): BoardCard[] =>
     .sort(newestFirst)
     .slice(0, RECENT_DONE)
 
-const doneRows = (content: PaneContent): SectionRow[] => recentDoneCards(content).map(card => ticketRow(card, 'dim', card.title, ''))
+// Measured on a real board: a done row with the run's words beside it lost them at every common width. One word keeps
+// its room and the title gives way; the ticket view has the words.
+const UNVERIFIED_ASIDE = 'unverified'
+
+const doneAside = (card: BoardCard): string => (card.isUnverified === true ? UNVERIFIED_ASIDE : '')
+
+const doneRows = (content: PaneContent): SectionRow[] => recentDoneCards(content).map(card => ticketRow(card, 'dim', card.title, doneAside(card), true))
 
 const section = (name: string, tone: SectionTone, rows: readonly SectionRow[]): PaneLine[] =>
   rows.length === 0 ? [] : [label(name, tone), ...rows]
@@ -394,8 +426,8 @@ const olderBlock = (count: number): PaneLine[] => {
   return [{ kind: 'older', text: count === 1 ? '1 ticket nobody touched for a week' : `${count} tickets nobody touched for a week` }]
 }
 
-const worktreeBlock = (count: number): PaneLine[] =>
-  hasManyWorktrees(count) ? [{ kind: 'worktrees', text: worktreeRowText(count) }] : []
+const leftoverWorktreeBlock = (content: PaneContent): PaneLine[] =>
+  content.leftoverWorktreeLines.flatMap(line => sentenceLines(line, content.columns, true))
 
 const introBlock = (content: PaneContent): PaneLine[] =>
   content.showsIntro ? INTRO.flatMap(sentence => sentenceLines(sentence, content.columns, false)) : []
@@ -438,16 +470,22 @@ const howLongAgo = (words: string): string => HOW_LONG_AGO.exec(words)?.[0] ?? '
 
 const dimmed = (entry: WhatACardIs): WhatACardIs => ({ ...entry, tone: 'dim' })
 
-const interruptedWhat = (card: BoardCard): WhatACardIs => dimmed(plainly(card, STOPPED, howLongAgo(card.interrupted ?? '')))
+const interruptedWhat = (card: BoardCard, now: number): WhatACardIs => {
+  const { state, ago, tone } = interruptedStateOf(card, now)
+
+  return { ...plainly(card, state, ago), tone }
+}
+
+const doneWhat = (card: BoardCard): WhatACardIs => dimmed(plainly(card, 'done', doneAside(card)))
 
 const whatEachCardIs = (content: PaneContent): WhatACardIs[] => [
   ...waitingWhat(content, false),
   ...waitingWhat(content, true),
   ...answeredCards(content).map(card => plainly(card, 'answered', ANSWER_WITH_SESSION)),
-  ...interruptedCards(content).map(interruptedWhat),
+  ...interruptedCards(content).map(card => interruptedWhat(card, content.now)),
   ...withStatus(content.cards, 'ready').map(card => plainly(card, 'next', readyAside(card))),
   ...startedCards(content).map(card => plainly(card, 'next', startedAside(card))),
-  ...recentDoneCards(content).map(card => dimmed(plainly(card, 'done'))),
+  ...recentDoneCards(content).map(doneWhat),
 ]
 
 const rowUnderPiece = (entry: WhatACardIs): SectionRow => ({
@@ -542,7 +580,7 @@ const byPiecePaneLines = (content: PaneContent, entries: readonly WhatACardIs[],
   gapBetween([
     introBlock(content),
     section(WAITS_ON_YOU, 'waiting', planDecisionsRows(content)),
-    nowBlock(whatRunsRows(content, agentWordsByPiece)),
+    nowBlockByPiece(content),
     section(BEING_CHECKED, 'plain', beingCheckedRows(content)),
     storiesBlock(content, storyIdsHeading(entries)),
     section('You could', 'plain', youCouldRows(content)),
@@ -550,7 +588,7 @@ const byPiecePaneLines = (content: PaneContent, entries: readonly WhatACardIs[],
     section(FINISHED_LABEL, 'dim', finishedRows(content)),
     setAsideBlock(content.cards),
     olderBlock(olderCount),
-    worktreeBlock(content.worktreeCount),
+    leftoverWorktreeBlock(content),
   ])
 
 const recentPaneLines = (content: PaneContent, olderCount: number): PaneLine[] => {
@@ -591,7 +629,7 @@ const byStatusPaneLines = (content: PaneContent, olderCount: number): PaneLine[]
     finished,
     setAsideBlock(content.cards),
     olderBlock(olderCount),
-    worktreeBlock(content.worktreeCount),
+    leftoverWorktreeBlock(content),
   ])
 }
 

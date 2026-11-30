@@ -14,11 +14,13 @@ import type { ForYou } from '../for-you'
 import { NO_STORIES, OTHER_TICKETS_HEADING, pieceOfEachTicket, shortPieceName } from '../pieces-of-work'
 import type { BoardWork, PieceOfATicket } from '../pieces-of-work'
 import { awaitsHumanAnswer, canBeApproved, isAnswerWithSession, ticketsWithThePerson } from '../human-answers'
-import { NO_INTERRUPTED_WORK } from '../interrupted-work'
+import { isRunningElsewhereAt, NO_INTERRUPTED_WORK, RUNNING_IN_ANOTHER_SESSION } from '../interrupted-work'
+import { finishedRunWordsOf, isUnverifiedDone } from '../nothing-checked'
 import { proposedTicketsOf } from '../proposed-tickets'
 import { diffOfHunks, hasAfterTheReview, hasSayingYesTo, PART_NAMES, SAYING_YES_TO_PARTS } from '../saying-yes-to'
 import type { SayingYesTo, SayingYesToPart } from '../saying-yes-to'
 import type { InterruptedWork } from '../interrupted-work'
+import { reviewerModelOf } from '../review-standing'
 import { shortModelName } from '../routing'
 import { heldThingsFor, shortWaitsForWords } from '../shared-things'
 import type { PublishedSummary } from '../summary'
@@ -63,11 +65,20 @@ const runFacts = (ticket: Ticket, tickets: readonly Ticket[], config: BoardConfi
   }
 }
 
-const interruptedFact = (ticket: Ticket, interrupted: InterruptedWork): Pick<BoardCard, 'interrupted'> => {
+const agentWroteFact = (ticket: Ticket, agentWrites: ReadonlyMap<string, number>): Pick<BoardCard, 'agentWroteAt'> => {
+  const agentWroteAt = agentWrites.get(ticket.id)
+
+  return agentWroteAt === undefined ? {} : { agentWroteAt }
+}
+
+const interruptedFact = (ticket: Ticket, interrupted: InterruptedWork, agentWrites: ReadonlyMap<string, number>): Pick<BoardCard, 'interrupted' | 'agentWroteAt'> => {
   const words = interrupted.get(ticket.id)
 
-  return words === undefined ? {} : { interrupted: words }
+  return words === undefined ? {} : { interrupted: words, ...agentWroteFact(ticket, agentWrites) }
 }
+
+// The row has room for one word; the ticket view has the run's words.
+const unverifiedFact = (ticket: Ticket): Pick<BoardCard, 'isUnverified'> => (isUnverifiedDone(ticket) ? { isUnverified: true } : {})
 
 const ageFacts = (ticket: Ticket, tickets: readonly Ticket[]): Pick<BoardCard, 'lastTouched' | 'droppedBlockers'> => {
   const lastTouched = lastTouchedOf(ticket)
@@ -85,6 +96,7 @@ type CardFacts = {
   tickets: readonly Ticket[]
   config: BoardConfig
   interrupted: InterruptedWork
+  agentWrites: ReadonlyMap<string, number>
   pieces: ReadonlyMap<string, PieceOfATicket>
   theirsToDoNow: ReadonlySet<string>
 }
@@ -95,7 +107,7 @@ const pieceFact = (ticket: Ticket, pieces: ReadonlyMap<string, PieceOfATicket>):
   return piece === undefined ? {} : { piece }
 }
 
-const cardOf = (ticket: Ticket, { tickets, config, interrupted, pieces, theirsToDoNow }: CardFacts): BoardCard => {
+const cardOf = (ticket: Ticket, { tickets, config, interrupted, agentWrites, pieces, theirsToDoNow }: CardFacts): BoardCard => {
   const forYou = parseForYou(ticket.forYou)
   const question = oneLine(forYou.question)
   const recommended = recommendedAnswer(forYou)
@@ -113,7 +125,8 @@ const cardOf = (ticket: Ticket, { tickets, config, interrupted, pieces, theirsTo
     ...(recommended ? { recommended } : {}),
     ...placeOf(ticket),
     ...runFacts(ticket, tickets, config),
-    ...interruptedFact(ticket, interrupted),
+    ...interruptedFact(ticket, interrupted, agentWrites),
+    ...unverifiedFact(ticket),
     ...ageFacts(ticket, tickets),
     ...pieceFact(ticket, pieces),
   }
@@ -123,17 +136,21 @@ export type WorkAroundTheTickets = Omit<BoardWork, 'tickets'>
 
 const NO_WORK_AROUND: WorkAroundTheTickets = { ...NO_STORIES, touched: new Set() }
 
+const NO_AGENT_WRITES: ReadonlyMap<string, number> = new Map()
+
 export const boardCards = (
   tickets: readonly Ticket[],
   config: BoardConfig,
   interrupted: InterruptedWork = NO_INTERRUPTED_WORK,
   workAround: WorkAroundTheTickets = NO_WORK_AROUND,
+  agentWrites: ReadonlyMap<string, number> = NO_AGENT_WRITES,
 ): BoardCard[] => {
   const theirs = ticketsWithThePerson(tickets, workAround.stories).filter(ticket => ticket.mode === 'hitl')
   const facts: CardFacts = {
     tickets,
     config,
     interrupted,
+    agentWrites,
     pieces: pieceOfEachTicket({ ...workAround, tickets }),
     theirsToDoNow: new Set(theirs.map(ticket => ticket.id)),
   }
@@ -148,6 +165,9 @@ export const doingTicketsIn = (cards: readonly BoardCard[] | null): string[] =>
 
 export const returnedTicketsIn = (cards: readonly BoardCard[] | null): string[] =>
   (cards ?? []).filter(card => card.isReturnedNotRecorded && !isWaitingCard(card)).map(card => card.id)
+
+export const runningElsewhereTicketsIn = (cards: readonly BoardCard[] | null, now: number): string[] =>
+  (cards ?? []).filter(card => card.status === 'doing' && !isWaitingCard(card) && isRunningElsewhereAt(card.agentWroteAt, now)).map(card => card.id)
 
 const agentsRunning = (count: number): string => (count === 1 ? '1 agent running' : `${count} agents running`)
 
@@ -180,11 +200,13 @@ const ticketPhrase = (counts: readonly TicketCount[]): string =>
 const doingCounts = (summary: PublishedSummary, activity: BoardActivity): TicketCount[] => {
   const running = Math.min(runningTicketCount(activity), summary.doing)
   const returned = Math.min(activity.returnedTickets.length, summary.doing - running)
-  const leftBehind = summary.doing - running - returned
+  const elsewhere = Math.min(activity.runningElsewhereTickets?.length ?? 0, summary.doing - running - returned)
+  const leftBehind = summary.doing - running - returned - elsewhere
 
   return [
     { count: running, words: 'running' },
     { count: returned, words: 'back, result not written up yet' },
+    { count: elsewhere, words: RUNNING_IN_ANOTHER_SESSION },
     { count: leftBehind, words: 'stopped' },
   ]
 }
@@ -348,11 +370,26 @@ const markdownSection = (heading: string, text: string): string => (text.trim() 
 const decisionsOf = (ticket: Ticket, story: Story | undefined): string =>
   story === undefined ? ticket.decisions.join(', ') : decisionsAsDrawn(namedDecisionsOnly(story.decisions, ticket.decisions))
 
+const UNVERIFIED = 'Unverified:'
+const LEFT_UNCERTAIN = 'Left uncertain'
+
+const unverifiedParagraph = (words: string): string => (words === '' ? '' : `${UNVERIFIED} ${words}`)
+
 // The log is the model's audit trail and the For you section is drawn line by line above, so neither is in the body.
-const bodyForThePerson = (ticket: Ticket, story: Story | undefined): string =>
-  [markdownSection('What', ticket.what), markdownSection('Done when', ticket.doneWhen), markdownSection('Already decided', decisionsOf(ticket, story))]
+// What the finished run said it did not check, or was unsure of, is in the log alone otherwise.
+const bodyForThePerson = (ticket: Ticket, story: Story | undefined): string => {
+  const runWords = finishedRunWordsOf(ticket)
+
+  return [
+    unverifiedParagraph(runWords.unverified),
+    markdownSection(LEFT_UNCERTAIN, runWords.leftUncertain),
+    markdownSection('What', ticket.what),
+    markdownSection('Done when', ticket.doneWhen),
+    markdownSection('Already decided', decisionsOf(ticket, story)),
+  ]
     .filter(section => section !== '')
     .join('\n\n')
+}
 
 const DRAWN_AS: Record<SayingYesToPart, SayingYesToShown['drawnAs']> = {
   changed: 'markdown',
@@ -364,10 +401,13 @@ const DRAWN_AS: Record<SayingYesToPart, SayingYesToShown['drawnAs']> = {
   pullRequestDescription: 'markdown',
 }
 
-const sayingYesToShown = (parts: SayingYesTo): SayingYesToShown[] =>
+const partHeading = (part: SayingYesToPart, reviewerModel: string | undefined): string =>
+  part === 'reviewFound' && reviewerModel !== undefined ? `What the ${shortModelName(reviewerModel)} review found` : PART_NAMES[part]
+
+const sayingYesToShown = (parts: SayingYesTo, reviewerModel: string | undefined): SayingYesToShown[] =>
   SAYING_YES_TO_PARTS.filter(part => parts[part].trim() !== '').map(part => ({
     key: `yes-to-${part}`,
-    heading: PART_NAMES[part],
+    heading: partHeading(part, reviewerModel),
     text: part === 'hunks' ? diffOfHunks(parts.hunks) : parts[part],
     drawnAs: DRAWN_AS[part],
   }))
@@ -384,7 +424,7 @@ export const ticketDetail = (ticket: Ticket, story?: Story): TicketDetail => {
 
   return {
     diff,
-    sayingYesTo: sayingYesToShown(forYou.sayingYesTo),
+    sayingYesTo: sayingYesToShown(forYou.sayingYesTo, reviewerModelOf(ticket)),
     isStillReviewed: hasSayingYesTo(forYou.sayingYesTo) && !hasAfterTheReview(forYou.sayingYesTo),
     summary: hasAfterTheReview(forYou.sayingYesTo) ? commitSummaryLines(ticket, forYou.sayingYesTo) : [],
     id: ticket.id,

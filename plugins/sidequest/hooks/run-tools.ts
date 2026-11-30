@@ -118,6 +118,7 @@ type StartRequest = {
   withoutGit?: WithoutGit
   branchToMerge?: string
   repeat?: RepeatStart
+  lastAgentNotBack?: string
   saidPairs: ReadonlySet<string>
   othersOnIt: OthersOnTheKey
   briefPath?: string
@@ -168,9 +169,13 @@ const repeatStartNote = (ticket: Ticket, repeat: RepeatStart): string => {
   return `${ticket.id} was already started${when}. ${whoIsOnIt(repeat)} Nothing is refused: the Agent call below puts a second agent on the same ticket, so make it only if you want two.`
 }
 
+// No view offers such a ticket, but a session may still start it, and the agent may be at work in another session.
+const lastAgentNote = (request: StartRequest): string =>
+  request.lastAgentNotBack === undefined ? '' : `Its last agent, ${request.lastAgentNotBack}, has not returned: it may be running in another session. `
+
 const leadOf = (ticket: Ticket, request: StartRequest): string => {
   const categoryNote = request.start.categoryReason ? ` Its ${request.start.categoryReason}.` : ''
-  const lead = `${ticket.id} is now doing.${categoryNote}${request.ignoredNote} ${RETURN_IS_LOGGED}`
+  const lead = `${lastAgentNote(request)}${ticket.id} is now doing.${categoryNote}${request.ignoredNote} ${RETURN_IS_LOGGED}`
 
   return request.repeat === undefined ? lead : `${repeatStartNote(ticket, request.repeat)} ${lead}`
 }
@@ -272,6 +277,8 @@ export type StartFacts = {
   othersOnIt?: OthersOnTheKey
   briefPath?: string
   isAgentOfThisSessionOnIt?: boolean
+  // The id of the ticket's last agent when the views read it as running in another session.
+  agentRunningElsewhere?: string
   withoutGit?: WithoutGit
   hasRemote?: boolean
 }
@@ -298,9 +305,13 @@ const repeatStartOf = (ticket: Ticket, facts: StartFacts): RepeatStart | undefin
   }
 }
 
+const lastAgentNotBackOf = (facts: StartFacts): Pick<StartRequest, 'lastAgentNotBack'> =>
+  facts.agentRunningElsewhere === undefined ? {} : { lastAgentNotBack: facts.agentRunningElsewhere }
+
 const startRequestOf = (input: JsonRecord, start: StartRoute, facts: StartFacts, reviewRoute: ReviewRoute, ticket: Ticket, files: BoardFiles): StartRequest => ({
   start,
   repeat: repeatStartOf(ticket, facts),
+  ...lastAgentNotBackOf(facts),
   delivery: textOf(input, 'delivery')?.trim(),
   ignoredNote: ignoredFieldsNote(input, START_FIELDS),
   isAlongside: isAlongsideIn(input),

@@ -105,7 +105,7 @@ With two or more in flight, the pane lists by piece of work instead. So they don
 - A **piece of work** is a story, or tickets that share a tracker key. A story is a group of tickets with one goal.
 - The heading has the tracker key, the story's title, and the branch when all its tickets share one. Without a key, the title heads it.
 - The work this session is on comes first, then the work your checkout is on.
-- Each row starts with what the ticket is: `waits on you`, `from an earlier session`, `answered`, `stopped, nothing runs it`, `next` or `done`. Built work that is being checked sits under its own **Being checked** label after **Now**.
+- Each row starts with what the ticket is: `waits on you`, `from an earlier session`, `answered`, `stopped, nothing runs it`, `running in another session` (the last agent another session spawned or resumed for it has not returned and its transcript changed in the last 10 minutes, which is all the board sees), `next` or `done`. A done row whose last finish says nothing was checked says `unverified`; the ticket view opens on the run's own words. Built work that is being checked sits under its own **Being checked** label after **Now**.
 - When more than one piece needs you, the band names them: `2 tickets need you: PAY-41, PAY-57`.
 
 What Claude pastes to you is grouped the same way: what waits on you, what can move, and the closing report.

@@ -7,6 +7,8 @@ description: Use when worktrees pile up beside the checkout or the person asks t
 
 Say which worktrees are finished and remove those, wherever they live and whoever made them. A worktree marked keep is never touched.
 
+Most agent worktrees go without this skill. Once per session, at its start, the board runs the same script with `--remove-safe --unasked --only=<path>` on the agent worktrees no one may be using (not locked, no agent or git write in the last ten minutes, no ticket on it that is not `done` or `dropped`) and that changed since they were last kept, toasts how many went and names each kept one once with its reason. A landing's move to `done` removes what it landed the same way. Unasked, a commit counts as held only by another local branch, and only a `worktree-agent-*` branch is deleted. This skill is for the rest, and for a kept one the person wants looked at now: worktrees a person made, branches and folders an older version left.
+
 ## Steps
 
 1. **Look.** From the main checkout run:

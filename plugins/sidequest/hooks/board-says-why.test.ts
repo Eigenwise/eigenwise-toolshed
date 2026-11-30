@@ -240,7 +240,7 @@ test('the summary names the inbox and its oldest age, and the waiting view, now,
   const ticket: Ticket = { ...newTicket('SQ-3', { title: 'Decide option one', status: 'needs-you', forYou: QUESTION }, stampAgo(30)), log: [`${stampAgo(30)} finished needs-you`] }
   const cards = boardCards([ticket], DEFAULT_BOARD_CONFIG)
   const activity = { agents: {}, runs: {}, waits: {}, doingTickets: [], returnedTickets: [], oldestWaitingMs: 30 * DAY }
-  const pane = { cards, running: [], sessionWork: { isWorking: false, steps: 0 }, finishedAgents: [], worktreeCount: 0, touchedHere: new Set(['SQ-3']), showsIntro: false, columns: 100, now: NOW, whatYouCouldDo: [] }
+  const pane = { cards, running: [], sessionWork: { isWorking: false, steps: 0 }, finishedAgents: [], leftoverWorktreeLines: [], touchedHere: new Set(['SQ-3']), showsIntro: false, columns: 100, now: NOW, whatYouCouldDo: [] }
 
   expect(bandLine({ needsYou: 1, ready: 0, doing: 0, review: 0 }, activity, 120).warnings).toBe('1 ticket needs you, waiting 30 days')
   expect(paneLinesAsText(boardPaneLines(pane))).toContain('  SQ-3 Ship option one?  waiting 30 days, recommended: Yes')

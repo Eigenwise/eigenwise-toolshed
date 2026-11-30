@@ -207,7 +207,7 @@ test('start, finish, the waiting view and the pane work on a board with another 
       running: [],
       sessionWork: { isWorking: false, steps: 0 },
       finishedAgents: [],
-      worktreeCount: 0,
+      leftoverWorktreeLines: [],
       touchedHere: new Set(['TN-1', 'TN-2']),
       showsIntro: false,
       columns: 80,

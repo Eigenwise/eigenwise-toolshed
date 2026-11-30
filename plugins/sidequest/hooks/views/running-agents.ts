@@ -13,6 +13,8 @@ export type BoardActivity = {
   runs: Record<string, SidequestRun>
   doingTickets: readonly string[]
   returnedTickets: readonly string[]
+  // Doing tickets whose agent wrote its transcript a moment ago in another session, so the band counts none as stopped.
+  runningElsewhereTickets?: readonly string[]
   // The tickets the pane lists under Being checked, so the band counts the same ones.
   beingCheckedTickets?: readonly string[]
   waits: PermissionWaits

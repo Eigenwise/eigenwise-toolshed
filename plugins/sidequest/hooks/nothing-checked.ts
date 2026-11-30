@@ -1,4 +1,4 @@
-import { logTextsSinceLastStart } from './agent-returns'
+import { logTextsSinceLastStart, workReturnFieldOf } from './agent-returns'
 import { NOT_RECORDED } from './run-outcome'
 import type { Ticket } from './tickets'
 
@@ -22,5 +22,98 @@ export const checkedSinceLastStart = (log: readonly string[]): string | undefine
     .findLast(text => text.startsWith('checked '))
     ?.slice('checked '.length)
 
+const isFinishLine = (text: string): boolean => text.startsWith('finished ')
+
+// What finish writes after its head line, NOTHING_WAS_CHECKED last.
+const FINISH_DETAIL = /^(?:(?:result|uncertain|needs|changed) |nothing was checked$)/
+
+const isPastFinishBlock = (text: string, index: number): boolean => index > 0 && !FINISH_DETAIL.test(text)
+
+// A run resumed without a new start finishes again, and only its last finish stands.
+const lastFinishBlock = (log: readonly string[]): string[] => {
+  const texts = logTextsSinceLastStart(log)
+  const at = texts.findLastIndex(isFinishLine)
+  if (at === -1) return []
+  const block = texts.slice(at)
+  const end = block.findIndex(isPastFinishBlock)
+
+  return end === -1 ? block : block.slice(0, end)
+}
+
+const FINISHED_STATUSES = ['review', 'done']
+
 export const wasFinishedUnchecked = (ticket: Ticket): boolean =>
-  ['review', 'done'].includes(ticket.status) && logTextsSinceLastStart(ticket.log).includes(NOTHING_WAS_CHECKED)
+  FINISHED_STATUSES.includes(ticket.status) && lastFinishBlock(ticket.log).includes(NOTHING_WAS_CHECKED)
+
+// A finish whose check the return did not already hold writes it in its head line, quoted.
+const QUOTED_CHECK = /^finished \S+.*? checked ("(?:[^"\\]|\\.)*")$/
+
+const unquoted = (quoted: string): string | undefined => {
+  try {
+    const value: unknown = JSON.parse(quoted)
+
+    return typeof value === 'string' ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const fieldOfFinish = (block: readonly string[], name: string): string | undefined =>
+  block.find(text => text.startsWith(`${name} `))?.slice(name.length + 1)
+
+const checkOfLastFinish = (ticket: Ticket, block: readonly string[]): string | undefined => {
+  const quoted = QUOTED_CHECK.exec(block[0] ?? '')?.[1]
+
+  return (quoted === undefined ? undefined : unquoted(quoted)) ?? workReturnFieldOf(ticket, 'checked')
+}
+
+// Plain ways of saying none, after a list marker or quotes: nothing beyond them is guessed at.
+const LEADING_MARKS_OR_LIST_MARKER = /^[\s`"'*_-]+/
+const SAYS_NOTHING_LEFT = /^(?:none|nothing|n\/a|not applicable)?\W*$/i
+
+const saysSomethingLeft = (uncertain: string | undefined): uncertain is string => {
+  const words = (uncertain ?? '').replace(LEADING_MARKS_OR_LIST_MARKER, '').trim()
+
+  return words !== NOT_RECORDED && !SAYS_NOTHING_LEFT.test(words)
+}
+
+// The land skill's contract words for a verify: a later `verify pass:` clears an earlier `verify not measured:`.
+const VERIFY_NOTE = /^note verify (pass|fail|not measured):\s*(.*)$/
+
+const notMeasuredVerifyWords = (ticket: Ticket): string => {
+  const lastVerify = logTextsSinceLastStart(ticket.log)
+    .map(text => VERIFY_NOTE.exec(text))
+    .findLast((note): note is RegExpExecArray => note !== null)
+
+  return lastVerify?.[1] === 'not measured' ? `verify not measured: ${lastVerify[2] ?? ''}`.trim() : ''
+}
+
+// The run's own words, shown whole and never read for meaning. Only contract words make a ticket unverified: the
+// finish's NOTHING_WAS_CHECKED line, which rests on the checked field of the result, and a last verify note that
+// starts `verify not measured:`.
+export type FinishedRunWords = { unverified: string; leftUncertain: string }
+
+const NO_RUN_WORDS: FinishedRunWords = { unverified: '', leftUncertain: '' }
+
+const uncheckedWords = (checked: string | undefined): string => (saysSomethingLeft(checked) ? checked : NOTHING_WAS_CHECKED)
+
+const uncheckedFinishWords = (ticket: Ticket, block: readonly string[]): string =>
+  block.includes(NOTHING_WAS_CHECKED) ? uncheckedWords(checkOfLastFinish(ticket, block)) : ''
+
+const unverifiedWords = (ticket: Ticket, block: readonly string[]): string =>
+  [uncheckedFinishWords(ticket, block), notMeasuredVerifyWords(ticket)].filter(words => words !== '').join(' ')
+
+const leftUncertainWords = (ticket: Ticket, block: readonly string[]): string => {
+  const uncertain = fieldOfFinish(block, 'uncertain') ?? workReturnFieldOf(ticket, 'uncertain')
+
+  return saysSomethingLeft(uncertain) ? uncertain : ''
+}
+
+export const finishedRunWordsOf = (ticket: Ticket): FinishedRunWords => {
+  if (!FINISHED_STATUSES.includes(ticket.status)) return NO_RUN_WORDS
+  const block = lastFinishBlock(ticket.log)
+
+  return { unverified: unverifiedWords(ticket, block), leftUncertain: leftUncertainWords(ticket, block) }
+}
+
+export const isUnverifiedDone = (ticket: Ticket): boolean => ticket.status === 'done' && finishedRunWordsOf(ticket).unverified !== ''
