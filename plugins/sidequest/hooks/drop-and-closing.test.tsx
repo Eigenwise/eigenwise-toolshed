@@ -143,6 +143,24 @@ test('drop on a ticket with a merged branch and a clean worktree removes both an
   expect(logOf(files, 'SQ-1')).toContain(`dropped on the person's words: "drop the upload retry, we are not doing it"`)
 })
 
+const CHANGED_BEFORE_REMOVAL = JSON.stringify({
+  worktrees: [{ path: WORKTREE, branch: 'worktree-agent-abc', verdict: 'safe', reasons: [] }],
+  branches: [],
+  removals: [{ path: WORKTREE, isRemoved: false, reason: 'it changed since it was judged: it has uncommitted or untracked files', linksTakenAway: [] }],
+  branchRemovals: [],
+})
+
+test('drop on a ticket whose worktree changed before its removal keeps it and gives the reason the script gave', async ($, on) => {
+  const files = droppableBoard()
+  standInForEngine(on, files, CHANGED_BEFORE_REMOVAL)
+  await startSession($)
+  await typePrompt($, 'drop SQ-1')
+
+  const answer = textOf(await drop($, 'SQ-1'))
+
+  expect(answer).toContain(`SQ-1: kept its worktree ${WORKTREE}: it changed since it was judged: it has uncommitted or untracked files.`)
+})
+
 test('drop on a ticket with unmerged commits keeps the branch and names it, and the ticket is offered nowhere', async ($, on) => {
   const files = droppableBoard()
   standInForEngine(on, files, UNMERGED)

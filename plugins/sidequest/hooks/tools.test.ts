@@ -621,9 +621,37 @@ test('a blocker that is not on the board is written and named in the reply', asy
   ])
 
   expect(textOf(answer).split('\n')[0]).toBe(
-    `created REPO-1, created REPO-2. ${PREFIX_NOTE} REPO-2 is blocked by REPO-9, which is not on this board: patch blockedBy to the id you meant.`,
+    `created REPO-1, created REPO-2. ${PREFIX_NOTE} REPO-2 is blocked by REPO-9, which is not on this board, so it waits for a ticket that is not on this board and stays out of the ready list until blockedBy is patched without it. If you meant a ticket here, patch blockedBy to that id.`,
   )
   expect(files.get(`${TICKETS}/REPO-2.md`)).toContain('blockedBy: [REPO-1, REPO-9]')
+})
+
+test('a blocker from another board is kept whatever its shape, named in the reply, and holds the ticket out of the frontier', async ($, on) => {
+  const files = new Map<string, string>()
+  standInForEngine(on, files)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+
+  const view = async (input: Record<string, unknown>) => textOf(await $.tool.call({ tool: 'mcp__sidequest__board', ...input }))
+  const created = await createTickets($, [{ op: 'create', title: 'Ship the screens', blockedBy: ['PLATFORM-2665'] }])
+  const patched = await createTickets($, [{ op: 'create', title: 'Second' }, { op: 'patch', id: 'REPO-2', blockedBy: ['platform_2666'] }])
+
+  expect(textOf(created)).toContain('REPO-1 is blocked by PLATFORM-2665, which is not on this board')
+  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('blockedBy: [PLATFORM-2665]')
+  expect(textOf(patched)).toContain('REPO-2 is blocked by platform_2666, which is not on this board')
+  expect(files.get(`${TICKETS}/REPO-2.md`)).toContain('blockedBy: [platform_2666]')
+  expect(await view({ view: 'frontier' })).toContain('Nothing is ready to start.')
+})
+
+test('a blocker that holds a line break is kept on one line, so it is still there after the ticket is read back', async ($, on) => {
+  const files = new Map<string, string>()
+  standInForEngine(on, files)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+
+  const view = async (input: Record<string, unknown>) => textOf(await $.tool.call({ tool: 'mcp__sidequest__board', ...input }))
+  await createTickets($, [{ op: 'create', title: 'Ship the icons', blockedBy: ['PLATFORM-1\rPLATFORM-2', 'DESIGN\u2028-7'] }])
+
+  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('blockedBy: [PLATFORM-1 PLATFORM-2, DESIGN -7]')
+  expect(await view({ view: 'frontier' })).toContain('Nothing is ready to start.')
 })
 
 test('finish logs the result and moves the ticket by outcome and kind', async ($, on) => {
@@ -1791,7 +1819,7 @@ const RELOAD_THE_SKILL =
 const AFTER_COMPACTION_LINE = `Sidequest: this conversation was just compacted. The board work this conversation touched: story REPO-S1 (Uploads) is in flight, 1 doing, 1 ready. ${RELOAD_THE_SKILL}`
 
 const FIRST_PROMPT_LINE =
-  'Sidequest: this project has a board with open tickets. They record earlier work and are not a request: do what the person asks. When that is work on the board (a ticket they name, or carrying on with it), load the sidequest:sidequest skill first, plan, call mcp__sidequest__start for each ticket they asked for, and let the routed agents do the building. For any other request to change, fix, build or look into something, load the sidequest:sidequest skill first and plan before doing the work.'
+  "Sidequest: this project has a board with open tickets. They record earlier work, or another session's, and are not a request: do what the person asks. When that is work on the board (a ticket they name, or carrying on with it), load the sidequest:sidequest skill first, plan, call mcp__sidequest__start for each ticket they asked for, and let the routed agents do the building. For any other request to change, fix, build or look into something, load the sidequest:sidequest skill first and plan before doing the work."
 
 const EMPTY_BOARD_LINE =
   'Sidequest: for a request to change, fix, build or look into something, load the sidequest:sidequest skill first and say your plan before the first edit. A small change too. Only reading back what is already there (a file, a log, an earlier session) needs neither.'
@@ -2048,6 +2076,33 @@ test('a parked ticket moved in a turn a finished background task started still m
   const notice = 'REPO-1 started on its own after a background task finished, not by you. To undo, open it on the board and press Set aside.'
   expect(toasts).toEqual([notice])
   expect(notifications).toEqual([notice])
+})
+
+test('a ticket moved out of needs-you with no answer of the person on it logs whose words moved it', async ($, on) => {
+  const files = new Map([[`${TICKETS}/REPO-1.md`, lastWeeksTicket('REPO-1', 'needs-you')]])
+  standInForEngine(on, files)
+  recordingPromptContexts(on)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+
+  await $.prompt.submit({ text: 'land what is in review', wait: false, origin: { kind: 'peer' } })
+  await createTickets($, [{ op: 'move', id: 'REPO-1', status: 'done' }])
+
+  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('status: done')
+  expect(logOf(files, 'REPO-1')).toContain('- 2026-11-16T10:02Z taken out of needs-you on a message from another session: "land what is in review"')
+})
+
+test('a ticket moved out of needs-you after the person answered it on the board logs nothing more about whose words', async ($, on) => {
+  const answered = lastWeeksTicket('REPO-1', 'needs-you').replace('category: build\n', 'category: build\nanswerSent: A. Merge it\n')
+  const files = new Map([[`${TICKETS}/REPO-1.md`, answered]])
+  standInForEngine(on, files)
+  recordingPromptContexts(on)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+
+  await typePrompt($, 'go on')
+  await createTickets($, [{ op: 'move', id: 'REPO-1', status: 'done' }])
+
+  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('status: done')
+  expect(logOf(files, 'REPO-1')).not.toContain('taken out of')
 })
 
 test('an inbox ticket started in a turn nobody typed is started, logged and named to the person', async ($, on) => {

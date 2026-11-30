@@ -38,9 +38,13 @@ export const reviewRouteOf = (route: Route | undefined): ReviewRoute => ({
   ...(route !== undefined && effortLevelOf(route.effort) !== undefined ? { effort: route.effort } : {}),
 })
 
-export const waveAnswerText = (entry: WaveEntry, reviewRoute: ReviewRoute): string =>
+// The ticket's What is read here, before any agent exists, so a hold written in it is seen by the session that starts it.
+const whatLine = (what: string): string[] => (what.trim() === '' ? [] : [`What of this ticket, as written: ${JSON.stringify(what.trim())}`])
+
+export const waveAnswerText = (entry: WaveEntry, reviewRoute: ReviewRoute, what: string): string =>
   [
     `The brief is kept in ${entry.briefFile}, and the wave's agents read it there.`,
+    ...whatLine(what),
     `Entry for this ticket: ${JSON.stringify(entry)}`,
     `reviewRoute: ${JSON.stringify(reviewRoute)}`,
     'Collect the entries of every ticket, then call the saved wave workflow with { tickets: [...entries], reviewRoute }.',

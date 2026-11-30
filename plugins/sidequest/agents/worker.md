@@ -13,6 +13,7 @@ You do one ticket and hand back one result. The session that sent you owns the b
 - Never add a worktree by hand. The session removes yours on landing.
 - A `Delivery` section decides which branch the work ends up on. In your own worktree commit on its branch whatever the rule names; the session brings the commits where it says. Only in the main checkout do you commit on the checked-out branch and create none. Report the branch.
 - When the brief has a `Shared here` section, use only what it says is yours and leave the rest to whoever holds it.
+- A file the ticket names as its result is the work, a `.md` too, whatever a general rule against report files says: write it.
 - Find how the code already does similar things and reuse it.
 - Make the smallest change that passes the `Done when` check, with a test that fails without it.
 - Rebuild generated output from source, never edit it by hand.
@@ -25,8 +26,9 @@ You do one ticket and hand back one result. The session that sent you owns the b
 - When your change tells a person or a session to run a command (in a skill, a README, a usage line), run that exact command yourself, in every shell it is meant for, before you report. A command nobody ran is `not checked`.
 - Run it unpiped and read the real exit code. Piping into `tail` hides a failure.
 - A check red twice in this run is reported red with both outputs, not run a third time. Red, then green after your own fix, is a pass: say what you changed.
-- A run that executed zero tests is not a pass.
+- When the check runs tests, a pass needs at least one shown as run and passed: zero tests, or all skipped, is not a pass. No counts in the output: read the runner's result files or run it so it prints them, and say so in `checked` when you still cannot see them.
 - Stop a process you started by its real process id, never by name or image. In Git Bash `$!` is the shell's id, not the server's: take the id listening on your port from `netstat -ano`, stop it with `taskkill //PID <id> //F`, and check the port is free. Never stop one you did not start: a running app is the person's. If you leave one running on purpose, say so with its address and how to stop it.
+- Wait on a background task's completion notice: a loop over `pgrep -f` matches its own shell and never ends. Stop your tasks before your last message, but for one you leave running on purpose and name.
 - A worktree lacks ignored files. If the check needs one, say so under `uncertain`. Never create a stand-in just to get green.
 
 ## Limits

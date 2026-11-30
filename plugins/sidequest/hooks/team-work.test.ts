@@ -278,7 +278,7 @@ test('interrupted work on a branch someone else committed to last is not offered
   const summary = await view($, 'summary')
   const now = await view($, 'now')
 
-  expect(summary).toContain('\nInterrupted, nothing runs them in this session: SQ-13 (no run in this session). Earlier work, not a request:')
+  expect(summary).toContain("\nNothing runs them in this session: SQ-13 (no run in this session). Interrupted, or another session's that is still going:")
   expect(summary).toContain("\nPAY-41 SQ-12 (branch main) was interrupted on a branch Sam committed to last: it is Sam's work now, so it is not offered to resume.")
   expect(now).toContain(
     [
@@ -296,6 +296,6 @@ test('when git cannot say who committed last, interrupted work is offered as bef
   standInForEngine(on, boardOf(board, WITH_A_REMOTE), { 'git config user.email': 'me@example.com\n', [LAST_COMMIT('worktree-agent-a14')]: FAILS })
   await startSession($)
 
-  expect(await view($, 'summary')).toContain('\nInterrupted, nothing runs them in this session: SQ-14 (no run in this session).')
+  expect(await view($, 'summary')).toContain('\nNothing runs them in this session: SQ-14 (no run in this session).')
   expect(await view($, 'now')).not.toContain('someone else committed to last')
 })

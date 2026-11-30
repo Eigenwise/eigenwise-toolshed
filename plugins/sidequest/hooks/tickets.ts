@@ -414,8 +414,8 @@ const TICKET_CHECKS: TicketCheck[] = [
     problem: ticket => `startedBy "${ticket.startedBy}" is not ${STARTED_BY_SESSION}: leave it out when the person asked for the work`,
   },
   {
-    isBroken: (ticket, ids) => !ticket.blockedBy.every(ids.isTicketId),
-    problem: ticket => `blockedBy [${ticket.blockedBy.join(', ')}] holds something that is not a ticket id`,
+    isBroken: ticket => ticket.blockedBy.some(blocker => blocker.trim() === ''),
+    problem: ticket => `blockedBy [${ticket.blockedBy.join(', ')}] holds an empty id`,
   },
 ]
 

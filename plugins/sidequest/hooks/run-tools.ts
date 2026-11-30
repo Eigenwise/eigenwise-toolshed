@@ -1,4 +1,5 @@
 import { LOG_NAMES, logTextOf, logTextsSinceLastStart } from './agent-returns'
+import { isOpenWorkOnOtherBranch, otherBranchLine } from './branch-and-issue'
 import { blockerWaits } from './blocked-work'
 import { briefFor } from './brief'
 import type { BoardConfig } from './board-config'
@@ -147,7 +148,7 @@ const keptBriefNote = (ticket: Ticket, request: StartRequest): string =>
 const answerBodyFor = (ticket: Ticket, call: AgentCall, request: StartRequest): string =>
   request.briefPath === undefined
     ? `${agentCallText(call)}${keptBriefNote(ticket, request)}`
-    : waveAnswerText(waveEntryFor(ticket, request.start.route, call, request.briefPath), request.reviewRoute)
+    : waveAnswerText(waveEntryFor(ticket, request.start.route, call, request.briefPath), request.reviewRoute, ticket.what)
 
 const briefFileOf = (ticket: Ticket, route: Route, files: BoardFiles, request: StartRequest, parts: BriefParts): { briefFile?: BriefFile } =>
   request.keptBriefPath === undefined ? {} : { briefFile: { ticketId: ticket.id, text: briefTextFor(ticket, route, files.config, parts) } }
@@ -186,11 +187,23 @@ const REOPENED_STATUSES = ['done', 'dropped']
 const reopenedNote = (ticket: Ticket): string[] =>
   REOPENED_STATUSES.includes(ticket.status) ? [`${ticket.id} was ${ticket.status}: this start puts it back to doing.`] : []
 
+const parkedNote = (ticket: Ticket): string[] =>
+  ticket.status === 'parked' ? [`${ticket.id} was parked: parked means not without the person's word. It is started all the same, and this start puts it back to doing.`] : []
+
+const notStartedFromItsBranchNote = (ticket: Ticket, checkedOutBranch: string | undefined): string[] => {
+  if (checkedOutBranch === undefined || ticket.branch === undefined || !isOpenWorkOnOtherBranch(ticket, checkedOutBranch)) return []
+  const { branch } = ticket
+
+  return [
+    `${otherBranchLine(ticket, checkedOutBranch)} A ticket's branch does not decide where its run begins, so this run might not begin from ${branch}. It is started all the same.`,
+  ]
+}
+
 const withoutGitNote = (ticket: Ticket, withoutGit: WithoutGit | undefined): string[] =>
   withoutGit === undefined ? [] : [noGitAnswerNote(namesARepository(ticket, withoutGit.repositoryFolders))]
 
 const startLeadOf = (ticket: Ticket, files: BoardFiles, request: StartRequest): string =>
-  [...reopenedNote(ticket), ...blockerNote(ticket, files), leadOf(ticket, request), ...withoutGitNote(ticket, request.withoutGit)].join(' ')
+  [...reopenedNote(ticket), ...parkedNote(ticket), ...blockerNote(ticket, files), ...notStartedFromItsBranchNote(ticket, files.checkedOutBranch), leadOf(ticket, request), ...withoutGitNote(ticket, request.withoutGit)].join(' ')
 
 const withoutLastStartLine = (ticket: Ticket): Ticket => {
   const at = ticket.log.map(logTextOf).findLastIndex(text => text.startsWith('started '))
