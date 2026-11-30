@@ -22,7 +22,7 @@ import type { BoardFiles } from './store'
 import { statusCountsInWords } from './status-words'
 import { countBeingChecked, summarize } from './summary'
 import type { PublishedSummary } from './summary'
-import { NO_TEAM_FACTS, theirsSummaryLines, withoutTheirs } from './team-work'
+import { NO_TEAM_FACTS, theirsSummaryLines, theirsThatStopped, withoutTheirs } from './team-work'
 import type { TeamFacts } from './team-work'
 import { idNumber, inIdOrder, oneLine, serializeStory, serializeTicket, TICKET_STATUSES } from './tickets'
 import type { Story, Ticket } from './tickets'
@@ -132,7 +132,7 @@ const summaryText = (files: BoardFiles, counts: PublishedSummary, interrupted: I
     alsoOnBoardLines(files.tickets, new Set(changes.keys())),
     inboxCount,
   )
-  const theirs = team.committedLastBySomeoneElse
+  const theirs = theirsThatStopped(team.committedLastBySomeoneElse, interrupted)
   const lines = [
     ...finishNowLines(files.tickets),
     counted,

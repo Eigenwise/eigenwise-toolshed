@@ -163,7 +163,7 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
 5. **It plays the plan back.**
 
-   The tickets are filed as proposed, and the plan view shows the playback: the goal, what it took by default, a field for a correction with **Send the correction**, the button **Yes, build it**, then **Proposed tickets**. Each block is the ticket's own text, technical plan included: the signatures or shapes that change, the files or areas, the tests by name, and a check you can read and judge. The chat says where it ends (a branch or a pull request) and points at the board. With no board pane, the chat carries the playback in full.
+   The tickets are filed as proposed, and the plan view shows the playback: the goal, what it took by default, a field for a correction with **Send the correction**, the button **Yes, build it**, then **Proposed tickets**. Each block is the ticket's own text, technical plan included: the signatures or shapes that change, the files or areas, the tests by name, and a check you can read and judge. Under each one you can type your words on that ticket or pick **Drop this one**; the yes takes them along, and nothing is dropped before it. The chat says where it ends (a branch or a pull request) and points at the board. With no board pane, the chat carries the playback in full.
 
    <Frame name="08-plan-before-the-yes.png" />
 
@@ -254,7 +254,7 @@ Where a commit, a push or a pull request waits on your yes, you are asked after 
 1. Once the proof has run, the ticket on the board holds what changed, a line per area, with one command that shows the whole diff, how it was checked so far, and the hunks that carry the design. The chat says one line.
 2. When the review has passed, the change comes to your checkout, uncommitted on the ticket's branch. The ticket's view then starts with the question, its answers, the extras and **Send**. Below is what you are saying yes to, with what the review found and the commit message and the pull request text. Those words are stored on the ticket and sent as stored.
 
-The first lines of that view say where the review stands: it passed, it passed on a second read after a fix, it failed with its finding (cut to one line, ending in three dots when it is long), it was skipped, or the work was fixed after a failed review and not reviewed again.
+The first lines of that view say where the review stands, named after the model of the reviewer that answered before the verdict (`The opus review passed.`, and `What the opus review found` over its findings): it passed, it passed on a second read after a fix, it failed with its finding (cut to one line, ending in three dots when it is long), it was skipped, or the work was fixed after a failed review and not reviewed again.
 
 The question has lettered answers. What Claude did not act on, like a review note, is listed under **Also yours** with numbers. On the board you pick an answer, tick the extras and press **Send**. In the chat you type `A`, or `A, plus 1 and 2`. The ticket **waits on you** until you answer. After a send from the board it shows what you sent, and its row says your answer is with the session. With no board pane, both steps come as chat messages, the question last.
 

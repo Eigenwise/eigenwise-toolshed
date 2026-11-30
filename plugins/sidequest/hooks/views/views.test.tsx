@@ -424,7 +424,7 @@ const ownerBoard = (): Map<string, string> => {
   return files
 }
 
-test('a board with one parked ticket and six worktrees says nothing runs, what shows up here, the count, then housekeeping', async ($, on) => {
+test('a board with one parked ticket and six worktrees says nothing runs, what shows up here, then housekeeping, with no standing worktree row', async ($, on) => {
   const standIn = standInForEngine(on, ownerBoard())
   standIn.store.set('boardIntroSeen', true)
   await startSession($)
@@ -441,8 +441,7 @@ test('a board with one parked ticket and six worktrees says nothing runs, what s
   ])
   expect(texts).toContain('Also on the board: 1 set aside')
   expect(texts.filter(text => /^(NOW|WAITS ON YOU|NEXT|DONE)$/.test(text))).toEqual([])
-  expect((await ui.findAll({})).at(-1)?.key).toBe('tidy-worktrees')
-  expect(texts.at(-1)).toBe('6 leftover git worktrees from finished work')
+  expect(texts.at(-1)).toBe('Also on the board: 1 set aside')
   await ui.unmount()
 })
 
@@ -937,7 +936,7 @@ test('the yes on a playback with open decisions carries every decision the perso
   await ui.press({ key: 'yes-build-it' })
   await ui.unmount()
 
-  const carried = 'My answers on the decisions: 2: C, Nobody, in my words: "only if legal agrees". And: "split ticket 1"'
+  const carried = 'My answers on the decisions: 2: C, Nobody, in my words: "only if legal agrees"; 1 and 3: A, the recommended answers. And: "split ticket 1"'
   expect(standIn.submitted).toEqual([`Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. ${carried}`])
   const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
   expect(stored).toContain(`yes, build it, said by human in the board. ${carried}`)
@@ -956,20 +955,55 @@ test('the yes on a playback carries words typed on one decision alone', async ($
   await ui.unmount()
 
   expect(standIn.submitted).toEqual([
-    'Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. My answers on the decisions: 2: A, the recommended answer, in my words: "the clerk, but only in May".',
+    'Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. My answers on the decisions: 2: A, the recommended answer, in my words: "the clerk, but only in May"; 1 and 3: A, the recommended answers.',
   ])
 })
 
-test('with nothing touched the yes on a playback with open decisions reads as it always did', async ($, on) => {
-  const standIn = standInForEngine(on, seededBoard())
+test('with nothing touched the yes on a playback with open decisions takes their recommended answers, says so and draws them as sent', async ($, on) => {
+  const files = seededBoard()
+  const standIn = standInForEngine(on, files)
   await startSession($)
   await fileRegistersPlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
   await ui.press({ key: 'yes-build-it' })
-  await ui.unmount()
 
-  expect(standIn.submitted).toEqual(['Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board.'])
+  expect(standIn.submitted).toEqual(['Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. My answers on the decisions: All three: A, the recommended answers.'])
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [A, A, A]')
+  const keys = await keysOf(ui)
+  expect(keys).not.toContain('send-decisions')
+  expect(keys).not.toContain('decision-0-pick-A')
+  expect((await ui.findAll({ type: 'Text', text: /^Your answer: / })).map(element => element.text)).toEqual([
+    'Your answer: A, the recommended answer',
+    'Your answer: A, the recommended answer',
+    'Your answer: A, the recommended answer',
+  ])
+  await ui.unmount()
+})
+
+test('after a yes that carried changed decisions, the line that says it is with the session is drawn once', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  await fileRegistersPlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'decision-1-pick-C' })
+  await ui.press({ key: 'yes-build-it' })
+
+  expect(await ui.findAll({ type: 'Text', text: 'It is with the session now: it records it, or asks again here.' })).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('the words under Yes, build it say it carries the picks while decisions are open, and the correction only where its field is drawn', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  await fileRegistersPlayback($)
+  const withDecisions = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const underTheYes = (await withDecisions.find({ type: 'Text', text: /^Yes, build it / }))?.text ?? ''
+  await withDecisions.unmount()
+
+  expect(underTheYes).toContain('your picks')
+  expect(underTheYes).not.toContain('correction')
 })
 
 test('the recommended option is marked on its pick too, and three options and none of these still fit one row at 46 columns', async ($, on) => {
@@ -1323,7 +1357,7 @@ const quietContent = (cards: readonly BoardCard[]): PaneContent => ({
   running: [],
   sessionWork: { isWorking: false, steps: 0 },
   finishedAgents: [],
-  worktreeCount: 0,
+  leftoverWorktreeLines: [],
   touchedHere: new Set(cards.map(card => card.id)),
   showsIntro: false,
   columns: 80,
@@ -2399,6 +2433,297 @@ test('a question asked along with the playback does not hide the proposed ticket
   await ui.unmount()
 })
 
+const keysBelow = (node: unknown): string[] => {
+  if (!isDrawnNode(node)) return []
+  const own = typeof node.props?.key === 'string' ? [node.props.key] : []
+
+  return [...own, ...(node.children ?? []).flatMap(keysBelow)]
+}
+
+const keysInBlock = async (ui: PaneToMeasure, key: string): Promise<string[]> => (await ui.find({ key }))?.children?.flatMap(keysBelow) ?? []
+
+test('each proposed ticket has its own words field and drop pick inside its block, and no key is drawn twice', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  for (const id of ['SQ-4', 'SQ-5']) {
+    const inBlock = await keysInBlock(ui, `proposed-${id}`)
+    expect(inBlock).toContain(`proposed-${id}-words`)
+    expect(inBlock).toContain(`proposed-${id}-drop`)
+  }
+  expect((await ui.find({ type: 'Input', key: 'proposed-SQ-4-words' }))?.props.label).toBe('Your words on this ticket, if any')
+  expect(await buttonText(ui, 'proposed-SQ-5-drop')).toBe('[ ] Drop this one')
+  const keys = (await keysOf(ui)).filter((key): key is string => key !== undefined)
+  expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([])
+  await ui.unmount()
+})
+
+const WORDS_ON_THE_RETRY = 'three retries, not two, and say "retry" in the log line, so whoever reads the log after an outage sees each try and how long it waited before the next one'
+
+test('Yes, build it with one ticket dropped and words on another names both by ticket to the session, and keeps every word on the plan', async ($, on) => {
+  const files = seededBoard()
+  const standIn = standInForEngine(on, files)
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
+
+  await ui.press({ key: 'proposed-SQ-5-drop' })
+  expect(await buttonText(ui, 'proposed-SQ-5-drop')).toBe('[x] Drop this one')
+  expect((await ui.find({ type: 'Text', text: /^Report after the retries/ }))?.text).toBe('Report after the retries (dropped on your yes)')
+  await ui.input({ key: 'proposed-SQ-4-words', text: WORDS_ON_THE_RETRY, kind: 'change' })
+  await ui.input({ key: 'correction-words', text: 'keep the old report too', kind: 'change' })
+  await ui.press({ key: 'yes-build-it' })
+
+  const carried = `On the tickets: SQ-4 "Retry in the upload", in my words: ${JSON.stringify(WORDS_ON_THE_RETRY)}; SQ-5 "Report after the retries": drop it. And: "keep the old report too"`
+  expect(standIn.submitted).toEqual([`Yes, build it: my yes on ST-1 (Uploads) and 1 of its 2 proposed tickets, from the board. ${carried}`])
+  const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
+  expect(stored).toContain(`yes, build it, said by human in the board. ${carried}`)
+  expect(stored).toContain('playbackAnswerSent:')
+  const keys = await keysOf(ui)
+  expect(keys).not.toContain('proposed-SQ-4-words')
+  expect(keys).not.toContain('proposed-SQ-5-drop')
+  expect(await ui.find({ type: 'Text', text: `You sent: Yes, build it. ${carried}` })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a drop taken back and words typed then cleared leave the yes reading as it does with nothing touched', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'proposed-SQ-4-drop' })
+  await ui.press({ key: 'proposed-SQ-4-drop' })
+  expect(await buttonText(ui, 'proposed-SQ-4-drop')).toBe('[ ] Drop this one')
+  await ui.input({ key: 'proposed-SQ-5-words', text: 'maybe', kind: 'change' })
+  await ui.input({ key: 'proposed-SQ-5-words', text: '', kind: 'change' })
+  await ui.press({ key: 'yes-build-it' })
+  await ui.unmount()
+
+  expect(standIn.submitted).toEqual(['Yes, build it: my yes on ST-1 (Uploads) and its 2 proposed tickets, from the board.'])
+})
+
+test('in a proposed ticket\'s words Enter keeps the words and sends nothing, and the yes then carries them', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await enterKeepsAndSendSends(ui, standIn, 'proposed-SQ-4-words', 'yes-build-it')
+  expect(standIn.submitted[0]).toContain('On the tickets: SQ-4 "Retry in the upload", in my words: "half typed and".')
+  await ui.unmount()
+})
+
+test('Send the correction carries the words and drops on each ticket too, without the yes', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.input({ key: 'proposed-SQ-4-words', text: 'three retries', kind: 'change' })
+  await ui.press({ key: 'send-correction' })
+
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. On the tickets: SQ-4 "Retry in the upload", in my words: "three retries".'])
+  expect(await keysOf(ui)).not.toContain('yes-build-it')
+  await ui.unmount()
+})
+
+test('a correction that only drops a ticket, answered by the session with a drop, shows the plan again with its yes', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'proposed-SQ-5-drop' })
+  await ui.press({ key: 'send-correction' })
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. On the tickets: SQ-5 "Report after the retries": drop it.'])
+  expect(await keysOf(ui)).not.toContain('yes-build-it')
+
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'drop', id: 'SQ-5' }] })
+  expect(await keysOf(ui)).toContain('yes-build-it')
+  await ui.press({ key: 'yes-build-it' })
+  await ui.unmount()
+
+  expect(standIn.submitted[1]).toBe('Yes, build it: my yes on ST-1 (Uploads) and its proposed ticket, from the board.')
+})
+
+test('Send on the decisions at the playback keeps what was said on the tickets for the yes', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: [OPEN_AT_THE_PLAYBACK] }] })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'proposed-SQ-5-drop' })
+  await ui.press({ key: 'send-decisions' })
+  expect(await buttonText(ui, 'proposed-SQ-5-drop')).toBe('[x] Drop this one')
+  await ui.press({ key: 'yes-build-it' })
+  await ui.unmount()
+
+  expect(standIn.submitted[1]).toBe('Yes, build it: my yes on ST-1 (Uploads) and 1 of its 2 proposed tickets, from the board. On the tickets: SQ-5 "Report after the retries": drop it.')
+})
+
+test('a second yes pressed from the same drawing sends nothing, keeps the drop on the plan, and says the first yes stands', async ($, on) => {
+  const files = seededBoard()
+  const standIn = standInForEngine(on, files)
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'proposed-SQ-5-drop' })
+  await Promise.all([ui.press({ key: 'yes-build-it' }), ui.press({ key: 'yes-build-it-after-the-tickets' })])
+  await ui.unmount()
+
+  const firstYes = 'Yes, build it: my yes on ST-1 (Uploads) and 1 of its 2 proposed tickets, from the board. On the tickets: SQ-5 "Report after the retries": drop it.'
+  expect(standIn.submitted).toEqual([firstYes])
+  expect(standIn.toasts).toContain('Your first yes stands, it is with the session. To change it, say so in the chat.')
+  const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
+  expect(stored).toMatch(/playbackAnswerSent: .*Report after the retries.*: drop it/)
+  expect(stored.match(/yes, build it, said by human/g)).toHaveLength(1)
+})
+
+test('a second Send the correction from the same drawing sends nothing more and says the first stands', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.input({ key: 'proposed-SQ-4-words', text: 'three retries', kind: 'change' })
+  await Promise.all([ui.press({ key: 'send-correction' }), ui.press({ key: 'send-correction' })])
+  await ui.unmount()
+
+  expect(standIn.submitted).toHaveLength(1)
+  expect(standIn.toasts).toContain('Your first correction stands, it is with the session. To change it, say so in the chat.')
+})
+
+test('a second Send of the decisions from the same drawing sends nothing more and keeps the first picks', async ($, on) => {
+  const files = seededBoard()
+  const standIn = standInForEngine(on, files)
+  await startSession($)
+  await fileRegistersPlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'decision-1-pick-C' })
+  await Promise.all([ui.press({ key: 'send-decisions' }), ui.press({ key: 'send-decisions' })])
+  await ui.unmount()
+
+  expect(standIn.submitted).toHaveLength(1)
+  expect(standIn.submitted[0]).toContain('2: C, Nobody')
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [A, C, A]')
+  expect(standIn.toasts).toContain('Your first answers on the decisions stand, they are with the session. To change them, say so in the chat.')
+})
+
+const NOTHING_TO_BUILD = 'Every ticket is dropped, so a yes would build nothing. Send the correction tells the session, or take a drop back.'
+
+test('with every ticket dropped no yes is drawn, and Send the correction says every ticket is dropped', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'proposed-SQ-4-drop' })
+  await ui.press({ key: 'proposed-SQ-5-drop' })
+
+  const keys = await keysOf(ui)
+  expect(keys).not.toContain('yes-build-it')
+  expect(keys).not.toContain('yes-build-it-after-the-tickets')
+  expect(await ui.findAll({ type: 'Text', text: NOTHING_TO_BUILD })).toHaveLength(2)
+  await ui.press({ key: 'send-correction-after-the-tickets' })
+  await ui.unmount()
+
+  expect(standIn.submitted).toEqual([
+    'My correction on ST-1 (Uploads), from the board, not a yes. On the tickets: SQ-4 "Retry in the upload": drop it; SQ-5 "Report after the retries": drop it. That is every proposed ticket: build none of them.',
+  ])
+})
+
+test('with every ticket dropped and a decision open, Send the correction stands where the yes was', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: [OPEN_AT_THE_PLAYBACK] }] })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'proposed-SQ-4-drop' })
+  await ui.press({ key: 'proposed-SQ-5-drop' })
+  await ui.press({ key: 'send-correction' })
+
+  expect(standIn.submitted[0]).toContain('That is every proposed ticket: build none of them.')
+  expect((await ui.find({ type: 'Button', key: 'decision-0-pick-A' }))?.text).toBe('● A*')
+  await ui.unmount()
+})
+
+test('words and a drop on one ticket go out as a drop picked beside the words, and a title is quoted so it cannot read as an answer', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.' }] })
+  const tricky = { op: 'create', title: 'Retry (old): drop it; SQ-2 (x)', what: 'The old retry.', doneWhen: '- [ ] gone', story: 'ST-1' }
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', awaitsYes: true }, PROPOSED_TICKETS[0], tricky] })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'proposed-SQ-4-drop' })
+  await ui.input({ key: 'proposed-SQ-4-words', text: 'actually keep it but smaller', kind: 'change' })
+  await ui.input({ key: 'proposed-SQ-5-words', text: 'fine', kind: 'change' })
+  await ui.press({ key: 'yes-build-it' })
+  await ui.unmount()
+
+  expect(standIn.submitted).toEqual([
+    'Yes, build it: my yes on ST-1 (Uploads) and 1 of its 2 proposed tickets, from the board. On the tickets: SQ-4 "Retry in the upload": drop picked, and my words on it: "actually keep it but smaller"; SQ-5 "Retry (old): drop it; SQ-2 (x)", in my words: "fine".',
+  ])
+})
+
+const LONG_WHAT =`${'The upload path changes in one more place, which the reader has to see whole before saying yes. '.repeat(4)}\n\nApproach: ${'a wrapper around the send, with its own test. '.repeat(3)}`
+const LONG_DONE_WHEN = Array.from({ length: 4 }, (_, index) => `- [ ] check ${index + 1} on the real upload, with a slow server and a cut connection`).join('\n')
+
+test('eight long proposed tickets at 46 columns: each field and pick sits in its own ticket, the yes leads, and a second yes follows the last ticket', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.' }] })
+  const eight = Array.from({ length: 8 }, (_, index) => ({ op: 'create', title: `Step ${index + 1} of the upload work`, what: LONG_WHAT, doneWhen: LONG_DONE_WHEN, story: 'ST-1' }))
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', awaitsYes: true }, ...eight] })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
+
+  const ids = Array.from({ length: 8 }, (_, index) => `SQ-${index + 4}`)
+  for (const id of ids) {
+    const inBlock = await keysInBlock(ui, `proposed-${id}`)
+    expect([inBlock.includes(`proposed-${id}-words`), inBlock.includes(`proposed-${id}-drop`)]).toEqual([true, true])
+  }
+  expect(await rowOfKeyAt(ui, 'yes-build-it', 46)).toBeLessThan(FIRST_SCREEN_ROWS)
+  const lastField = (await rowOfKeyAt(ui, 'proposed-SQ-11-words', 46)) ?? 0
+  const secondYes = (await rowOfKeyAt(ui, 'yes-build-it-after-the-tickets', 46)) ?? 0
+  expect(lastField).toBeGreaterThan(FIRST_SCREEN_ROWS * 4)
+  expect(secondYes).toBeGreaterThan(lastField)
+  expect(secondYes - lastField).toBeLessThan(FIRST_SCREEN_ROWS / 3)
+  await ui.unmount()
+})
+
+test('the one call that publishes can drop a proposed ticket and correct another, and both take effect at once', async ($, on) => {
+  const files = seededBoard()
+  standInForEngine(on, files)
+  await startSession($)
+  await filePlayback($)
+
+  const reply = replyText(
+    await $.tool.call({
+      tool: 'mcp__sidequest__ticket',
+      operations: [
+        { op: 'patch', id: 'ST-1', awaitsYes: false },
+        { op: 'drop', id: 'SQ-5' },
+        { op: 'note', id: 'SQ-5', text: 'dropped on the yes: SQ-5 "Report after the retries": drop it' },
+        { op: 'patch', id: 'SQ-4', doneWhen: '- [ ] a failed upload is retried three times' },
+      ],
+    }),
+  )
+
+  expect(reply).not.toContain('waits for')
+  expect(await boardView($, 'frontier')).toContain('SQ-4 ready build Retry in the upload')
+  expect(files.get(`${TICKETS}/SQ-5.md`)).toContain('status: dropped')
+  expect(files.get(`${TICKETS}/SQ-5.md`)).toContain('dropped on the yes: SQ-5')
+  expect(files.get(`${TICKETS}/SQ-4.md`)).toContain('retried three times')
+  expect(files.get(`${STORIES}/ST-1.md`)).not.toContain('awaitsYes')
+})
+
 type MeasuredRows = { rows: number; rowOfKey?: number }
 
 // Below the element `find` returns, children come as the tree was drawn: a tag, its props and its children.
@@ -2594,7 +2919,7 @@ test('with no pane the playback reply hands over the ticket blocks as filed, for
 
   expect(ending).toBe(
     [
-      'No board pane is placed, so write the playback in the chat as the plan page lays it out, with these ticket blocks as they are:',
+      'No board pane is placed, so write the playback in the chat as the plan page lays it out, with these ticket blocks and the line after them as they are:',
       '1. Retry in the upload',
       'A failed upload is sent again twice.',
       'Approach: `uploadWithRetry(file)` wraps the send.',
@@ -2602,6 +2927,7 @@ test('with no pane the playback reply hands over the ticket blocks as filed, for
       '2. Report after the retries',
       'The person sees one report after the last try.',
       'Done when:\n- [ ] one report after the last try',
+      'Answer one ticket by its number: 2 and your words to change it. To leave one out, write drop 2 on a line of its own. Or yes builds them as they stand.',
     ].join('\n\n'),
   )
   expect(reply).not.toContain(PLAYBACK_POINTER)

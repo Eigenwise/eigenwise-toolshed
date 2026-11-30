@@ -2,8 +2,8 @@ import type { Color, Elements, RenderElement, RenderPropsOf } from 'claude-code'
 
 import type { DecisionForYou, DecisionOptionShown, FinishedAgentDetail, PlanForm, ProposedTicket, SayingYesToShown, SidequestSummary, StoryDetail, TicketDetail, TicketForm } from '../../types'
 import { DECISIONS_FOR_YOU, NO_OPTION, NONE_OF_THESE } from '../decisions-for-you'
-import { YES_BUILD_IT } from '../human-answers'
-import { decisionAnswerIn } from './answer-form'
+import { NOTHING_LEFT_TO_BUILD, YES_BUILD_IT } from '../human-answers'
+import { decisionAnswerIn, isEveryProposedTicketDropped, proposedTicketAnswerIn } from './answer-form'
 import { pressWords, ticketPresses, widgetCounts } from './board-view'
 import { ASIDE_GAP, cutToColumns, fittedRow, readingScrollCue, storyScrollCue, withScrollCue } from './pane-sections'
 import type { PaneLine, RowPress, ScrollWindow, SectionRow, SectionTone } from './pane-sections'
@@ -40,7 +40,10 @@ export type BoardPaneActions = {
   pickDecisionOption: (id: string, decision: number, option: number | null) => Promise<void>
   typeDecisionWords: (id: string, decision: number, typed: string) => Promise<void>
   typePlanWords: (id: string, typed: string) => Promise<void>
+  toggleProposedTicketDrop: (id: string, ticket: string) => Promise<void>
+  typeProposedTicketWords: (id: string, ticket: string, typed: string) => Promise<void>
   sendPlanAnswers: (id: string) => Promise<void>
+  sendPlaybackCorrection: (id: string) => Promise<void>
   sayYesToPlan: (id: string) => Promise<void>
   approveCheckpoint: (id: string) => Promise<void>
   viewAgent: (agentId: string) => Promise<void>
@@ -51,7 +54,6 @@ export type BoardPaneActions = {
   closeOlder: () => Promise<void>
   setAsideTicket: (id: string) => Promise<void>
   dropTicket: (id: string) => Promise<void>
-  tidyWorktrees: () => Promise<void>
   openFinishedAgent: (agentId: string) => Promise<void>
   closeFinishedAgent: () => Promise<void>
   showMoreFinished: () => Promise<void>
@@ -76,8 +78,18 @@ const SAYING_YES_TO_HEADING = 'What you are saying yes to'
 const PROPOSED_TICKETS = 'Proposed tickets'
 const TAKEN_BY_DEFAULT = 'Taken by default'
 const FULL_TEXT_BELOW = 'The full text of each is below.'
-const YES_WORDS = 'Yes, build it puts your yes in the chat as your message, and on the plan. A correction goes in the field and out with Send the correction. Or answer in the chat.'
+const YES_WORDS =
+  'Yes, build it puts your yes in the chat as your message, and on the plan, with your words on each ticket, the ones you dropped and your correction. Send the correction sends them without the yes. Or answer in the chat.'
+const YES_WORDS_WITH_DECISIONS =
+  'Yes, build it puts your yes in the chat as your message, and on the plan, with your picks (A where you left a decision alone), your words and the tickets you dropped. Or answer in the chat.'
+const YES_WORDS_AFTER_DECISIONS_SENT =
+  'Yes, build it puts your yes in the chat as your message, and on the plan, with your words on each ticket and the ones you dropped. Or answer in the chat.'
+const SECOND_YES_WORDS = 'The same yes as at the top, with what you said on each ticket.'
 const CORRECTION_LABEL = 'A correction, if any'
+const SEND_THE_CORRECTION = 'Send the correction'
+const PROPOSED_TICKET_WORDS_LABEL = 'Your words on this ticket, if any'
+const DROP_THIS_ONE = 'Drop this one'
+const DROPPED_ON_THE_YES = '(dropped on your yes)'
 const WITH_THE_SESSION = 'It is with the session now: it records it, or asks again here.'
 // What Enter does in every field on the board, drawn beside it while it has focus: Enter never sends, Send does.
 const ENTER_KEEPS = 'keep'
@@ -239,19 +251,6 @@ const olderTicketRow = (drawing: Drawing, line: OlderTicketLine, key: string): R
   )
 }
 
-const worktreeRow = (drawing: Drawing, text: string, key: string): RenderElement => {
-  const { Box, Button, Text } = drawing.elements
-
-  return (
-    <Box key={key} flexDirection="row" columnGap={1}>
-      <Text dimColor wrap="truncate-end">
-        {text}
-      </Text>
-      <Button key="tidy-worktrees" label="Tidy" onPress={drawing.actions.tidyWorktrees} />
-    </Box>
-  )
-}
-
 const TEXT_LINE_KINDS: readonly string[] = ['gap', 'sentence', 'label', 'heading', 'scroll-cue']
 
 const isTextLine = (line: PaneLine): line is TextLine => TEXT_LINE_KINDS.includes(line.kind)
@@ -269,7 +268,6 @@ const listLine = (drawing: Drawing, line: ListLine, key: string): RenderElement 
 const paneLine = (drawing: Drawing, line: PaneLine, index: number): RenderElement => {
   const key = `line-${index}`
   if (line.kind === 'row') return sectionRow(drawing, line, key)
-  if (line.kind === 'worktrees') return worktreeRow(drawing, line.text, key)
   if (isTextLine(line)) return textLine(drawing, line, key)
 
   return listLine(drawing, line, key)
@@ -763,6 +761,16 @@ const decisionsForm = (drawing: Drawing, story: StoryDetail, form: PlanForm): Re
   )
 }
 
+// Seen in a review: after a yes that carried the decisions, the line that says it is with the session was drawn here and
+// under the yes. The yes's own line says it.
+const decisionsSentOf = (drawing: Drawing, story: StoryDetail): RenderElement | false => {
+  const { Text } = drawing.elements
+  const words = aboutThePlanWords(story.decisionWordsSent)
+  if (story.playbackAnswerSent === '') return sentLines(drawing, 'decision-answers-sent', words)
+
+  return words !== '' && <Text key="decision-answers-sent" color="claude">{words}</Text>
+}
+
 const decisionsForYouOf = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement | false => {
   const { Box, Text } = drawing.elements
 
@@ -771,7 +779,7 @@ const decisionsForYouOf = (drawing: Drawing, story: StoryDetail, form: PlanForm)
       <Box key={DECISIONS_KEY} flexDirection="column" gap={1}>
         <Text bold>{DECISIONS_FOR_YOU}</Text>
         {story.decisionsForYou.map((decision, index) => decisionOf(drawing, { story, form, decision, index }))}
-        {isDecisionsSent(story) ? sentLines(drawing, 'decision-answers-sent', aboutThePlanWords(story.decisionWordsSent)) : decisionsForm(drawing, story, form)}
+        {isDecisionsSent(story) ? decisionsSentOf(drawing, story) : decisionsForm(drawing, story, form)}
       </Box>
     )
   )
@@ -860,25 +868,52 @@ const sayAboutThePlan = (drawing: Drawing, story: StoryDetail, form: PlanForm): 
     onSend: () => drawing.actions.sendStoryRemark(story.id),
   })
 
-const proposedTicketBlock = (drawing: Drawing, ticket: ProposedTicket): RenderElement => {
+type PlaybackTicket = { story: StoryDetail; form: PlanForm; ticket: ProposedTicket }
+
+const isAnswerSent = (story: StoryDetail): boolean => story.playbackAnswerSent !== ''
+
+// The mark on the title says it without colour, beside the [x] on the pick.
+const proposedTitle = (ticket: ProposedTicket, isDropped: boolean): string =>
+  [ticket.title, ticket.changed ? CHANGED_STEP : '', isDropped ? DROPPED_ON_THE_YES : ''].filter(part => part !== '').join(' ')
+
+// Each ticket answered on its own, as each decision is: a pick the person can take back and words of their own. Enter
+// keeps the words and never sends; the yes or the correction carries them.
+const proposedTicketAnswerOf = (drawing: Drawing, { story, form, ticket }: PlaybackTicket): RenderElement | false => {
+  const { Box, Button, Input } = drawing.elements
+  const answer = proposedTicketAnswerIn(form, ticket.id)
+  const keepWords = (typed: string): void => void drawing.actions.typeProposedTicketWords(story.id, ticket.id, typed)
+
+  return (
+    !isAnswerSent(story) && (
+      <Box key={`proposed-${ticket.id}-answer`} flexDirection="column" marginTop={1}>
+        <Button key={`proposed-${ticket.id}-drop`} label={ticked(answer.isDropped, DROP_THIS_ONE)} onPress={() => drawing.actions.toggleProposedTicketDrop(story.id, ticket.id)} />
+        <Input key={`proposed-${ticket.id}-words`} label={PROPOSED_TICKET_WORDS_LABEL} value={answer.words} submitLabel={ENTER_KEEPS} onInput={keepWords} onSubmit={keepWords} />
+      </Box>
+    )
+  )
+}
+
+const proposedTicketBlock = (drawing: Drawing, playbackTicket: PlaybackTicket): RenderElement => {
   const { Box, Markdown, Text } = drawing.elements
+  const { form, ticket } = playbackTicket
 
   return (
     <Box key={`proposed-${ticket.id}`} borderStyle="round" {...(ticket.changed ? { borderColor: 'claude' } : {})} paddingX={1} flexDirection="column">
-      <Text bold>{ticket.changed ? `${ticket.title} ${CHANGED_STEP}` : ticket.title}</Text>
+      <Text bold>{proposedTitle(ticket, proposedTicketAnswerIn(form, ticket.id).isDropped)}</Text>
       {ticket.what !== '' && <Markdown key={`proposed-${ticket.id}-what`} text={ticket.what} />}
       {ticket.doneWhen !== '' && <Markdown key={`proposed-${ticket.id}-done-when`} text={`Done when:\n${ticket.doneWhen}`} />}
+      {proposedTicketAnswerOf(drawing, playbackTicket)}
     </Box>
   )
 }
 
-const proposedTicketsOf = (drawing: Drawing, story: StoryDetail): RenderElement => {
+const proposedTicketsOf = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement => {
   const { Box, Text } = drawing.elements
 
   return (
     <Box key="proposed-tickets" flexDirection="column" gap={1}>
       <Text bold>{PROPOSED_TICKETS}</Text>
-      {story.proposedTickets.map(ticket => proposedTicketBlock(drawing, ticket))}
+      {story.proposedTickets.map(ticket => proposedTicketBlock(drawing, { story, form, ticket }))}
     </Box>
   )
 }
@@ -896,24 +931,71 @@ const correctionField = (drawing: Drawing, story: StoryDetail, form: PlanForm): 
         onInput={typed => void drawing.actions.typePlanWords(story.id, typed)}
         onSubmit={typed => void drawing.actions.keepPlanWords(story.id, typed)}
       />
-      <Button key="send-correction" label="Send the correction" onPress={() => drawing.actions.sendPlanAnswers(story.id)} />
+      <Button key="send-correction" label={SEND_THE_CORRECTION} onPress={() => drawing.actions.sendPlaybackCorrection(story.id)} />
     </Box>
   )
 }
 
+// Where the yes is drawn: its key, the words under it, and the key of a Send the correction drawn in its place when
+// none is drawn nearby.
+type YesPlace = { yesKey: string; words: string; correctionKey?: string }
+
+const nothingToBuildOf = (drawing: Drawing, story: StoryDetail, place: YesPlace): RenderElement[] => {
+  const { Button, Text } = drawing.elements
+  const send = place.correctionKey === undefined ? [] : [<Button key={place.correctionKey} label={SEND_THE_CORRECTION} onPress={() => drawing.actions.sendPlaybackCorrection(story.id)} />]
+
+  return [<Text key={`${place.yesKey}-nothing-to-build`}>{NOTHING_LEFT_TO_BUILD}</Text>, ...send]
+}
+
+// Seen in a review: with every ticket dropped the yes said `0 of its 2 proposed tickets`, and the session would have
+// published a plan with nothing in it. A yes that builds nothing is not drawn; the correction says it.
+const yesOrNothingToBuildOf = (drawing: Drawing, story: StoryDetail, form: PlanForm, place: YesPlace): RenderElement[] => {
+  const { Button, Text } = drawing.elements
+  if (isEveryProposedTicketDropped(form, story.proposedTickets.map(ticket => ticket.id))) return nothingToBuildOf(drawing, story, place)
+
+  return [
+    <Button key={place.yesKey} label={YES_BUILD_IT} onPress={() => drawing.actions.sayYesToPlan(story.id)} />,
+    <Text key={`${place.yesKey}-words`} dimColor>
+      {place.words}
+    </Text>,
+  ]
+}
+
+// Seen in a review: these words spoke of Send the correction where open decisions hide that field, and never said the
+// yes carries the picks.
+const yesWordsOf = (story: StoryDetail): string => {
+  if (story.decisionsForYou.length === 0) return YES_WORDS
+  if (!isDecisionsSent(story)) return YES_WORDS_WITH_DECISIONS
+
+  return YES_WORDS_AFTER_DECISIONS_SENT
+}
+
 // An open decision's own words field serves as the correction too, so a view never has two.
 const yesToThePlanOf = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement => {
-  const { Box, Button, Text } = drawing.elements
-  if (story.playbackAnswerSent !== '') return sentLines(drawing, 'playback-answer-sent', sentWords(story.playbackAnswerSent))
+  const { Box } = drawing.elements
+  if (isAnswerSent(story)) return sentLines(drawing, 'playback-answer-sent', sentWords(story.playbackAnswerSent))
+  const hasCorrectionField = story.decisionsForYou.length === 0
 
   return (
     <Box key="yes-to-the-plan" flexDirection="column" gap={1}>
-      {story.decisionsForYou.length === 0 && correctionField(drawing, story, form)}
-      <Box flexDirection="column">
-        <Button key="yes-build-it" label={YES_BUILD_IT} onPress={() => drawing.actions.sayYesToPlan(story.id)} />
-        <Text dimColor>{YES_WORDS}</Text>
-      </Box>
+      {hasCorrectionField && correctionField(drawing, story, form)}
+      <Box flexDirection="column">{yesOrNothingToBuildOf(drawing, story, form, { yesKey: 'yes-build-it', words: yesWordsOf(story), ...(hasCorrectionField ? {} : { correctionKey: 'send-correction' }) })}</Box>
     </Box>
+  )
+}
+
+// At 46 columns eight long tickets run to hundreds of rows, so the person who answered the last one would scroll all
+// the way back up for the yes. The first yes stays on the first screen for the one who reads nothing below it.
+const yesAfterTheTicketsOf = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement | false => {
+  const { Box } = drawing.elements
+  const place = { yesKey: 'yes-build-it-after-the-tickets', words: SECOND_YES_WORDS, correctionKey: 'send-correction-after-the-tickets' }
+
+  return (
+    !isAnswerSent(story) && (
+      <Box key="yes-after-the-tickets" flexDirection="column">
+        {yesOrNothingToBuildOf(drawing, story, form, place)}
+      </Box>
+    )
   )
 }
 
@@ -926,7 +1008,8 @@ const playbackParts = (drawing: Drawing, story: StoryDetail, form: PlanForm): (R
   story.decisionsForYou.length > 0 && decisionsForYouOf(drawing, story, form),
   yesToThePlanOf(drawing, story, form),
   destinationRestOf(drawing, story),
-  proposedTicketsOf(drawing, story),
+  proposedTicketsOf(drawing, story, form),
+  yesAfterTheTicketsOf(drawing, story, form),
   alreadyDecidedOf(drawing, story.decided),
   inShortOf(drawing, story),
   pathDrawing(drawing.elements, story.path),

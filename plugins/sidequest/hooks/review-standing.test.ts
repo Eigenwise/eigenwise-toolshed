@@ -1,7 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
+import { forYouText, parseForYou } from './for-you'
 import { reviewReadsAsPassed, reviewStandingLine, reviewStandingOf } from './review-standing'
 import { newTicket } from './tickets'
+import { ticketDetail } from './views/board-view'
 
 const STAMP = '2026-11-24T10:02Z'
 const FAIL = 'note review fail: a required field is missing from the test payload, plus two style points'
@@ -105,4 +107,56 @@ test('a cut finding ends in three dots only, also when a fix after it was not re
   const long = `note review fail: ${'the retry count is never reset '.repeat(8)}`
 
   expect(reviewStandingLine(ticketWith(long, 'note review fixed: done'))).toMatch(/[^.]\.\.\. Fixed after, not reviewed again\.$/)
+})
+
+const OPUS_REVIEWER = 'agent o1 review requested opus/high resolved claude-opus-5-5'
+const OPUS_ANSWERED = 'returned review run after 10m, agent o1'
+const SONNET_REVIEWER = 'agent s1 review requested sonnet/medium resolved claude-sonnet-5'
+
+const withReviewFound = (reviewFound: string): string => {
+  const empty = parseForYou('')
+
+  return forYouText({ ...empty, sayingYesTo: { ...empty.sayingYesTo, reviewFound } })
+}
+
+const headingsOf = (ticket: ReturnType<typeof ticketWith>, reviewFound: string): string[] =>
+  ticketDetail({ ...ticket, forYou: withReviewFound(reviewFound) }).sayingYesTo.map(part => part.heading)
+
+test('the review line names the model of the reviewer that answered before the verdict, and so does the heading over what it found', () => {
+  const passed = ticketWith(OPUS_REVIEWER, OPUS_ANSWERED, 'note review pass: as asked')
+  const failed = ticketWith('agent a1b2 review requested sonnet/medium resolved claude-sonnet-5. routed as review', REVIEWER_RETURN, FAIL)
+
+  expect(reviewStandingLine(passed)).toBe('The opus review passed.')
+  expect(reviewStandingLine(failed)).toBe('The sonnet review failed: a required field is missing from the test payload, plus two style points.')
+  expect(headingsOf(passed, 'Nothing to change.')).toEqual(['What the opus review found'])
+})
+
+test('a second read names the reviewer that read the fix, never the one that found the fail', () => {
+  const ticket = ticketWith(
+    OPUS_REVIEWER,
+    OPUS_ANSWERED,
+    'note review fail: X broke',
+    'note review fixed: X mended',
+    SONNET_REVIEWER,
+    'returned review run after 3m, agent s1',
+    'note review pass: X is gone',
+  )
+
+  expect(reviewStandingLine(ticket)).toBe('The sonnet review passed on a second read, after a fix.')
+})
+
+test('a reviewer cut off, errored, or answering for an earlier verdict names no model for this one', () => {
+  const cutOff = ticketWith(OPUS_REVIEWER, 'returned review run, interrupted after 1m, agent o1', 'note review pass: read by the session')
+  const errored = ticketWith(OPUS_REVIEWER, OPUS_ANSWERED, 'note review fail: X broke', SONNET_REVIEWER, 'returned review run, on an error after 1m, agent s1', 'note review fixed: X mended')
+  const earlierVerdict = ticketWith(OPUS_REVIEWER, OPUS_ANSWERED, 'note review pass: as asked', 'note review fail: the session found Y on its own read')
+
+  expect(reviewStandingLine(cutOff)).toBe('The review passed.')
+  expect(reviewStandingLine(errored)).toBe('The opus review failed: X broke. Fixed after, not reviewed again.')
+  expect(reviewStandingLine(earlierVerdict)).toBe('The review failed: the session found Y on its own read.')
+})
+
+test('a verdict with no reviewer before it names no model, and a reviewer that answered after the verdict is not taken for it', () => {
+  expect(reviewStandingLine(ticketWith('note review pass: as asked'))).toBe('The review passed.')
+  expect(reviewStandingLine(ticketWith('note review pass: as asked', OPUS_REVIEWER, OPUS_ANSWERED))).toBe('The review passed.')
+  expect(headingsOf(ticketWith('note review pass: as asked'), 'Fine.')).toEqual(['What the review found'])
 })

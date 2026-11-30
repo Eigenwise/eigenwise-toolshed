@@ -11,7 +11,7 @@ import { optionOf, withForYouInput } from './for-you'
 import { awaitsHumanAnswer } from './human-answers'
 import { NO_PAIRS_SAID, noticeOnItsOwnLine, sameKeyNotice } from './leftover-conflicts'
 import type { ConflictNotice } from './leftover-conflicts'
-import { blockedByDroppedNote, blockedByDroppedWordsForThePerson, DROPPED, leftoversOf, noLeftoversNote, noLeftoversWordsForThePerson, setAsideNote } from './drop'
+import { blockedByDroppedNote, blockedByDroppedWordsForThePerson, DROPPED, landedLeftoversOf, leftoversOf, noLeftoversNote, noLeftoversWordsForThePerson, setAsideNote } from './drop'
 import { statusWords } from './status-words'
 import type { RunLeftovers } from './drop'
 import { DEFAULT_CATEGORY, fallbackCategoryOf, hasRoute } from './routing'
@@ -428,9 +428,16 @@ const patchedTicket = (working: Working, ticket: Ticket, operation: JsonRecord):
   return logged
 }
 
+const noteLandedLeftovers = (working: Working, before: Ticket | undefined, status: string | undefined): void => {
+  const leftovers = before === undefined ? undefined : landedLeftoversOf(before, status, working.checkedOutBranch)
+  if (leftovers !== undefined) working.leftovers.push(leftovers)
+}
+
 const patchTicket = (working: Working, id: string, operation: JsonRecord): void => {
   working.editedTickets.add(id)
+  const before = working.tickets.get(id)
   changeTicket(working, id, ticket => patchedTicket(working, ticket, operation), `patched ${id}`)
+  noteLandedLeftovers(working, before, working.tickets.get(id)?.status)
 }
 
 const createStory = (working: Working, operation: JsonRecord): void => {
@@ -486,6 +493,9 @@ const movedWordsForThePerson = (id: string, status: string): string => (status =
 const dropOne = (working: Working, ticket: Ticket): void => {
   const dropped = appendLogLine(applyTicketPatch(ticket, { status: DROPPED }, working.stamp), working.stamp, `dropped${whoDropped(working)}`)
   putTicket(working, dropped, `dropped ${ticket.id}`, `${ticket.id} dropped`)
+  // Seen in a review: a correction that only drops a ticket was answered with a drop, the plan kept saying it was
+  // with the session, and no yes was drawn. A drop of a proposed ticket shows the plan again like any other write.
+  noteProposedWrite(working, dropped, ticket)
   const leftovers = leftoversOf(ticket, working.checkedOutBranch)
   if (leftovers === undefined) noteNoLeftovers(working, ticket)
   else working.leftovers.push(leftovers)
@@ -512,6 +522,7 @@ const moveTicket = (working: Working, operation: JsonRecord): void => {
   if (status === DROPPED) return dropOne(working, ticket)
   const moved = appendLogLine(applyTicketPatch(ticket, { status }, working.stamp), working.stamp, `moved ${ticket.status} to ${status}${pressSuffix(working)}`)
   putTicket(working, moved, `moved ${id} to ${status}`, movedWordsForThePerson(id, status))
+  noteLandedLeftovers(working, ticket, status)
   const setAside = setAsideNote(ticket, status, working.checkedOutBranch)
   working.notes.push(...setAside)
   working.personNotes.push(...setAside)
@@ -646,7 +657,7 @@ const startedWaiting = (working: Working, files: BoardFiles): Ticket[] => {
 // sessionWork names the tickets this call created, started or finished, so the line after a compaction can speak of
 // this conversation's work alone. createdTickets is what a stop with no story parks. conflictPairs are the pairs of
 // tickets this answer told the model about, so the same pair is not said again this session. leftovers are the runs of
-// dropped tickets whose worktree and branch are removed after the write, where the verdict calls them safe.
+// dropped or landed tickets whose worktree and branch are removed after the write, where the verdict calls them safe.
 export type TicketToolResult = {
   answer: ToolAnswer
   change?: BoardChange
@@ -765,11 +776,20 @@ const chatAfterCommitQuestion = (working: Working, files: BoardFiles, notWritten
 const chatEndingWritten = (working: Working, files: BoardFiles, notWritten: ReadonlySet<string>): ChatEnding | undefined =>
   chatAfterPlanWritten(working, notWritten) ?? chatAfterPlaybackWritten(working, notWritten) ?? chatAfterCommitQuestion(working, files, notWritten)
 
+// A call that publishes a plan can write to its tickets before the patch that publishes it. Only a story that still
+// waits when the call ends is one to open: seen in a review, a published plan's view was opened as if it waited.
+const storyStillAwaitingYes = (working: Working): string | undefined => {
+  const id = working.storyAwaitingYes
+
+  return id !== undefined && working.stories.get(id)?.awaitsYes === true ? id : undefined
+}
+
 const pointedAtByTheChat = (working: Working, files: BoardFiles): Pick<TicketToolResult, 'storyAwaitingYes' | 'proposedChanged' | 'ticketWithCommitQuestion'> => {
   const commitQuestion = commitQuestionWritten(working, files)
+  const storyAwaitingYes = storyStillAwaitingYes(working)
 
   return {
-    ...(working.storyAwaitingYes === undefined ? {} : { storyAwaitingYes: working.storyAwaitingYes, proposedChanged: [...working.proposedChanged] }),
+    ...(storyAwaitingYes === undefined ? {} : { storyAwaitingYes, proposedChanged: [...working.proposedChanged] }),
     ...(commitQuestion === undefined ? {} : { ticketWithCommitQuestion: commitQuestion.id }),
   }
 }

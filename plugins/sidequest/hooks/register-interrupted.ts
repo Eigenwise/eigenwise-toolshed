@@ -6,16 +6,20 @@ import {
   activityWords,
   fileTimes,
   foldersWorthWalking,
+  foundActivityOf,
   hasNoAgentHere,
+  interruptedWorkAt,
   isInterrupted,
+  isRunningInAnotherSession,
   lastAgentIdOf,
+  mayRunElsewhere,
   newestSessionIds,
-  NO_INTERRUPTED_WORK,
+  NOTHING_LOOKED_UP,
   projectFolderName,
   sessionRunsFrom,
   worktreeFolderFromGitdir,
 } from './interrupted-work'
-import type { InterruptedWork, LastActivity, SessionRuns } from './interrupted-work'
+import type { ActivityLookup, FoundActivity, InterruptedWork, LastActivity, SessionRuns } from './interrupted-work'
 import { touchedThisSession } from './register-compaction'
 import { remoteTipsOf, resumeFactsFrom, runBranchOf, worktreeOfBranch } from './resume-facts'
 import type { ResumeFacts } from './resume-facts'
@@ -102,28 +106,46 @@ async function lastActivityOf($: EngineInterface, location: BoardLocation, ticke
   return { filesChangedAt: filesChanged, transcriptChangedAt: transcriptChanged }
 }
 
+type FoundFor = (ticket: Ticket, activity: LastActivity, now: number) => FoundActivity
+
 // Looked up only when a view is asked for or the pane redraws for another reason, never per tool call. A board with
 // nothing interrupted costs two state reads and nothing else.
-async function lastActivityWordsFor($: EngineInterface, interrupted: readonly Ticket[]): Promise<InterruptedWork> {
-  if (interrupted.length === 0) return NO_INTERRUPTED_WORK
+async function activityLookupFor($: EngineInterface, tickets: readonly Ticket[], foundFor: FoundFor): Promise<ActivityLookup> {
+  if (tickets.length === 0) return NOTHING_LOOKED_UP
   const [location, now] = await Promise.all([boardLocation($), $.clock.now()])
-  const activities = await Promise.all(interrupted.map(ticket => lastActivityOf($, location, ticket)))
+  const activities = await Promise.all(tickets.map(ticket => lastActivityOf($, location, ticket)))
 
-  return new Map(interrupted.map((ticket, index) => [ticket.id, activityWords(activities[index] ?? {}, now)]))
+  return { found: new Map(tickets.map((ticket, index) => [ticket.id, foundFor(ticket, activities[index] ?? {}, now)])), lookedAt: now }
+}
+
+export async function activityLookupOn($: EngineInterface, tickets: readonly Ticket[]): Promise<ActivityLookup> {
+  const runs = await sessionRunsOf($)
+  const candidates = tickets.filter(ticket => isInterrupted(ticket, runs) || mayRunElsewhere(ticket, runs))
+
+  return activityLookupFor($, candidates, (ticket, activity, now) => foundActivityOf(ticket, runs, activity, now))
+}
+
+export async function agentRunningElsewhereOn($: EngineInterface, ticket: Ticket | undefined): Promise<string | undefined> {
+  if (ticket === undefined) return undefined
+  const lookup = await activityLookupOn($, [ticket])
+
+  return isRunningInAnotherSession(interruptedWorkAt(lookup, lookup.lookedAt).get(ticket.id)) ? lastAgentIdOf(ticket) : undefined
 }
 
 export async function interruptedWorkOn($: EngineInterface, tickets: readonly Ticket[]): Promise<InterruptedWork> {
-  const runs = await sessionRunsOf($)
+  const lookup = await activityLookupOn($, tickets)
 
-  return lastActivityWordsFor($, tickets.filter(ticket => isInterrupted(ticket, runs)))
+  return interruptedWorkAt(lookup, lookup.lookedAt)
 }
+
+const plainlyFound = (_ticket: Ticket, activity: LastActivity, now: number): FoundActivity => ({ words: activityWords(activity, now), isInterrupted: true })
 
 // Every doing ticket no agent of this session is on, the way the pane counts them. The ones this session started are the new part.
 export async function workWithNoAgentHereOn($: EngineInterface, tickets: readonly Ticket[]): Promise<InterruptedWork> {
   const runs = await sessionRunsOf($)
-  const unrun = tickets.filter(ticket => hasNoAgentHere(ticket, runs))
+  const lookup = await activityLookupFor($, tickets.filter(ticket => hasNoAgentHere(ticket, runs)), plainlyFound)
 
-  return lastActivityWordsFor($, unrun)
+  return interruptedWorkAt(lookup, lookup.lookedAt)
 }
 
 // What git printed, or undefined when it failed or could not run.

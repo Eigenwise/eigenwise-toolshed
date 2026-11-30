@@ -42,7 +42,7 @@ const paneFor = (cards: readonly BoardCard[]): PaneContent => ({
   running: [],
   sessionWork: { isWorking: false, steps: 0 },
   finishedAgents: [],
-  worktreeCount: 0,
+  leftoverWorktreeLines: [],
   touchedHere: new Set(),
   showsIntro: false,
   columns: 100,

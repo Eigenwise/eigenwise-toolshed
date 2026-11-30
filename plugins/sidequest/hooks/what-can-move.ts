@@ -5,12 +5,20 @@ import { ticketHandle } from './branch-and-issue'
 import { parseForYou } from './for-you'
 import { frontierOf } from './frontier'
 import { isCheckpoint, ticketsWaitingOnThePerson } from './human-answers'
-import { interruptedIn, interruptedLabel, NO_INTERRUPTED_WORK, NO_RUN_IN_THIS_SESSION } from './interrupted-work'
+import {
+  activityOfRunningElsewhere,
+  interruptedIn,
+  interruptedLabel,
+  NO_INTERRUPTED_WORK,
+  NO_RUN_IN_THIS_SESSION,
+  runningElsewhereIn,
+  stoppedIn,
+} from './interrupted-work'
 import type { InterruptedWork } from './interrupted-work'
 import { headedTickets, NO_STORIES, piecesOfWork, spansSeveralPieces, ticketNameUnder } from './pieces-of-work'
 import type { BoardWork, HeadedTickets, StoriesAndCheckout } from './pieces-of-work'
 import { hasSharedThings, heldThingsFor, sharedThingWords, thingsUsedBy, waitsForWords } from './shared-things'
-import { NO_ONE_ELSE_COMMITTED_LAST } from './team-work'
+import { NO_ONE_ELSE_COMMITTED_LAST, theirsThatStopped } from './team-work'
 import { NOT_TO_PASTE } from './waiting-view'
 import type { CommittedLastBySomeoneElse } from './team-work'
 import { inIdOrder, oneLine, runDuration } from './tickets'
@@ -118,10 +126,16 @@ const personPart = (running: readonly Ticket[], free: readonly Ticket[], tickets
 const withActivity = (name: string, activity: string | undefined): string =>
   activity === undefined || activity === NO_RUN_IN_THIS_SESSION ? name : `${name}, ${activity}`
 
-const interruptedWords = (tickets: readonly Ticket[], interrupted: InterruptedWork, theirs: CommittedLastBySomeoneElse): string[] =>
-  interruptedIn(tickets, interrupted)
+const stoppedWords = (tickets: readonly Ticket[], interrupted: InterruptedWork, theirs: CommittedLastBySomeoneElse): string[] =>
+  stoppedIn(tickets, interrupted)
     .filter(ticket => !theirs.has(ticket.id))
     .map(ticket => withActivity(named(ticket), interrupted.get(ticket.id)))
+
+const RUNNING_ELSEWHERE_HEADING =
+  'Running in another session, by the transcript of a last agent that has not returned, so not offered to resume:'
+
+const runningElsewhereNames = (tickets: readonly Ticket[], interrupted: InterruptedWork): string[] =>
+  runningElsewhereIn(tickets, interrupted).map(ticket => `${named(ticket)}, ${activityOfRunningElsewhere(interrupted.get(ticket.id))}`)
 
 const theirsWords = (tickets: readonly Ticket[], theirs: CommittedLastBySomeoneElse): string[] =>
   inIdOrder(tickets).flatMap(ticket => {
@@ -144,7 +158,8 @@ const byStatusLines = (moves: WhatMoves): string[] => {
 
   return [
     ...listed('Running now:', running.map(ticket => runningWords(ticket, config, stamp))),
-    ...listed("Stopped, or another session's that is still going:", interruptedWords(tickets, interrupted, theirs)),
+    ...listed(RUNNING_ELSEWHERE_HEADING, runningElsewhereNames(tickets, interrupted)),
+    ...listed("Stopped, or another session's that is still going:", stoppedWords(tickets, interrupted, theirs)),
     ...listed('Interrupted on a branch someone else committed to last, so not offered to resume:', theirsWords(tickets, theirs)),
     ...listed('Waiting for something only one ticket can use at a time:', waiting.map(ticket => waitingWords(ticket, tickets, config))),
     ...listed('Could start now:', free.map(named)),
@@ -205,11 +220,12 @@ export const whatCanMoveText = (
   storiesAndCheckout: StoriesAndCheckout = NO_STORIES,
 ): string => {
   const running = inIdOrder(tickets.filter(ticket => ticket.status === 'doing' && !interrupted.has(ticket.id)))
-  const moves: WhatMoves = { tickets, config, stamp, interrupted, theirs, running, ...startableTickets(tickets, config) }
+  const moves: WhatMoves = { tickets, config, stamp, interrupted, theirs: theirsThatStopped(theirs, interrupted), running, ...startableTickets(tickets, config) }
   const workLines = byPieceLines(moves, { ...storiesAndCheckout, tickets, touched }) ?? byStatusLines(moves)
+  const isNothingRunning = running.length === 0 && runningElsewhereIn(tickets, interrupted).length === 0
 
   return [
-    ...(running.length === 0 ? ['Nothing is running.'] : []),
+    ...(isNothingRunning ? ['Nothing is running.'] : []),
     ...workLines,
     ...personPart(running, moves.free, tickets, config, Date.parse(stamp)),
     ...sessionOnlyLines(tickets, running),

@@ -1,6 +1,6 @@
 import { isRecord } from './board-config'
 import { pullRequestNumberOf, ticketHandle } from './branch-and-issue'
-import { interruptedIn } from './interrupted-work'
+import { interruptedIn, isRunningInAnotherSession } from './interrupted-work'
 import type { InterruptedWork } from './interrupted-work'
 import { commitsIn, isOwnEmail, lastCommitterIfSomeoneElse, linesOf, runBranchOf } from './resume-facts'
 import { inIdOrder } from './tickets'
@@ -276,6 +276,10 @@ export const committedLastFrom = (
 
 export const withoutTheirs = (interrupted: InterruptedWork, theirs: CommittedLastBySomeoneElse): InterruptedWork =>
   new Map([...interrupted].filter(([ticketId]) => !theirs.has(ticketId)))
+
+// A teammate's session at work on its ticket is the very case of running in another session, never interrupted work.
+export const theirsThatStopped = (theirs: CommittedLastBySomeoneElse, interrupted: InterruptedWork): CommittedLastBySomeoneElse =>
+  new Map([...theirs].filter(([ticketId]) => !isRunningInAnotherSession(interrupted.get(ticketId))))
 
 export const theirsSummaryLines = (tickets: readonly Ticket[], theirs: CommittedLastBySomeoneElse): string[] =>
   inIdOrder(tickets).flatMap(ticket => {

@@ -152,6 +152,7 @@ const fileThePlan = (session: Session): void => {
 // What the plan's Send writes, as the pane's press would; its session line is the person's one message.
 const answerTheDecisions = (session: Session): void => {
   const sent = planAnsweredByHuman(theStory(session), madeUp.DECISION_ANSWERS, '', nextStamp(session))
+  if (sent === undefined) throw new Error('the made-up plan refused its own Send of the decisions')
   withChange(session, { tickets: [], stories: [sent.story] })
   personSays(session, sent.sessionLine)
 }
@@ -205,7 +206,9 @@ const startWithAgent = (session: Session, index: number): void => {
 
 const sayYesAndStart = (session: Session): void => {
   const story = theStory(session)
-  const yes = saidYesOnThePlan(story, proposedTicketsOf(story, session.files.tickets).length, '', nextStamp(session))
+  const playback = { proposed: proposedTicketsOf(story, session.files.tickets), ticketAnswers: [], decisionAnswers: [], typed: '' }
+  const yes = saidYesOnThePlan(story, playback, nextStamp(session))
+  if (yes === undefined) throw new Error('the made-up plan refused its own yes')
   withChange(session, { tickets: [], stories: [yes.story] })
   personSays(session, yes.sessionLine)
   writeOnTheBoard(session, [{ op: 'patch', id: story.id, awaitsYes: false }], yes.sessionLine)

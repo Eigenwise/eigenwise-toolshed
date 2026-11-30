@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -58,6 +58,11 @@ export function isInside(path, folder) {
 
 const commitsWord = (count) => (count === 1 ? "1 commit" : `${count} commits`);
 
+// A removal nobody asked for counts a commit as held only by another local branch, so its reason must not say a
+// remote lacks it: seen with a branch that a live remote did hold.
+const whereItsCommitsAreMissing = (facts, mainBranch) =>
+  facts.isCountedAgainstLocalBranchesOnly ? "on no other local branch" : `on no remote and not merged into ${mainBranch}`;
+
 const listedUpToThree = (paths) => [...paths.slice(0, 3), ...(paths.length > 3 ? [`and ${paths.length - 3} more`] : [])].join(", ");
 
 const KEEP_RULES = [
@@ -72,7 +77,7 @@ const KEEP_RULES = [
   { applies: (facts) => facts.commitsOnlyHere === null, reason: () => "git could not count its commits" },
   {
     applies: (facts) => facts.commitsOnlyHere > 0,
-    reason: (facts, mainBranch) => `${commitsWord(facts.commitsOnlyHere)} on no remote and not merged into ${mainBranch}`,
+    reason: (facts, mainBranch) => `${commitsWord(facts.commitsOnlyHere)} ${whereItsCommitsAreMissing(facts, mainBranch)}`,
   },
   { applies: (facts) => facts.isLocked, reason: () => "it is locked" },
 ];
@@ -165,9 +170,17 @@ function readStatus(entry, isFolderMissing, mainCheckout) {
 // loses only what no local branch and no remote holds.
 const refsHoldingCommitsElsewhere = (repository) => (repository.isNarrowed ? ["--branches"] : repository.mainRefs);
 
+// A removal nobody asked for counts a commit as held only by another local branch. A remote-tracking ref is not enough:
+// seen in review, a branch deleted on the remote left a stale tracking ref, the worktree and its branch went, and after
+// a fetch with prune nothing held the commit.
+const otherLocalBranches = (entry) => [...(entry.branch === "" ? [] : [`--exclude=${entry.branch}`]), "--branches"];
+
+const refsHoldingCommits = (entry, repository) =>
+  repository.isUnasked ? otherLocalBranches(entry) : ["--remotes", ...refsHoldingCommitsElsewhere(repository)];
+
 function countCommitsOnlyHere(entry, repository) {
   if (repository.isNarrowed && entry.branch !== "") return 0;
-  const counted = runGit(repository.cwd, ["rev-list", "--count", entry.head, "--not", "--remotes", ...refsHoldingCommitsElsewhere(repository)]);
+  const counted = runGit(repository.cwd, ["rev-list", "--count", entry.head, "--not", ...refsHoldingCommits(entry, repository)]);
   return counted.exitCode === 0 ? Number(counted.stdout.trim()) : null;
 }
 
@@ -218,9 +231,11 @@ function factsOf(entry, repository) {
   return {
     path: entry.path,
     branch: entry.branch,
+    head: entry.head,
     isNamedByAPerson: isNamedByAPerson(entry),
     ...readStatus(entry, isFolderMissing, repository.mainCheckout),
     commitsOnlyHere: countCommitsOnlyHere(entry, repository),
+    isCountedAgainstLocalBranchesOnly: repository.isUnasked === true,
     holdsSubmodule: holdsSubmodule(entry, isFolderMissing),
     isLocked: entry.isLocked,
     isOperationInProgress: isOperationInProgress(entry, isFolderMissing),
@@ -235,6 +250,16 @@ function mainRefsOf(mainEntry) {
   return [mainEntry.branch === "" ? mainEntry.head : `refs/heads/${mainEntry.branch}`];
 }
 
+// The branch each remote names as its own default, read from its HEAD.
+function remoteDefaultBranches(cwd) {
+  const listed = runGit(cwd, ["for-each-ref", "--format=%(symref:lstrip=3)", "refs/remotes/*/HEAD"]);
+  return listed.stdout.split(/\r?\n/).filter((name) => name !== "");
+}
+
+// Seen in review: with the main checkout on another branch, a removal narrowed to main took a person's clean worktree on
+// main and deleted local main. A board can carry main as a ticket's branch, so a narrowed run never acts on these.
+const protectedBranchesOf = (cwd, mainEntry) => new Set([mainEntry.branch, "main", "master", ...remoteDefaultBranches(cwd)].filter((name) => name !== ""));
+
 export function readRepository(cwd) {
   const listed = runGit(cwd, ["worktree", "list", "--porcelain"]);
   if (listed.exitCode !== 0) return undefined;
@@ -244,6 +269,7 @@ export function readRepository(cwd) {
     mainCheckout: mainEntry.isBare ? undefined : mainEntry.path,
     mainBranch: mainEntry.branch === "" ? "the main checkout" : mainEntry.branch,
     mainRefs: mainRefsOf(mainEntry),
+    protectedBranches: protectedBranchesOf(cwd, mainEntry),
     linked,
   };
 }
@@ -409,15 +435,31 @@ export function takeAwayLinksLeadingOut(worktreePath) {
   }
 }
 
+const refsThatHold = (repository) => (repository.isUnasked ? ["refs/heads"] : ["refs/heads", "refs/remotes"]);
+
 // A checkout detached at the branch's tip is not a branch: once it moves on, the commits would be on none.
 function isHeldByAnotherRef(branch, repository) {
-  const holders = runGit(repository.cwd, ["for-each-ref", "--contains", `refs/heads/${branch}`, "--format=%(refname)", "refs/heads", "refs/remotes"]);
+  const holders = runGit(repository.cwd, ["for-each-ref", "--contains", `refs/heads/${branch}`, "--format=%(refname)", ...refsThatHold(repository)]);
   return holders.exitCode === 0 && holders.stdout.split(/\r?\n/).some((name) => name !== "" && name !== `refs/heads/${branch}`);
 }
 
+const HOST_NAMED_BRANCH = /^worktree-agent-/;
+
+// Unasked, only a branch the agent's host named goes: one a person or a worker chose a name for stays theirs.
+const isLeftToWhoeverNamedIt = (branch, repository) =>
+  repository.isUnasked === true && (!HOST_NAMED_BRANCH.test(branch) || repository.protectedBranches.has(branch));
+
+const nothingElseHoldsWords = (repository) => (repository.isUnasked ? "no other local branch holds its commits" : "no other branch or remote holds its commits");
+
+function reasonBranchStays(branch, repository) {
+  if (branch === "") return "it had no branch";
+  if (isLeftToWhoeverNamedIt(branch, repository)) return "a person or a worker named it";
+  return isHeldByAnotherRef(branch, repository) ? undefined : nothingElseHoldsWords(repository);
+}
+
 function deleteBranchSafely(branch, repository) {
-  if (branch === "") return { isDeleted: false, reason: "it had no branch" };
-  if (!isHeldByAnotherRef(branch, repository)) return { isDeleted: false, reason: "no other branch or remote holds its commits" };
+  const reason = reasonBranchStays(branch, repository);
+  if (reason !== undefined) return { isDeleted: false, reason };
   const deletion = runGit(repository.cwd, ["branch", "-d", branch]);
   return deletion.exitCode === 0 ? { isDeleted: true } : { isDeleted: false, reason: firstLineOf(deletion.stderr) };
 }
@@ -447,15 +489,58 @@ function reasonsToKeepNow(verdict, repository) {
 
 const keptWorktree = (verdict, reason, linksTakenAway) => ({ path: verdict.path, isRemoved: false, reason, linksTakenAway });
 
+const FOLDER_HELD_OPEN = ["EBUSY", "EPERM", "EACCES"];
+
+// Seen in review on Windows: with a program's current folder inside it, git worktree remove deleted every file, dropped
+// its record and then failed on the folder. Such a folder cannot be renamed, so it is moved aside and back first.
+function reasonFolderCannotGo(path) {
+  const aside = `${path}.move-check-${process.pid}`;
+  try {
+    renameSync(path, aside);
+  } catch (error) {
+    return FOLDER_HELD_OPEN.includes(error.code) ? "a program has it open" : `it could not be moved: ${error.code}`;
+  }
+  try {
+    renameSync(aside, path);
+    return undefined;
+  } catch (error) {
+    return `it was moved to ${aside} to check it and could not be moved back: ${error.code}`;
+  }
+}
+
+function whatIsLeftOf(path) {
+  try {
+    const found = walkFolder(path, { files: [], links: [] });
+    return found.files.length === 0 ? `the empty folder ${path}` : `${found.files.length} file(s) in ${path}`;
+  } catch {
+    return existsSync(path) ? `the folder ${path}, which could not be read` : "nothing";
+  }
+}
+
+// When git cannot say, the worktree reads as still listed, so it is never reported gone.
+function isStillListed(verdict, repository) {
+  const listed = runGit(repository.cwd, ["worktree", "list", "--porcelain"]);
+  return listed.exitCode !== 0 || parseWorktreeList(listed.stdout).some((candidate) => isSamePath(candidate.path, verdict.path));
+}
+
+export function reportFailedRemoval(verdict, repository, removal, linksTakenAway) {
+  const gitSaid = firstLineOf(removal.stderr);
+  if (isStillListed(verdict, repository)) return keptWorktree(verdict, `git refused, ${gitSaid}`, linksTakenAway);
+  const reason = `git dropped its record and then failed, ${gitSaid}; left on disk: ${whatIsLeftOf(verdict.path)}`;
+  return { path: verdict.path, isRemoved: false, isHalfRemoved: true, reason, linksTakenAway };
+}
+
 // A worktree can change between the verdict and its removal, so it is judged again before anything is touched, and
 // one that is kept never loses a link.
 export function removeSafeWorktree(verdict, repository) {
   const reasonsNow = reasonsToKeepNow(verdict, repository);
   if (reasonsNow.length > 0) return keptWorktree(verdict, `it changed since it was judged: ${reasonsNow.join(", ")}`, []);
+  const heldOpen = reasonFolderCannotGo(verdict.path);
+  if (heldOpen !== undefined) return keptWorktree(verdict, heldOpen, []);
   const linksTakenAway = takeAwayLinksLeadingOut(verdict.path);
   if (linksTakenAway === null) return keptWorktree(verdict, "its links could not all be found and taken away", []);
   const removal = runGit(repository.cwd, ["worktree", "remove", verdict.path]);
-  if (removal.exitCode !== 0) return keptWorktree(verdict, `git refused, ${firstLineOf(removal.stderr)}`, linksTakenAway);
+  if (removal.exitCode !== 0) return reportFailedRemoval(verdict, repository, removal, linksTakenAway);
   return {
     path: verdict.path,
     isRemoved: true,
@@ -518,10 +603,10 @@ const leftoverOutcome = (removal) => {
 const linksOutcome = (removal) =>
   removal.linksTakenAway.length === 0 ? "" : `, first took away ${removal.linksTakenAway.length} link(s) leading out of it`;
 
+const notRemovedLine = (removal) => `${removal.isHalfRemoved ? "half removed" : "kept"} ${removal.path}: ${removal.reason}${linksOutcome(removal)}`;
+
 const removalLine = (removal) =>
-  removal.isRemoved
-    ? `removed ${removal.path}${branchOutcome(removal)}${leftoverOutcome(removal)}${linksOutcome(removal)}`
-    : `kept ${removal.path}: ${removal.reason}${linksOutcome(removal)}`;
+  removal.isRemoved ? `removed ${removal.path}${branchOutcome(removal)}${leftoverOutcome(removal)}${linksOutcome(removal)}` : notRemovedLine(removal);
 
 export function renderRemovals(verdicts, removals) {
   const kept = verdicts.filter((verdict) => verdict.verdict === KEEP).map((verdict) => `kept ${verdict.path}: ${verdict.reasons.join(", ")}`);
@@ -605,6 +690,8 @@ function readOptions(commandLineArguments) {
     isJson: commandLineArguments.includes("--json"),
     branches: valuesOf(commandLineArguments, "--branch="),
     worktreePaths: valuesOf(commandLineArguments, "--worktree=").map((path) => resolve(path)),
+    onlyPaths: valuesOf(commandLineArguments, "--only=").map((path) => resolve(path)),
+    isUnasked: commandLineArguments.includes("--unasked"),
     root: root === undefined ? undefined : resolve(root),
     isOnlyUnderRoot: commandLineArguments.includes("--only-under-root"),
   };
@@ -616,15 +703,23 @@ export const isNarrowed = (options) => options.branches.length > 0 || options.wo
 // those paths, and those branches, are judged or removed.
 export function narrowedTo(repository, options) {
   if (!isNarrowed(options)) return repository;
-  const isNamed = (entry) => options.branches.includes(entry.branch) || options.worktreePaths.some((path) => isSamePath(path, entry.path));
-  return { ...repository, isNarrowed: true, linked: repository.linked.filter(isNamed), branchPatterns: options.branches.map((branch) => `refs/heads/${branch}`) };
+  const isProtected = (branch) => repository.protectedBranches?.has(branch) === true;
+  const branches = options.branches.filter((branch) => !isProtected(branch));
+  const isNamedByPath = (entry) => options.worktreePaths.some((path) => isSamePath(path, entry.path));
+  const isNamed = (entry) => !isProtected(entry.branch) && (branches.includes(entry.branch) || isNamedByPath(entry));
+  return { ...repository, isNarrowed: true, linked: repository.linked.filter(isNamed), branchPatterns: branches.map((branch) => `refs/heads/${branch}`) };
 }
 
-// The upgrade's home cleanup: a session's own worktrees elsewhere are never judged or removed. The branch verdicts
-// still read every linked worktree, so a branch checked out somewhere else never counts as having none.
+const isUnderRootWhenAsked = (entry, options) => !options.isOnlyUnderRoot || options.root === undefined || isInside(entry.path, options.root);
+
+const isAmongOnlyWhenAsked = (entry, options) => (options.onlyPaths ?? []).length === 0 || options.onlyPaths.some((path) => isSamePath(path, entry.path));
+
+// The upgrade's home cleanup: a session's own worktrees elsewhere are never judged or removed. The board's sweep names
+// the ones it found no agent using: a worktree made after it looked is never judged or removed. Both judge the way a run
+// with no narrowing does. The branch verdicts still read every linked worktree, so a branch checked out somewhere else
+// never counts as having none.
 export function linkedWorktreesToJudge(repository, options) {
-  if (!options.isOnlyUnderRoot || options.root === undefined) return repository;
-  return { ...repository, linked: repository.linked.filter((entry) => isInside(entry.path, options.root)) };
+  return { ...repository, linked: repository.linked.filter((entry) => isUnderRootWhenAsked(entry, options) && isAmongOnlyWhenAsked(entry, options)) };
 }
 
 // isOnlyUnderRoot is in the answer so a caller can tell this script from an older copy that ignored the flag and
@@ -633,7 +728,7 @@ function readReport(repository, options) {
   return {
     isOnlyUnderRoot: options.isOnlyUnderRoot && options.root !== undefined,
     worktrees: worktreeVerdicts(linkedWorktreesToJudge(repository, options)),
-    branches: branchVerdicts(repository),
+    branches: options.onlyPaths.length > 0 ? [] : branchVerdicts(repository),
     folders: options.root === undefined ? [] : folderVerdicts(repository, options.root),
   };
 }
@@ -656,6 +751,65 @@ function removeSafe(report, repository, options) {
   };
 }
 
+const SWEEP_LOCK = "sidequest-sweep.lock";
+
+// The board gives up waiting for its sweep at five minutes. The host's types do not say the process is stopped then,
+// so a slower sweep may still run beside the next one: each removal is judged a second time right before it, which
+// is what keeps two sweeps from harming each other. The lock only keeps their reports from disagreeing.
+const SWEEP_LOCK_AGES_OUT_MS = 5 * 60_000;
+
+const isOlderThanASweep = (path) => Date.now() - statSync(path).mtimeMs >= SWEEP_LOCK_AGES_OUT_MS;
+
+// Renamed first, so of two sweeps that both found it old only one takes it away; a fresh lock renamed by mistake goes back.
+function setAsideDeadLock(path) {
+  const aside = `${path}.${process.pid}`;
+  try {
+    if (!isOlderThanASweep(path)) return;
+    renameSync(path, aside);
+    if (isOlderThanASweep(aside)) unlinkSync(aside);
+    else renameSync(aside, path);
+  } catch {
+    // No lock, or another sweep moved it first: the exclusive open below decides.
+  }
+}
+
+// Seen in review: two sessions that started at once both swept, each counted part of the removals and named the
+// other's removals as kept. The file is opened so that a second open fails.
+function takeSweepLock(cwd) {
+  const common = runGit(cwd, ["rev-parse", "--git-common-dir"]);
+  if (common.exitCode !== 0) return undefined;
+  const path = join(resolve(cwd, common.stdout.trim()), SWEEP_LOCK);
+  setAsideDeadLock(path);
+  try {
+    closeSync(openSync(path, "wx"));
+    return path;
+  } catch {
+    return undefined;
+  }
+}
+
+function judgeAndRemove(repository, options) {
+  const report = readReport(repository, options);
+  const removals = options.removesSafe ? removeSafe(report, repository, options) : { worktrees: [], branches: [], folders: [] };
+  const branches = withoutBranches(report.branches, branchesDeletedWithWorktrees(removals.worktrees));
+  printReport({ ...report, branches }, removals, options);
+}
+
+// The board's sweep is the one caller with --only, and the one that takes the lock. A sweep that does not get it says
+// so in its answer and touches nothing.
+function sweepUnderLock(repository, options, cwd) {
+  const lock = takeSweepLock(cwd);
+  if (lock === undefined) {
+    console.log(JSON.stringify({ isSweptElsewhere: true }));
+    return;
+  }
+  try {
+    judgeAndRemove(repository, options);
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
 export function tidyWorktrees(commandLineArguments, cwd) {
   const options = readOptions(commandLineArguments);
   const wholeRepository = readRepository(cwd);
@@ -663,11 +817,9 @@ export function tidyWorktrees(commandLineArguments, cwd) {
     console.error("not inside a git repository");
     return 1;
   }
-  const repository = narrowedTo(wholeRepository, options);
-  const report = readReport(repository, options);
-  const removals = options.removesSafe ? removeSafe(report, repository, options) : { worktrees: [], branches: [], folders: [] };
-  const branches = withoutBranches(report.branches, branchesDeletedWithWorktrees(removals.worktrees));
-  printReport({ ...report, branches }, removals, options);
+  const repository = { ...narrowedTo(wholeRepository, options), isUnasked: options.isUnasked };
+  if (options.onlyPaths.length > 0) sweepUnderLock(repository, options, cwd);
+  else judgeAndRemove(repository, options);
   return 0;
 }
 

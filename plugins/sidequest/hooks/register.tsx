@@ -11,7 +11,7 @@ import { clearPermissionWait, forgetPermissionWait, isWaitingOnPermission, noteP
 import { rememberSessionChanges, sessionChanges, ticketsTouchedThisSession } from './register-closing-report'
 import { registerCompactionLine, rememberRerouteLine, rememberSessionWork } from './register-compaction'
 import { removeSafeLeftovers } from './register-drop'
-import { interruptedWorkOn, isAgentOfThisSessionOn, resumeFactsForStart, workWithNoAgentHereOn } from './register-interrupted'
+import { agentRunningElsewhereOn, interruptedWorkOn, isAgentOfThisSessionOn, resumeFactsForStart, workWithNoAgentHereOn } from './register-interrupted'
 import { branchOverlapsForFinish, conflictPairsSaid, existingBranchForFinish, rememberConflictPairs } from './register-leftover-conflicts'
 import { recordReturnsLeftBehind, recordTurnEnd, registerReturnRecords } from './register-returns'
 import { hasRemote, othersOnTheKeyFor, teamFactsForView } from './register-team-work'
@@ -22,11 +22,13 @@ import {
   fallbackReasonToAnnounce,
   fallbackToast,
   rerouteContextLine,
+  resumeLogLine,
   routedRunOf,
   routeRequestFor,
   setsModelAndEffort,
   spawnLogLine,
   spawnLogReason,
+  spawnOnTicketOf,
   spawnRouteFor,
 } from './routing'
 import type { EffortLevel, SpawnRoute, SpawnShape } from './routing'
@@ -64,7 +66,7 @@ import { tellAboutOlderToolshed } from './older-toolshed-session'
 import { rememberRunningPlugin, warnWhenOutdated } from './register-staleness'
 import { askedIn } from './views/finished-agents'
 import { registerViews, showTickets, startBoardViews } from './views/register-views'
-import { senseWorktrees } from './register-worktrees'
+import { startLeftoverSweep } from './register-worktrees'
 
 // The host only follows a state name declared in the file that uses it, so each file names its own. The shape tags
 // decline what an earlier version stored, which outlives a reload: change one in every file when its fields change.
@@ -204,10 +206,12 @@ async function startFactsFor($: EngineInterface, location: BoardLocation, files:
   const resume = await resumeFactsForStart($, location, files, ticket).catch(() => undefined)
   const othersOnIt = await othersOnTheKeyFor($, location, ticket).catch(() => undefined)
   const isAgentOfThisSessionOnIt = await isAgentOfThisSessionOn($, id).catch(() => false)
+  const agentRunningElsewhere = await agentRunningElsewhereOn($, ticket).catch(() => undefined)
   const withoutGit = await withoutGitFor($, location)
   const isRemoteKnown = await hasRemote($, location).catch(() => false)
+  const runFacts = { isAgentOfThisSessionOnIt, ...(agentRunningElsewhere === undefined ? {} : { agentRunningElsewhere }) }
 
-  return { resume, saidPairs: conflictPairsSaid(), othersOnIt, briefPath: briefPathOf(location, id ?? ''), isAgentOfThisSessionOnIt, withoutGit, hasRemote: isRemoteKnown }
+  return { resume, saidPairs: conflictPairsSaid(), othersOnIt, briefPath: briefPathOf(location, id ?? ''), ...runFacts, withoutGit, hasRemote: isRemoteKnown }
 }
 
 // Seen on 2026-11-22: after the first worker, git status in the main checkout listed the folder its worktree is in,
@@ -247,6 +251,16 @@ const logSpawnOnTicket = ($: EngineInterface, ticketId: string, line: string): P
   queueBoardWrite(async () => {
     const stamp = await stampNow($)
     await changeTicketFile($, await boardLocation($), ticketId, ticket => appendLogLine(ticket, stamp, line))
+  })
+
+// Only on a resume, never per tool call: one read of the board to find the ticket by the agent's spawn line.
+const logResumeOnTicket = ($: EngineInterface, agentId: string): Promise<void> =>
+  queueBoardWrite(async () => {
+    const location = await boardLocation($)
+    const spawn = spawnOnTicketOf((await readBoard($, location)).tickets, agentId)
+    if (spawn === undefined) return
+    const stamp = await stampNow($)
+    await changeTicketFile($, location, spawn.ticketId, ticket => appendLogLine(ticket, stamp, resumeLogLine(agentId, spawn.category)))
   })
 
 // A workflow's agents share the id of the Workflow call, so only an Agent call's own row can be matched to its run.
@@ -328,6 +342,7 @@ const routeAgentSpawn: Hook<'agent.spawn'> = async ($, e, next) => {
   const started = await next(withRouteModel(e, spawn))
   const agent = startedAgentOf(started)
   if (agent) await noteStartedAgent($, e, spawn, agent)
+  if (agent && e.resume !== undefined) await logResumeOnTicket($, agent.agentId).catch(() => undefined)
   agentCallsNamingEffort.delete(e.tool_use_id)
 
   return started
@@ -400,7 +415,7 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   const tickets = (await readBoard($, location)).tickets
   await publishSummary($, tickets)
   await startBoardViews($, tickets)
-  await senseWorktrees($, location).catch(() => undefined)
+  await startLeftoverSweep($, location, tickets).catch(() => undefined)
   await tellAboutOlderToolshed($, location.root, 'board').catch(() => undefined)
 
   return next(e)

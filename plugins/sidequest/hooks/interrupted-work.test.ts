@@ -2,17 +2,32 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { AgentSpawnInput, On, ToolCallResult } from 'claude-code'
 
+import { answerBoardView } from './board-tool'
 import { outwardRule } from './brief'
 import { DEFAULT_BOARD_CONFIG } from './board-config'
-import { activityWords, interruptedSummaryLines, isInterrupted, spokenAgo } from './interrupted-work'
+import {
+  activityWords,
+  agentWritesOf,
+  foundActivityOf,
+  interruptedSummaryLines,
+  interruptedWorkAt,
+  isInterrupted,
+  LONGEST_QUIET_OF_A_WORKING_AGENT,
+  mayRunElsewhere,
+  plainWorkAt,
+  quietWhileAtWork,
+  spokenAgo,
+} from './interrupted-work'
 import type { SessionRuns } from './interrupted-work'
 import { resumeFactsFrom, resumeSection, worktreeOfBranch } from './resume-facts'
-import { newTicket, serializeTicket } from './tickets'
+import { finishNowLines, isReturnedNotRecorded, withReturnRecord } from './agent-returns'
+import { newStory, newTicket, parseTicket, serializeTicket } from './tickets'
+import { BOARD_TOOL } from './tool-specs'
 import type { Ticket } from './tickets'
 import { whatCanMoveText } from './what-can-move'
-import { boardCards } from './views/board-view'
-import { boardPaneLines, paneLinesAsText } from './views/pane-sections'
-import type { PaneContent } from './views/pane-sections'
+import { bandCounts, boardCards, runningElsewhereTicketsIn } from './views/board-view'
+import { boardPaneLines, fittedRow, NOTHING_IS_RUNNING, paneLinesAsText } from './views/pane-sections'
+import type { PaneContent, SectionRow } from './views/pane-sections'
 
 const ROOT = '/repo'
 const TICKETS = `${ROOT}/.sidequest/tickets`
@@ -84,7 +99,8 @@ const standInForEngine = (on: On, files: StandInFiles, git: (argv: readonly stri
   on('tool.register', (_, e) => ({ value: { tool: `mcp__sidequest__${e.name}` } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('agent.spawn', () => ({ model: 'sonnet', agentId: 'a42' }))
+  // A resumed run continues under its own id, as the host's types say.
+  on('agent.spawn', (_, e) => ({ model: 'sonnet', agentId: e.resume?.agentId ?? 'a42' }))
   on('ui.open', () => ({ value: { isPlaced: false, reason: 'no-surface' } }))
   on('store.get', () => ({ value: true }))
 
@@ -184,6 +200,238 @@ test('the pane shows an interrupted ticket under what runs now, one row with how
 
   expect(answer.text).toContain('Now\n  SQ-41 Retry failed uploads  stopped, nothing runs it (40s ago)')
   expect(answer.text).not.toContain('started, not running')
+})
+
+const spawnLine = (agentId: string, category: string) => `2026-11-16T09:00Z agent ${agentId} ${category} requested sonnet/medium resolved sonnet`
+const workStarted = (agentId: string) => ['2026-11-16T09:00Z started worker sonnet/medium', spawnLine(agentId, 'build')]
+const finishedForReview = ['2026-11-16T09:40Z returned build run after 40m, agent w1', '2026-11-16T09:41Z finished review']
+
+// Each last agent was spawned by another session and its transcript changed under ten minutes ago, except SQ-45's,
+// quiet exactly as long as a working agent can be. Only an agent with no return line after its spawn line counts.
+const boardWithWorkInAnotherSession = (): StandInFiles => ({
+  texts: new Map([
+    [`${TICKETS}/SQ-41.md`, ticketText('SQ-41', { title: 'Retry failed uploads', status: 'doing' }, workStarted('a41'))],
+    [`${TICKETS}/SQ-45.md`, ticketText('SQ-45', { title: 'Trace uploads', status: 'doing' }, workStarted('a45'))],
+    [
+      `${TICKETS}/SQ-46.md`,
+      ticketText('SQ-46', { title: 'Show the sync time', status: 'review' }, [
+        ...workStarted('w1'),
+        ...finishedForReview,
+        spawnLine('r46', 'review'),
+        '2026-11-16T10:01Z returned review run after 1m, agent r46',
+      ]),
+    ],
+    [`${TICKETS}/SQ-47.md`, ticketText('SQ-47', { title: 'Fix the footer', status: 'doing' }, [...workStarted('a47'), '2026-11-16T10:01Z returned build run, interrupted after 1h, agent a47'])],
+    [
+      `${TICKETS}/SQ-48.md`,
+      ticketText('SQ-48', { title: 'Pick a backoff', status: 'review' }, [
+        ...workStarted('w1'),
+        ...finishedForReview,
+        spawnLine('r1', 'review'),
+        '2026-11-16T09:50Z returned review run, interrupted after 9m, agent r1',
+        spawnLine('r2', 'review'),
+      ]),
+    ],
+  ]),
+  changedAt: new Map([
+    [`${PROJECT_TRANSCRIPTS}/s1.jsonl`, NOW - 30_000],
+    [`${PROJECT_TRANSCRIPTS}/s1/subagents/agent-a41.jsonl`, NOW - 40_000],
+    [`${PROJECT_TRANSCRIPTS}/s1/subagents/agent-a45.jsonl`, NOW - LONGEST_QUIET_OF_A_WORKING_AGENT],
+    [`${PROJECT_TRANSCRIPTS}/s1/subagents/agent-r46.jsonl`, NOW - 30_000],
+    [`${PROJECT_TRANSCRIPTS}/s1/subagents/agent-a47.jsonl`, NOW - 60_000],
+    [`${PROJECT_TRANSCRIPTS}/s1/subagents/agent-r2.jsonl`, NOW - 20_000],
+  ]),
+})
+
+const paneText = async ($: Engine) =>
+  (await $.command.run({ command: 'board', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })).text
+
+const BAND = {
+  plugin: 'sidequest',
+  component: 'AbovePrompt',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 9 }, view: {} },
+} as const
+
+test('a ticket whose last agent, spawned elsewhere, has not returned and wrote a moment ago reads running in another session in every view; an answered, cut-off or quiet one reads stopped', async ($, on) => {
+  standInForEngine(on, boardWithWorkInAnotherSession())
+  await startSession($)
+
+  const summary = await view($, { view: 'summary' })
+  const list = await view($, { view: 'list' })
+  const now = await view($, { view: 'now' })
+  const closing = await view($, { view: 'closing' })
+
+  expect(summary).toContain(
+    '\nNothing runs them in this session: SQ-45 (last activity 10m ago), SQ-46 (last activity 30s ago), SQ-47 (last activity 1m ago). Interrupted, or another session',
+  )
+  expect(summary).toContain(
+    "\nRunning in another session: SQ-41 (its agent's transcript changed 40s ago), SQ-48 (its agent's transcript changed 20s ago). The board sees only that the transcript of each one's last agent, which has not returned, changed a moment ago, so another session is most likely on them: not a request and not offered to resume",
+  )
+  expect(list).toContain("SQ-41 doing build Retry failed uploads (running in another session, its agent's transcript changed 40s ago)")
+  expect(list).toContain('SQ-45 doing build Trace uploads (interrupted, last activity 10m ago)')
+  expect(list).toContain('SQ-46 review build Show the sync time (interrupted, last activity 30s ago)')
+  expect(list).toContain('SQ-47 doing build Fix the footer (interrupted, last activity 1m ago)')
+  expect(list).toContain("SQ-48 review build Pick a backoff (running in another session, its agent's transcript changed 20s ago)")
+  expect(now).toContain(
+    "Running in another session, by the transcript of a last agent that has not returned, so not offered to resume:\n- SQ-41 Retry failed uploads, its agent's transcript changed 40s ago\n- SQ-48 Pick a backoff, its agent's transcript changed 20s ago\nStopped, or another session's that is still going:\n- SQ-45 Trace uploads, last activity 10m ago\n- SQ-46 Show the sync time, last activity 30s ago\n- SQ-47 Fix the footer, last activity 1m ago\n",
+  )
+  expect(now).not.toContain(NOTHING_IS_RUNNING)
+  expect(closing).toContain('3 stopped, 2 most likely running in another session')
+  expect(await paneText($)).toContain(
+    [
+      'Now',
+      '  SQ-41 Retry failed uploads  40s ago, running in another session',
+      '  SQ-45 Trace uploads  stopped, nothing runs it (10m ago)',
+      '  SQ-46 Show the sync time  stopped, nothing runs it (30s ago)',
+      '  SQ-47 Fix the footer  stopped, nothing runs it (1m ago)',
+      '  SQ-48 Pick a backoff  20s ago, running in another session',
+    ].join('\n'),
+  )
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await band.find({ type: 'Text', text: /another session/ }))?.text).toBe('1 ticket running in another session, 2 stopped')
+  await band.unmount()
+})
+
+test('only an agent this session spawned makes a ticket its own: a note does not stop it reading as running in another session', async ($, on) => {
+  standInForEngine(on, boardWithWorkInAnotherSession())
+  await startSession($)
+
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'note', id: 'SQ-41', text: 'The person asked how it goes.' }] })
+
+  expect(await view($, { view: 'list' })).toContain("SQ-41 doing build Retry failed uploads (running in another session, its agent's transcript changed 40s ago)")
+  expect(await paneText($)).toContain('  SQ-41 Retry failed uploads  40s ago, running in another session')
+})
+
+test('the last agent decides: a second reviewer after a cut-off first one may run elsewhere, one this session spawned never does', () => {
+  const secondReviewer = doingTicket([...workStarted('w1'), ...finishedForReview, spawnLine('r1', 'review'), '2026-11-16T09:50Z returned review run, interrupted after 9m, agent r1', spawnLine('r2', 'review')])
+  const answered = doingTicket([...workStarted('a41'), '2026-11-16T09:30Z returned build run after 30m, agent a41'])
+  const erred = doingTicket([...workStarted('a41'), '2026-11-16T09:30Z returned build run, on an error after 30m, agent a41'])
+  const oldReturnOfAnotherAgent = doingTicket([...workStarted('a40'), '2026-11-16T09:30Z returned build run after 30m, agent a40', spawnLine('a41', 'build')])
+
+  expect(mayRunElsewhere({ ...secondReviewer, status: 'review' }, NO_RUNS)).toBe(true)
+  expect(mayRunElsewhere(answered, NO_RUNS)).toBe(false)
+  expect(mayRunElsewhere(erred, NO_RUNS)).toBe(false)
+  expect(mayRunElsewhere(oldReturnOfAnotherAgent, NO_RUNS)).toBe(true)
+  expect(mayRunElsewhere(oldReturnOfAnotherAgent, { ...NO_RUNS, agentsThisSession: new Set(['a41']) })).toBe(false)
+  expect(mayRunElsewhere(doingTicket(['2026-11-16T09:00Z started by the session']), NO_RUNS)).toBe(false)
+})
+
+test('the pane and the band work out from their own clock whether the agent elsewhere still counts as at work, so eleven minutes on it reads stopped with no rebuild', () => {
+  const leftBehind = doingTicket(LEFT_RUNNING)
+  const lookup = { found: new Map([['SQ-44', foundActivityOf(leftBehind, NO_RUNS, { transcriptChangedAt: NOW - 40_000 }, NOW)]]), lookedAt: NOW }
+  const cards = boardCards([leftBehind], DEFAULT_BOARD_CONFIG, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
+  const paneAt = (now: number): string => paneLinesAsText(boardPaneLines({ ...quietPane([], []), cards, now }))
+  const elevenMinutesLater = NOW + 11 * 60_000
+  const activityAt = (now: number) => ({ agents: {}, runs: {}, doingTickets: ['SQ-44'], returnedTickets: [], runningElsewhereTickets: runningElsewhereTicketsIn(cards, now), waits: {} })
+  const oneDoing = { needsYou: 0, ready: 0, doing: 1, review: 0 }
+
+  expect(paneAt(NOW)).toContain('  SQ-44 Trace uploads  40s ago, running in another session')
+  expect(paneAt(elevenMinutesLater)).toContain('  SQ-44 Trace uploads  stopped, nothing runs it (11m ago)')
+  expect(bandCounts(oneDoing, activityAt(NOW))).toBe('1 ticket running in another session')
+  expect(bandCounts(oneDoing, activityAt(elevenMinutesLater))).toBe('1 ticket stopped')
+  expect(interruptedWorkAt(lookup, elevenMinutesLater).get('SQ-44')).toBe('last activity 40s ago')
+})
+
+const runningUploads: Ticket = { ...newTicket('SQ-50', { title: 'Retry uploads', status: 'doing', story: 'ST-1' }, '2026-11-16T09:00Z'), log: workStarted('a50') }
+
+test('grouped by piece of work, the pane says nothing is running only when nothing runs anywhere', () => {
+  const tickets = [runningUploads, newTicket('SQ-51', { title: 'Show the sync time', status: 'ready', story: 'ST-2' }, '2026-11-16T09:00Z')]
+  const stories = [newStory('ST-1', 'Uploads', '2026-11-16T09:00Z'), newStory('ST-2', 'Sync', '2026-11-16T09:00Z')]
+  const lookup = { found: new Map([['SQ-50', foundActivityOf(runningUploads, NO_RUNS, { transcriptChangedAt: NOW - 40_000 }, NOW)]]), lookedAt: NOW }
+  const cards = boardCards(tickets, DEFAULT_BOARD_CONFIG, plainWorkAt(lookup, NOW), { stories, touched: new Set<string>() }, agentWritesOf(lookup))
+  const paneAt = (now: number): string => paneLinesAsText(boardPaneLines({ ...quietPane([], []), cards, now }))
+
+  expect(paneAt(NOW)).toContain('running in another session: Retry uploads')
+  expect(paneAt(NOW)).not.toContain(NOTHING_IS_RUNNING)
+  expect(paneAt(NOW + 11 * 60_000)).toContain(NOTHING_IS_RUNNING)
+})
+
+const workerAnswered = (agentId: string) => ({ category: 'build', ending: 'answer' as const, durationMs: 60_000, answer: '- `result`: Built.\n- `checked`: npm test exit 0', agentId })
+
+const reviewedThenResumed = (): Ticket => {
+  const firstRound = withReturnRecord(doingTicket(workStarted('w1')), '2026-11-16T09:40Z', workerAnswered('w1'))
+  const reviewed = [...firstRound.log, '2026-11-16T09:41Z finished review', spawnLine('r1', 'review'), '2026-11-16T09:50Z returned review run after 9m, agent r1']
+
+  return { ...firstRound, log: [...reviewed, '2026-11-16T09:51Z note review fail: the retry never stops', '2026-11-16T09:51Z moved review to doing'] }
+}
+
+test('an agent another session resumed reads running there until its next return, which is written after the resume and keeps the first', async ($, on) => {
+  const files: StandInFiles = { texts: new Map([[`${TICKETS}/SQ-44.md`, serializeTicket(reviewedThenResumed())]]), changedAt: new Map() }
+  standInForEngine(on, files)
+  await startSession($)
+
+  await $.agent.spawn({ ...spawnFor('SQ-44', 'Trace uploads'), prompt: 'Fix what the review found.', resume: { agentId: 'w1' } })
+
+  const resumedLog = files.texts.get(`${TICKETS}/SQ-44.md`) ?? ''
+  const resumed = parseTicket(resumedLog)
+  const lookup = { found: new Map([['SQ-44', foundActivityOf(resumed, NO_RUNS, { transcriptChangedAt: NOW - 30_000 }, NOW)]]), lookedAt: NOW }
+  const secondReturn = withReturnRecord(resumed, '2026-11-16T10:05Z', workerAnswered('w1'))
+
+  expect(resumedLog).toMatch(/- \S+ agent w1 build resumed\n/)
+  expect(interruptedWorkAt(lookup, NOW).get('SQ-44')).toBe("running in another session, its agent's transcript changed 30s ago")
+  expect(mayRunElsewhere(secondReturn, NO_RUNS)).toBe(false)
+  expect(secondReturn.log.filter(line => line.includes('returned build run after 1m, agent w1'))).toHaveLength(2)
+  expect(secondReturn.log.at(-8)).toBe('2026-11-16T10:05Z returned build run after 1m, agent w1')
+  expect(isReturnedNotRecorded(secondReturn)).toBe(true)
+})
+
+test("an earlier agent's return while the last one has not returned asks for no finish, so the summary and the band say only running elsewhere", () => {
+  const twoAgents = doingTicket([...workStarted('w1'), spawnLine('w2', 'build'), '2026-11-16T09:40Z returned build run after 40m, agent w1'])
+
+  expect(isReturnedNotRecorded(twoAgents)).toBe(false)
+  expect(finishNowLines([twoAgents])).toEqual([])
+  expect(mayRunElsewhere(twoAgents, NO_RUNS)).toBe(true)
+})
+
+test('a transcript time later than now is no sign of work and reads stopped', () => {
+  const leftBehind = doingTicket(LEFT_RUNNING)
+  const lookup = { found: new Map([['SQ-44', foundActivityOf(leftBehind, NO_RUNS, { transcriptChangedAt: NOW + 3_600_000 }, NOW)]]), lookedAt: NOW }
+  const cards = boardCards([leftBehind], DEFAULT_BOARD_CONFIG, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
+
+  expect(quietWhileAtWork(NOW + 3_600_000, NOW)).toBeUndefined()
+  expect(interruptedWorkAt(lookup, NOW).get('SQ-44')).toBe('last activity 0s ago')
+  expect(paneLinesAsText(boardPaneLines({ ...quietPane([], []), cards, now: NOW }))).toContain('SQ-44 Trace uploads  stopped, nothing runs it')
+})
+
+test('at 46 columns a row running in another session keeps how long ago, and the long title gives way', () => {
+  const longTitle = { ...doingTicket(LEFT_RUNNING), title: 'Retry failed uploads three times with a backoff that doubles each time' }
+  const lookup = { found: new Map([['SQ-44', foundActivityOf(longTitle, NO_RUNS, { transcriptChangedAt: NOW - 40_000 }, NOW)]]), lookedAt: NOW }
+  const cards = boardCards([longTitle], DEFAULT_BOARD_CONFIG, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
+  const row = boardPaneLines({ ...quietPane([], []), cards, columns: 46 }).find((line): line is SectionRow => line.kind === 'row')
+  const fitted = row === undefined ? undefined : fittedRow(row, 44)
+
+  expect(fitted?.aside.startsWith('40s ago, running in another')).toBe(true)
+  expect(fitted?.text.endsWith('...')).toBe(true)
+})
+
+test('a start on a ticket another session runs says its last agent has not returned and may be running there', async ($, on) => {
+  standInForEngine(on, boardWithWorkInAnotherSession())
+  await startSession($)
+
+  expect(await startOf($, 'SQ-41')).toContain('Its last agent, a41, has not returned: it may be running in another session. SQ-41 is now doing.')
+  expect(await startOf($, 'SQ-45')).not.toContain('Its last agent')
+})
+
+test('the board tool says when a ticket reads running in another session and what that rests on, and keeps the damaged-file words', () => {
+  expect(BOARD_TOOL.description).toContain('running in another session (no resume offer) while its last agent, from elsewhere, has no return and wrote its transcript under 10m ago, all the board sees')
+  expect(BOARD_TOOL.description).toContain('name any other file (stray, unreadable or damaged) and never list it as one')
+})
+
+const theirsBoard = (): Ticket[] => [{ ...newTicket('SQ-41', { title: 'Retry failed uploads', status: 'doing', issue: 'PAY-41' }, '2026-11-16T09:00Z'), log: LEFT_RUNNING }]
+
+test("a teammate's ticket running in another session reads that way, never as interrupted work on their branch", () => {
+  const tickets = theirsBoard()
+  const interrupted = new Map([['SQ-41', "running in another session, its agent's transcript changed 40s ago"]])
+  const team = { pullRequests: new Map(), committedLastBySomeoneElse: new Map([['SQ-41', 'Sam']]) }
+  const files = { config: DEFAULT_BOARD_CONFIG, configText: undefined, tickets, stories: [], checkedOutBranch: 'main' }
+  const answer = answerBoardView({ view: 'summary' }, files, '2026-11-16T10:02Z', interrupted, team)
+  const summary = 'text' in answer ? answer.text : answer.refusal
+  const now = whatCanMoveText(tickets, DEFAULT_BOARD_CONFIG, '2026-11-16T10:02Z', interrupted, team.committedLastBySomeoneElse)
+
+  expect(summary).toContain('Running in another session: SQ-41 (')
+  expect(summary).not.toContain('Sam')
+  expect(now).toContain("- PAY-41 SQ-41 Retry failed uploads, its agent's transcript changed 40s ago")
+  expect(now).not.toContain('Interrupted on a branch')
 })
 
 const GIT_FOR_A_RESUMED_RUN: Record<string, string> = {
@@ -384,7 +632,7 @@ test('the resume section names someone else on the branch and a remote that move
   expect(worktreeOfBranch(`worktree ${WORKTREE}\nbranch refs/heads/other\n`, RUN_FACTS.branch)).toBeUndefined()
 })
 
-const NO_RUNS: SessionRuns = { liveTickets: new Set(), ticketsThisSession: new Set() }
+const NO_RUNS: SessionRuns = { liveTickets: new Set(), ticketsThisSession: new Set(), agentsThisSession: new Set() }
 
 const doingTicket = (log: string[]): Ticket => ({ ...newTicket('SQ-44', { title: 'Trace uploads', status: 'doing' }, '2026-11-16T09:00Z'), log })
 
@@ -403,7 +651,7 @@ test('only a doing or review ticket with nothing of this session behind it is in
   const leftBehind = doingTicket(LEFT_RUNNING)
   const cutOffHere = doingTicket([...LEFT_RUNNING, '2026-11-16T09:30Z returned build run, interrupted after 30m'])
   const returned = doingTicket([...LEFT_RUNNING, '2026-11-16T09:30Z returned build run after 30m'])
-  const thisSession: SessionRuns = { liveTickets: new Set(), ticketsThisSession: new Set(['SQ-44']) }
+  const thisSession: SessionRuns = { liveTickets: new Set(), ticketsThisSession: new Set(['SQ-44']), agentsThisSession: new Set(['a41']) }
 
   expect(isInterrupted(leftBehind, NO_RUNS)).toBe(true)
   expect(isInterrupted(leftBehind, { ...NO_RUNS, liveTickets: new Set(['SQ-44']) })).toBe(false)
@@ -429,7 +677,7 @@ const quietPane = (tickets: readonly Ticket[], running: PaneContent['running']):
   running,
   sessionWork: { isWorking: false, steps: 0 },
   finishedAgents: [],
-  worktreeCount: 0,
+  leftoverWorktreeLines: [],
   touchedHere: new Set(tickets.map(ticket => ticket.id)),
   showsIntro: false,
   columns: 80,
