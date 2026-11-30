@@ -2,7 +2,7 @@ import { withoutProposedTickets } from './proposed-tickets'
 import { appendLogLine, applyTicketPatch, oneLine } from './tickets'
 import type { Section, Story, Ticket } from './tickets'
 import { answerToDecision, decisionsForYouLines, isRecommendedAlone, NO_OPTION, NONE_OF_THESE, THE_RECOMMENDED_ANSWER } from './decisions-for-you'
-import type { DecisionAnswer, DecisionForYou } from '../types'
+import type { DecisionAnswer, DecisionForYou, ProposedTicketAnswer } from '../types'
 
 // `sessionLine` is present only when the human decided something the session is waiting for.
 export type HumanWrite = { ticket: Ticket; sessionLine?: string }
@@ -170,7 +170,7 @@ const planAnswerOnOneLine = (answer: PlanAnswer): string => planAnswerLines(answ
 
 const planAnswerApart = (answer: PlanAnswer): string => planAnswerLines(answer).filter(part => part !== '').join('\n')
 
-export type StoryRemark ={ story: Story; sessionLine: string }
+export type StoryRemark = { story: Story; sessionLine: string }
 
 const STORY_LOG = 'Log'
 
@@ -196,28 +196,116 @@ export const saidAboutStory = (story: Story, typed: string, stamp: string): Stor
   }
 }
 
-const proposedCount = (count: number): string => (count === 1 ? 'its proposed ticket' : `its ${count} proposed tickets`)
+const proposedCount = (count: number, dropped: number): string => {
+  if (dropped > 0) return `${count - dropped} of its ${count} proposed tickets`
+
+  return count === 1 ? 'its proposed ticket' : `its ${count} proposed tickets`
+}
 
 const wordsBeside = (typed: string): string => (oneLine(typed) === '' ? '' : ` And: ${quotedWords(typed)}`)
 
-const decisionsBeside = (changed: readonly string[]): string => (changed.length === 0 ? '' : ` My answers on the decisions: ${changed.join('; ')}.`)
+const decisionsBeside = (decisions: string): string => (decisions === '' ? '' : ` My answers on the decisions: ${decisions}.`)
 
 const afterAFullStop = (beside: string): string => (beside === '' ? '' : `.${beside}`)
+
+// What the person said at the playback beside the yes or the correction: on each proposed ticket, on the decisions
+// still open, and on the plan as a whole.
+export type PlaybackAnswers = {
+  proposed: readonly Pick<Ticket, 'id' | 'title'>[]
+  ticketAnswers: readonly ProposedTicketAnswer[]
+  decisionAnswers: readonly DecisionAnswer[]
+  typed: string
+}
+
+const isTicketAnswered = (answer: ProposedTicketAnswer | undefined): answer is ProposedTicketAnswer => answer !== undefined && (answer.isDropped || oneLine(answer.words) !== '')
+
+// Seen in a review: words like "actually keep it but smaller" beside "drop it" read as an order to drop. With words the
+// drop is named as picked, so the session sees both and asks when they disagree.
+const droppedPart = (words: string): string => (oneLine(words) === '' ? ': drop it' : `: drop picked, and my words on it: ${quotedWords(words)}`)
+
+const ticketAnswerWords = (answer: ProposedTicketAnswer): string => (answer.isDropped ? droppedPart(answer.words) : ownWordsPart(answer.words))
+
+// Seen in a review: a title like `Retry (old): drop it; SQ-2 (x)` put in as it is could be read as answers of its own.
+// Quoted as the person's words are, it ends where the quote ends.
+const ticketAnswerPart = (ticket: Pick<Ticket, 'id' | 'title'>, answer: ProposedTicketAnswer): string => `${ticket.id} ${quotedWords(ticket.title)}${ticketAnswerWords(answer)}`
+
+// Named by id and title in the order the playback drew them, so the session can tell which ticket each answer is about.
+const ticketAnswerParts = ({ proposed, ticketAnswers }: PlaybackAnswers): string[] =>
+  proposed.flatMap(ticket => {
+    const answer = ticketAnswers.find(each => each.ticket === ticket.id)
+
+    return isTicketAnswered(answer) ? [ticketAnswerPart(ticket, answer)] : []
+  })
+
+const ticketsBeside = (parts: readonly string[]): string => (parts.length === 0 ? '' : ` On the tickets: ${parts.join('; ')}.`)
+
+const droppedCount = ({ proposed, ticketAnswers }: PlaybackAnswers): number =>
+  ticketAnswers.filter(answer => answer.isDropped && proposed.some(ticket => ticket.id === answer.ticket)).length
+
+const isEveryTicketDropped = (playback: PlaybackAnswers): boolean => playback.proposed.length > 0 && droppedCount(playback) === playback.proposed.length
+
+// Decisions already sent from the board are with the session, so the yes neither answers them again nor overwrites them.
+const openDecisionsOf = (story: Story): DecisionForYou[] => (story.decisionPicksSent === undefined ? decisionsForYouLines(story.questions) : [])
 
 // Pressed on the board, the yes is the person's own message: the session publishes on it as on a typed yes.
 export const YES_BUILD_IT = 'Yes, build it'
 
-// Seen in a review: with decisions still open at the playback, the yes dropped the picks and the words typed on them.
-// It carries every decision the person changed, as Send would, and keeps them on the story the same way.
-export const saidYesOnThePlan = (story: Story, count: number, typed: string, stamp: string, answers: readonly DecisionAnswer[] = []): StoryRemark => {
-  const answered = answeredDecisions(decisionsForYouLines(story.questions), answers)
-  const changed = changedDecisionParts(answered)
-  const beside = `${decisionsBeside(changed)}${wordsBeside(typed)}`
-  const sent = changed.length === 0 ? story : withDecisionsSent(story, answered, '', stamp)
+export const FIRST_YES_STANDS = 'Your first yes stands, it is with the session. To change it, say so in the chat.'
+const FIRST_CORRECTION_STANDS = 'Your first correction stands, it is with the session. To change it, say so in the chat.'
+const FIRST_DECISIONS_STAND = 'Your first answers on the decisions stand, they are with the session. To change them, say so in the chat.'
+export const NOTHING_LEFT_TO_BUILD = 'Every ticket is dropped, so a yes would build nothing. Send the correction tells the session, or take a drop back.'
+
+const firstPlaybackAnswerStands = (sent: string): string => (sent.startsWith(YES_BUILD_IT) ? FIRST_YES_STANDS : FIRST_CORRECTION_STANDS)
+
+// Seen in a review: two presses from one drawn frame sent two yes lines that disagreed, and the second, made from a form
+// already emptied, wiped the drop off the story. What was sent first stands, as on a waiting ticket.
+export const correctionRefusalOf = (story: Story): string | undefined =>
+  story.playbackAnswerSent === undefined ? undefined : firstPlaybackAnswerStands(story.playbackAnswerSent)
+
+export const yesRefusalOf = (story: Story, playback: PlaybackAnswers): string | undefined => {
+  if (story.playbackAnswerSent !== undefined) return firstPlaybackAnswerStands(story.playbackAnswerSent)
+
+  return isEveryTicketDropped(playback) ? NOTHING_LEFT_TO_BUILD : undefined
+}
+
+export const decisionsRefusalOf = (story: Story): string | undefined => {
+  if (story.questions.length === 0) return correctionRefusalOf(story)
+
+  return story.decisionPicksSent === undefined ? undefined : FIRST_DECISIONS_STAND
+}
+
+// Seen in a review: with decisions still open at the playback, the yes dropped the picks and the words typed on them,
+// and a yes with nothing touched left them open, drawn with a Send after the yes. It carries every open decision, the
+// ones left alone as their recommended answer, and keeps them on the story as Send would.
+export const saidYesOnThePlan = (story: Story, playback: PlaybackAnswers, stamp: string): StoryRemark | undefined => {
+  if (yesRefusalOf(story, playback) !== undefined) return undefined
+  const decisions = openDecisionsOf(story)
+  const decisionsSaid = planAnswer(decisions, playback.decisionAnswers, '').decisions
+  const beside = `${decisionsBeside(decisionsSaid)}${ticketsBeside(ticketAnswerParts(playback))}${wordsBeside(playback.typed)}`
+  const sent = decisions.length === 0 ? story : withDecisionsSent(story, answeredDecisions(decisions, playback.decisionAnswers), '', stamp)
+  const count = proposedCount(playback.proposed.length, droppedCount(playback))
 
   return {
     story: { ...sent, playbackAnswerSent: `${YES_BUILD_IT}.${beside}`, otherSections: withLogLine(story.otherSections, `${stamp} yes, build it, said by human in the board${afterAFullStop(beside)}`), updated: stamp.slice(0, 10) },
-    sessionLine: `Yes, build it: my yes on ${story.id} (${story.title}) and ${proposedCount(count)}, from the board.${beside}`,
+    sessionLine: `Yes, build it: my yes on ${story.id} (${story.title}) and ${count}, from the board.${beside}`,
+  }
+}
+
+const A_CORRECTION = 'A correction, not a yes'
+
+const everyTicketDroppedBeside = (playback: PlaybackAnswers): string => (isEveryTicketDropped(playback) ? ' That is every proposed ticket: build none of them.' : '')
+
+// The correction carries what was said on each ticket too, so a Send never leaves typed words behind in the form. With
+// every ticket dropped it is the one way to say so, since a yes that builds nothing is not drawn.
+export const correctedAtThePlayback = (story: Story, playback: PlaybackAnswers, stamp: string): StoryRemark | undefined => {
+  if (correctionRefusalOf(story) !== undefined) return undefined
+  const tickets = ticketAnswerParts(playback)
+  if (tickets.length === 0) return saidAboutStory(story, playback.typed, stamp)
+  const beside = `${ticketsBeside(tickets)}${everyTicketDroppedBeside(playback)}${wordsBeside(playback.typed)}`
+
+  return {
+    story: { ...withCorrectionSent(story, `${A_CORRECTION}.${beside}`), otherSections: withLogLine(story.otherSections, `${stamp} corrected by human in the board.${beside}`), updated: stamp.slice(0, 10) },
+    sessionLine: `My correction on ${story.id} (${story.title}), from the board, not a yes.${beside}`,
   }
 }
 
@@ -240,7 +328,8 @@ const withDecisionsSent = (story: Story, answered: readonly AnsweredDecision[], 
   ...(planWords === '' ? {} : { decisionWordsSent: planWords }),
 })
 
-export const planAnsweredByHuman = (story: Story, answers: readonly DecisionAnswer[], typed: string, stamp: string): StoryRemark => {
+export const planAnsweredByHuman = (story: Story, answers: readonly DecisionAnswer[], typed: string, stamp: string): StoryRemark | undefined => {
+  if (decisionsRefusalOf(story) !== undefined) return undefined
   const decisions = decisionsForYouLines(story.questions)
   const answer = planAnswer(decisions, answers, typed)
   const sent = withDecisionsSent(story, answeredDecisions(decisions, answers), answer.words, stamp)

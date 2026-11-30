@@ -55,7 +55,7 @@ const contentOf = (cards: readonly BoardCard[], touched: ReadonlySet<string> = T
   running: [{ agentId: 'agent-1', what: 'Stream the rows', ticket: 'LA-4', model: 'sonnet', canBeViewed: true }],
   sessionWork: { isWorking: false, steps: 0 },
   finishedAgents: [],
-  worktreeCount: 0,
+  leftoverWorktreeLines: [],
   touchedHere: touched,
   showsIntro: false,
   columns: 120,

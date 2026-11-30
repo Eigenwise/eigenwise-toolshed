@@ -1,5 +1,6 @@
 import { handleDetails } from './branch-and-issue'
 import { isAnswerWithSession, ticketsWithThePerson } from './human-answers'
+import { isRunningInAnotherSession } from './interrupted-work'
 import type { InterruptedWork } from './interrupted-work'
 import { NOTHING_WAS_CHECKED, wasFinishedUnchecked } from './nothing-checked'
 import { headedTickets, NO_STORIES, OTHER_TICKETS_HEADING, piecesOfWork, spansSeveralPieces, ticketNameUnder, titleWithoutKey } from './pieces-of-work'
@@ -66,7 +67,8 @@ const isPlainOpen = (ticket: Ticket, { interrupted, withThePerson }: EarlierFact
 
 const EARLIER_COUNTS: EarlierCount[] = [
   { words: 'open', counts: isPlainOpen },
-  { words: 'stopped', counts: (ticket, { interrupted }) => interrupted.has(ticket.id) },
+  { words: 'stopped', counts: (ticket, { interrupted }) => interrupted.has(ticket.id) && !isRunningInAnotherSession(interrupted.get(ticket.id)) },
+  { words: 'most likely running in another session', counts: (ticket, { interrupted }) => isRunningInAnotherSession(interrupted.get(ticket.id)) },
   { words: 'waiting on you', counts: isWaiting },
   { words: 'answered, with the session to act on', counts: isAnswered },
   { words: 'set aside', counts: ticket => ticket.status === 'parked' },

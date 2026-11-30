@@ -1,4 +1,5 @@
 import { isRecord } from './board-config'
+import { lastAgentIdOf } from './interrupted-work'
 import { runBranchOf } from './resume-facts'
 import type { Ticket } from './tickets'
 import { isTextList, textOf } from './tool-input'
@@ -13,15 +14,30 @@ const STATUSES_WITH_A_RUN = ['doing', 'review']
 
 const NOT_OPEN = ['done', 'parked', DROPPED]
 
-export type RunLeftovers = { ticketId: string; branch: string }
+export type RunLeftovers = { ticketId: string; branch: string; agentId?: string }
 
 // The branch the ticket was filed on, or the one checked out now, is the person's own and never a run's leftover.
 export const leftoversOf = (ticket: Ticket, checkedOutBranch: string | undefined): RunLeftovers | undefined => {
   const branch = runBranchOf(ticket)
   const isPersonsBranch = branch === ticket.branch || branch === checkedOutBranch
+  const agentId = lastAgentIdOf(ticket)
 
-  return branch === undefined || isPersonsBranch ? undefined : { ticketId: ticket.id, branch }
+  return branch === undefined || isPersonsBranch ? undefined : { ticketId: ticket.id, branch, ...(agentId === undefined ? {} : { agentId }) }
 }
+
+const HOST_NAMED_BRANCH = /^worktree-agent-/
+
+// Seen in review: a board can carry main as a ticket's branch, and a removal narrowed to main took a person's worktree
+// on it. So the board names only the worktree its agent's host made for the run, found through git's own record, and a
+// branch that host named. The script also never acts on the default branch.
+export const leftoverArguments = (leftovers: RunLeftovers, agentFolder: string | undefined): string[] => [
+  ...(HOST_NAMED_BRANCH.test(leftovers.branch) ? [`--branch=${leftovers.branch}`] : []),
+  ...(agentFolder === undefined ? [] : [`--worktree=${agentFolder}`]),
+]
+
+// A landing records each ticket it landed as done, so that write is when its run's worktree goes, under the same verdict.
+export const landedLeftoversOf = (before: Ticket, status: string | undefined, checkedOutBranch: string | undefined): RunLeftovers | undefined =>
+  status === 'done' && before.status !== 'done' ? leftoversOf(before, checkedOutBranch) : undefined
 
 // A run in the checked-out branch left nothing of its own. One on the ticket's own branch elsewhere did, under a
 // name someone chose, so it is said and not removed.
@@ -43,7 +59,7 @@ const whatDropKeeps = (runBranch: string | undefined, ticketBranch: string | und
   if (runBranch === undefined) return 'It has no worktree or branch of its own, so nothing on disk changes.'
   if (runBranch === ticketBranch) return `Its branch ${runBranch} is kept with its files.`
 
-  return `The agent's worktree and branch ${runBranch} go only if nothing in them exists nowhere else; otherwise they are kept.`
+  return `The agent's worktree and branch ${runBranch} go only if the tidy check calls them safe: nothing uncommitted, and no commit that no other local branch holds. Otherwise they are kept.`
 }
 
 export const dropWordsFor = (ticket: Ticket): string => `Drop: off the board, never offered again. ${whatDropKeeps(runBranchOf(ticket), ticket.branch)}`
@@ -129,6 +145,8 @@ const worktreeWords = (removals: readonly JsonRecord[], branch: string) => (verd
   const path = textOf(verdict, 'path') ?? 'its worktree'
   if (!hasSafeVerdict(verdict)) return `kept its worktree ${path} and branch ${branch}: ${reasonsIn(verdict)}`
   const removal = removals.find(candidate => candidate.path === verdict.path)
+  // Git dropped its record and then failed: files are gone and git no longer lists it, so kept would be untrue.
+  if (removal?.isHalfRemoved === true) return `half removed its worktree ${path}: ${reasonOf(removal, 'no reason given')}`
   if (removal?.isRemoved !== true) return `kept its worktree ${path}: ${reasonOf(removal, 'no reason given')}`
 
   return `removed its worktree ${path}${branchAfterWorktree(removal, branch)}`
@@ -152,16 +170,26 @@ const parsedReport = (output: string | undefined): JsonRecord | undefined => {
   }
 }
 
-const leftoverPhrases = (report: JsonRecord, branch: string): string[] => [
-  ...recordsIn(report, 'worktrees').map(worktreeWords(recordsIn(report, 'removals'), branch)),
-  ...recordsIn(report, 'branches').map(branchWords(recordsIn(report, 'branchRemovals'))),
+const samePath = (first: unknown, second: string | undefined): boolean =>
+  typeof first === 'string' && second !== undefined && first.replace(/\\/g, '/') === second.replace(/\\/g, '/')
+
+const isThisRuns = (leftovers: RunLeftovers, agentFolder: string | undefined) => (verdict: JsonRecord): boolean =>
+  verdict.branch === leftovers.branch || samePath(verdict.path, agentFolder)
+
+// One script call answers for every ticket of a write, so each ticket takes only the verdicts on its run.
+const leftoverPhrases = (report: JsonRecord, leftovers: RunLeftovers, agentFolder: string | undefined): string[] => [
+  ...recordsIn(report, 'worktrees').filter(isThisRuns(leftovers, agentFolder)).map(worktreeWords(recordsIn(report, 'removals'), leftovers.branch)),
+  ...recordsIn(report, 'branches').filter(verdict => verdict.branch === leftovers.branch).map(branchWords(recordsIn(report, 'branchRemovals'))),
 ]
 
-// What the worktrees script printed for one dropped run, in one line. Anything it did not answer plainly keeps both.
-export const leftoversWords = (leftovers: RunLeftovers, output: string | undefined): string => {
+export const notNamedByTheHostWords = (leftovers: RunLeftovers): string =>
+  `${leftovers.ticketId}: its branch ${leftovers.branch} is not one the agent's host named, so it and any worktree on it are kept.`
+
+// What the worktrees script printed for one run, in one line. Anything it did not answer plainly keeps both.
+export const leftoversWords = (leftovers: RunLeftovers, output: string | undefined, agentFolder?: string): string => {
   const report = parsedReport(output)
   if (report === undefined) return `${leftovers.ticketId}: its worktree and branch ${leftovers.branch} are kept, the worktree check did not answer.`
-  const phrases = leftoverPhrases(report, leftovers.branch)
+  const phrases = leftoverPhrases(report, leftovers, agentFolder)
   if (phrases.length === 0) return `${leftovers.ticketId}: its branch ${leftovers.branch} is already gone, so nothing was left to remove.`
 
   return `${leftovers.ticketId}: ${phrases.join('; ')}.`
