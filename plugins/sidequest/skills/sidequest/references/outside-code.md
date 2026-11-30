@@ -30,7 +30,7 @@ These ran on Docker 29.6.2 from Git Bash on Windows on 2026-11-19, on a made-up 
    docker network disconnect bridge "$id"
    ```
 
-6. **Copy the code in.** `git archive refs/outside-code/<ticket> | docker cp - "$id:/work"` copies only tracked files: no `.git`, no `.env`, nothing untracked from the person's checkout. A script folder: `tar -c -C <folder> . | docker cp - "$id:/work"`.
+6. **Copy the code in.** `git archive refs/outside-code/<ticket> | docker cp - "$id:/work"` copies only tracked files: no `.git`, no `.env`, nothing untracked from the person's checkout. A submodule's folder arrives empty, because `git archive` does not follow it. A check that needs one is `not run` until its files are copied in from a checkout where `git -C <that checkout>/<path> rev-parse HEAD` prints the commit the ref pins for it: `git -C <that checkout>/<path> archive HEAD | docker cp - "$id:/work/<path>"`. A script folder: `tar -c -C <folder> . | docker cp - "$id:/work"`.
 7. **Run the check.** `docker start -a "$id"`, or after the dependency step `docker exec "$id" sh -c '<check>'`. Both hand back the check's own exit code.
 8. **Clean up**, every time, also after a failure: `docker rm -f -v "$id"`, `git update-ref -d refs/outside-code/<ticket>`, and remove the temp folder. Confirm with `docker ps -aq --filter "id=$id"` (no line) and `git for-each-ref refs/outside-code` (no line). Name anything you could not remove.
 

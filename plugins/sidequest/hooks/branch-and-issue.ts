@@ -69,10 +69,13 @@ export const ticketHandle = (ticket: TicketHandleFields): string => {
 
 const isOpenWork = (ticket: Ticket): boolean => OPEN_WORK_STATUSES.includes(ticket.status) || waitsOnHuman(ticket)
 
-const isOnOtherBranch = (ticket: Ticket, checkedOutBranch: string): boolean =>
-  ticket.branch !== undefined && ticket.branch !== checkedOutBranch && ticket.branch !== runBranchOf(ticket) && isOpenWork(ticket)
+const isOnOtherBranchThanCheckout = (ticket: Ticket, checkedOutBranch: string): boolean =>
+  ticket.branch !== undefined && ticket.branch !== '' && ticket.branch !== checkedOutBranch && ticket.branch !== runBranchOf(ticket)
 
-const otherBranchLine = (ticket: Ticket, checkedOutBranch: string): string =>
+export const isOpenWorkOnOtherBranch = (ticket: Ticket, checkedOutBranch: string): boolean =>
+  isOnOtherBranchThanCheckout(ticket, checkedOutBranch) && isOpenWork(ticket)
+
+export const otherBranchLine = (ticket: Ticket, checkedOutBranch: string): string =>
   `${ticketHandle({ id: ticket.id, issue: ticket.issue })} belongs to branch ${ticket.branch ?? ''}, but the checkout is on ${checkedOutBranch}.`
 
 const MOST_LINES_BEFORE_ONE = 3
@@ -85,7 +88,7 @@ const manyOnOtherBranches = (tickets: readonly Ticket[], checkedOutBranch: strin
 
 export const otherBranchLines = (tickets: readonly Ticket[], checkedOutBranch: string | undefined): string[] => {
   if (checkedOutBranch === undefined) return []
-  const elsewhere = tickets.filter(ticket => isOnOtherBranch(ticket, checkedOutBranch))
+  const elsewhere = tickets.filter(ticket => isOpenWorkOnOtherBranch(ticket, checkedOutBranch))
 
   return elsewhere.length > MOST_LINES_BEFORE_ONE
     ? [manyOnOtherBranches(elsewhere, checkedOutBranch)]

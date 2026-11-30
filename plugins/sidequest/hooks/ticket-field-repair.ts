@@ -47,7 +47,7 @@ const textFieldRules = (ids: IdsOnBoard): Record<RepairedTextField, TextFieldRul
   startedBy: startedByRule,
 })
 
-const withoutField = (patch: TicketPatch, field: RepairedTextField | 'blockedBy'): TicketPatch => {
+const withoutField = (patch: TicketPatch, field: RepairedTextField): TicketPatch => {
   const kept = { ...patch }
   delete kept[field]
 
@@ -83,16 +83,21 @@ const repairTextField = (ticket: Ticket, patch: TicketPatch, field: RepairedText
 
 const listWords = (ids: readonly string[]): string => `[${ids.join(', ')}]`
 
+// An id of this board is read in its own letter case. Any other blocker is kept as written: it may live on another
+// board, and the ticket then waits for it until someone takes it off. A line break inside one becomes a space: the
+// ticket file keeps a blocker on one line, and one that held a carriage return was gone after a write and a read back.
+const blockerRead = (blocker: string, ids: IdsOnBoard): string => {
+  const onOneLine = blocker.trim().replace(/\s+/g, ' ')
+  const upper = onOneLine.toUpperCase()
+
+  return ids.isTicketId(upper) ? upper : onOneLine
+}
+
 const repairBlockedBy = (ticket: Ticket, patch: TicketPatch, ids: IdsOnBoard): RepairedPatch => {
   const given = patch.blockedBy
   if (given === undefined) return { patch, notes: [] }
-  const taken = given.map(id => id.trim().toUpperCase())
-  if (!taken.every(ids.isTicketId)) {
-    const kept = `so blockedBy stays ${listWords(ticket.blockedBy)}. blockedBy takes ticket ids like ${ids.ticketExample}.`
-
-    return { patch: withoutField(patch, 'blockedBy'), notes: [`${ticket.id}: blockedBy ${listWords(given)} was not taken, ${kept}`] }
-  }
-  const isUnchanged = taken.every((id, index) => id === given[index])
+  const taken = given.map(blocker => blockerRead(blocker, ids)).filter(blocker => blocker !== '')
+  const isUnchanged = taken.length === given.length && taken.every((id, index) => id === given[index])
 
   return isUnchanged
     ? { patch, notes: [] }

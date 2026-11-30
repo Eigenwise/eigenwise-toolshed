@@ -166,6 +166,17 @@ test('start says a blocker is not done, and that a done or dropped ticket goes b
   expect(files.get(`${TICKETS}/SQ-4.md`)).toContain('status: doing')
 })
 
+test('start on a parked ticket says it was parked and starts it all the same', async ($, on) => {
+  standInForEngine(on, BLOCKED_BOARD)
+  await startSession($)
+  await typePrompt($, 'start the parked one')
+
+  const answer = await startTicket($, 'SQ-1')
+
+  expect(answer.startsWith("SQ-1 was parked: parked means not without the person's word. It is started all the same")).toBe(true)
+  expect(answer).toContain('Make this Agent call as given:')
+})
+
 test('finish with no check, or a check that says it was not checked, says nothing was checked in its answer, its log and the closing view', async ($, on) => {
   const files = boardOf([
     ['SQ-1', 'Retry failed uploads', { status: 'doing', log: [`${stampAgo(0.1)} started worker sonnet/medium`] }],

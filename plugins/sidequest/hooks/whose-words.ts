@@ -87,8 +87,17 @@ const lineForLeaving = (from: string | undefined, turn: TurnWords | undefined): 
   return from === 'parked' ? `taken out of parked ${turnPhrase(turn)}` : undefined
 }
 
-// Every write that takes a ticket out of parked carries the words of the turn it happened in. In a turn nobody typed
-// the same goes for the inbox, and the person is told: nothing is refused, so this is how they find out.
+// Seen with two sessions on one board: the second landed a ticket that waited on the person, and nothing said whose
+// word moved it. An answer the person sent from the board is on the ticket already.
+const leftWaitingUnanswered = (before: Ticket | undefined, after: Ticket): boolean =>
+  leftStatus(before, after, 'needs-you') && before?.answerSent === undefined
+
+const turnLineFor = (before: Ticket | undefined, after: Ticket, turn: TurnWords | undefined): string | undefined =>
+  leftWaitingUnanswered(before, after) ? `taken out of needs-you ${turnPhrase(turn)}` : lineForLeaving(leftUnasked(before, after), turn)
+
+// Every write that takes a ticket out of parked, or out of needs-you with no answer of the person on it, carries the
+// words of the turn it happened in. In a turn nobody typed the same goes for the inbox, and the person is told that
+// parked or inbox work started: nothing is refused, so this is how they find out.
 export const withTurnRecord = (
   before: readonly Ticket[],
   change: BoardChange,
@@ -98,9 +107,10 @@ export const withTurnRecord = (
   const earlier = new Map(before.map(ticket => [ticket.id, ticket]))
   const startedUnasked: string[] = []
   const tickets = change.tickets.map(ticket => {
-    const line = lineForLeaving(leftUnasked(earlier.get(ticket.id), ticket), turn)
+    const previous = earlier.get(ticket.id)
+    const line = turnLineFor(previous, ticket, turn)
     if (line === undefined) return ticket
-    if (turn?.source === 'nobody typed') startedUnasked.push(ticket.id)
+    if (turn?.source === 'nobody typed' && leftUnasked(previous, ticket) !== undefined) startedUnasked.push(ticket.id)
 
     return appendLogLine(ticket, stamp, line)
   })

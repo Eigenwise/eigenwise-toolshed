@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isInside, keepReasonsOf, parseWorktreeList, takeAwayLinksIntoMainCheckout } from "./worktrees.mjs";
+import {
+  isInside,
+  keepReasonsOf,
+  narrowedTo,
+  parseWorktreeList,
+  readRepository,
+  removeSafeWorktree,
+  takeAwayLinksLeadingOut,
+  worktreeVerdicts,
+} from "./worktrees.mjs";
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "worktrees.mjs");
 const gitEnvironment = {
@@ -19,7 +28,15 @@ const gitEnvironment = {
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: gitEnvironment, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-const runScript = (cwd, ...args) => JSON.parse(execFileSync(process.execPath, [scriptPath, ...args, "--json"], { cwd, env: gitEnvironment, encoding: "utf8" }));
+const runScriptWithGitConfig = (gitConfig, cwd, ...args) => {
+  const entries = Object.entries(gitConfig).flatMap(([key, value], index) => [[`GIT_CONFIG_KEY_${index}`, key], [`GIT_CONFIG_VALUE_${index}`, value]]);
+  const environment = { ...gitEnvironment, GIT_CONFIG_COUNT: String(Object.keys(gitConfig).length), ...Object.fromEntries(entries) };
+  return JSON.parse(execFileSync(process.execPath, [scriptPath, ...args, "--json"], { cwd, env: environment, encoding: "utf8" }));
+};
+
+const runScript = (cwd, ...args) => runScriptWithGitConfig({}, cwd, ...args);
+
+const filesUnder = (folder) => readdirSync(folder, { recursive: true }).map(String).sort();
 
 const commitFile = (folder, name, text) => {
   writeFileSync(join(folder, name), text);
@@ -72,7 +89,7 @@ describe("parseWorktreeList", () => {
 });
 
 describe("keepReasonsOf", () => {
-  const clean = { isFolderMissing: false, isWhereThisRuns: false, hasUnreadableStatus: false, hasUncommittedFiles: false, ignoredOnlyHere: [], commitsOnlyHere: 0, isLocked: false };
+  const clean = { isFolderMissing: false, isWhereThisRuns: false, hasUnreadableStatus: false, hasUncommittedFiles: false, ignoredOnlyHere: [], holdsSubmodule: false, commitsOnlyHere: 0, isLocked: false };
 
   test("finds nothing to keep for a clean worktree with nothing only here", () => {
     assert.deepEqual(keepReasonsOf(clean, "main"), []);
@@ -85,6 +102,10 @@ describe("keepReasonsOf", () => {
 
   test("keeps a worktree it could not count", () => {
     assert.deepEqual(keepReasonsOf({ ...clean, commitsOnlyHere: null }, "main"), ["git could not count its commits"]);
+  });
+
+  test("keeps a worktree when it could not read whether it holds a submodule", () => {
+    assert.deepEqual(keepReasonsOf({ ...clean, holdsSubmodule: null }, "main"), ["git could not read whether it holds a submodule"]);
   });
 });
 
@@ -182,24 +203,70 @@ describe("a link into the main checkout", () => {
     linkIntoMainCheckout(worktree);
     writeFileSync(join(worktree, "own.txt"), "own\n");
 
-    assert.deepEqual(takeAwayLinksIntoMainCheckout(worktree, repository.main), [join(worktree, "linked")]);
+    assert.deepEqual(takeAwayLinksLeadingOut(worktree), [join(worktree, "linked")]);
     assert.equal(existsSync(join(worktree, "linked")), false);
     assert.equal(existsSync(join(worktree, "own.txt")), true);
     assert.equal(existsSync(join(repository.main, "shared", "data.txt")), true);
   });
 
+  const linkKinds = [
+    ["a junction", "junction"],
+    ["a symbolic link to a folder", "dir"],
+  ];
+
+  for (const [kindName, linkType] of linkKinds) {
+    test(`one folder down, as ${kindName}, survives --remove-safe with every file behind it still there`, (context) => {
+      const branch = `linked-nested-${linkType}`;
+      const worktree = addWorktree(repository.main, join(repository.scratch, branch), branch);
+      mkdirSync(join(worktree, "nested"));
+      commitFile(join(worktree, "nested"), "readme.txt", "nested\n");
+      try {
+        symlinkSync(join(repository.main, "shared"), join(worktree, "nested", "linked"), linkType);
+      } catch (error) {
+        if (error.code === "EPERM") return context.skip("this machine does not allow a symbolic link to a folder");
+        throw error;
+      }
+      const filesBehindTheLink = filesUnder(join(repository.main, "shared"));
+      assert.deepEqual(filesBehindTheLink, ["data.txt", "more.txt"]);
+
+      const report = runScript(repository.main, "--remove-safe", `--branch=${branch}`);
+
+      assert.deepEqual(filesUnder(join(repository.main, "shared")), filesBehindTheLink);
+      assert.deepEqual(report.removals.map((removal) => [removal.isRemoved, removal.linksTakenAway]), [[true, [join(worktree, "nested", "linked")]]]);
+      assert.equal(existsSync(worktree), false);
+    });
+  }
+
   test("survives --remove-safe with every file behind it still there", () => {
     const worktree = addWorktree(repository.main, join(repository.scratch, "linked-removed"), "linked-removed");
     linkIntoMainCheckout(worktree);
+    const filesBehindTheLink = filesUnder(join(repository.main, "shared"));
+    assert.deepEqual(filesBehindTheLink, ["data.txt", "more.txt"]);
 
     const report = runScript(repository.main, "--remove-safe", "--named");
+
+    assert.deepEqual(filesUnder(join(repository.main, "shared")), filesBehindTheLink);
     const removal = report.removals.find((one) => one.branch === "linked-removed");
     assert.ok(removal, JSON.stringify(report.worktrees.map((worktree) => [worktree.branch, worktree.reasons])));
     assert.equal(removal.isRemoved, true);
     assert.equal(existsSync(worktree), false);
-    assert.equal(existsSync(join(repository.main, "shared", "data.txt")), true);
-    assert.equal(existsSync(join(repository.main, "shared", "more.txt")), true);
     assert.equal(removal.linksTakenAway.length, 1);
+  });
+
+  test("stays in a worktree that changed between its verdict and its removal, which is kept with the reason", () => {
+    const worktree = addWorktree(repository.main, join(repository.scratch, "linked-changed"), "worktree-agent-changed");
+    linkIntoMainCheckout(worktree);
+    const narrowed = narrowedTo(readRepository(repository.main), { branches: ["worktree-agent-changed"], worktreePaths: [] });
+    const [verdict] = worktreeVerdicts(narrowed);
+    assert.equal(verdict.verdict, "safe");
+    writeFileSync(join(worktree, "late.txt"), "written after the verdict\n");
+
+    const removal = removeSafeWorktree(verdict, narrowed);
+
+    assert.deepEqual([removal.isRemoved, removal.reason, removal.linksTakenAway], [false, "it changed since it was judged: it has uncommitted or untracked files", []]);
+    assert.equal(existsSync(join(worktree, "late.txt")), true);
+    assert.equal(lstatSync(join(worktree, "linked")).isSymbolicLink(), true);
+    assert.deepEqual(filesUnder(join(repository.main, "shared")), ["data.txt", "more.txt"]);
   });
 });
 
@@ -425,6 +492,196 @@ describe("ignored files in a worktree", () => {
     runScript(repository.main, "--remove-safe");
     assert.equal(existsSync(join(folders["env-only-here"], ".env")), true);
     assert.equal(existsSync(folders["env-copied"]), false);
+  });
+});
+
+describe("a worktree that holds an initialised submodule", () => {
+  const allowLocalSubmoduleClone = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "protocol.file.allow", GIT_CONFIG_VALUE_0: "always" };
+  const gitCloningLocalSubmodules = (cwd, ...args) =>
+    execFileSync("git", args, { cwd, env: { ...gitEnvironment, ...allowLocalSubmoduleClone }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+  let repository;
+  let firstSubmoduleCommit;
+
+  const worktreeWithSubmodule = (name) => {
+    const folder = addWorktree(repository.main, join(repository.main, ".claude", "worktrees", `agent-${name}`), `worktree-agent-${name}`);
+    gitCloningLocalSubmodules(folder, "submodule", "update", "--init", "--recursive");
+    return folder;
+  };
+  const submoduleIn = (folder) => join(folder, "libs", "dependency");
+
+  before(() => {
+    repository = makeScratchRepository();
+    const { scratch, main } = repository;
+    mkdirSync(join(main, "shared"));
+    writeFileSync(join(main, "shared", "data.txt"), "keep me\n");
+    const dependencySource = join(scratch, "dependency-source");
+    mkdirSync(dependencySource);
+    git(dependencySource, "init", "-q", "-b", "main");
+    commitFile(dependencySource, "first.txt", "first\n");
+    firstSubmoduleCommit = git(dependencySource, "rev-parse", "HEAD");
+    commitFile(dependencySource, "second.txt", "second\n");
+    const dependencyRemote = join(scratch, "dependency.git");
+    execFileSync("git", ["clone", "-q", "--bare", dependencySource, dependencyRemote]);
+    gitCloningLocalSubmodules(main, "submodule", "add", "-q", dependencyRemote, "libs/dependency");
+    git(main, "commit", "-q", "-m", "add the dependency");
+    git(main, "push", "-q", "origin", "main");
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  const theOneReason = "it holds a submodule, and git does not remove a worktree that holds one";
+  const removeOnly = (name, gitConfig = {}) => runScriptWithGitConfig(gitConfig, repository.main, "--remove-safe", `--branch=worktree-agent-${name}`);
+  const statusOf = (folder) => git(folder, "status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none");
+  const reasonsAndRemovals = (report) => [report.worktrees.map((worktree) => worktree.reasons), report.removals];
+
+  test("a clean one is kept with the reason, nothing in it changes and its link is still there", () => {
+    const folder = worktreeWithSubmodule("clean");
+    symlinkSync(join(repository.main, "shared"), join(folder, "linked"), "junction");
+    const filesBehindTheLink = filesUnder(join(repository.main, "shared"));
+    assert.deepEqual(filesBehindTheLink, ["data.txt"]);
+    const statusBefore = [statusOf(folder), statusOf(submoduleIn(folder))];
+
+    const report = removeOnly("clean");
+
+    assert.deepEqual(reasonsAndRemovals(report), [[[theOneReason]], []]);
+    assert.equal(lstatSync(join(folder, "linked")).isSymbolicLink(), true);
+    assert.deepEqual(filesUnder(join(repository.main, "shared")), filesBehindTheLink);
+    assert.deepEqual([statusOf(folder), statusOf(submoduleIn(folder))], statusBefore);
+  });
+
+  test("one whose submodule was deinitialised, with its clone still in the worktree's git folder, is kept with the reason", () => {
+    const folder = worktreeWithSubmodule("deinitialised");
+    commitFile(submoduleIn(folder), "local.txt", "only in this clone\n");
+    const clone = git(submoduleIn(folder), "rev-parse", "--absolute-git-dir");
+    git(folder, "submodule", "deinit", "-q", "-f", "libs/dependency");
+    assert.equal(existsSync(join(submoduleIn(folder), ".git")), false);
+
+    const report = removeOnly("deinitialised");
+
+    assert.deepEqual(reasonsAndRemovals(report), [[[theOneReason]], []]);
+    assert.equal(existsSync(folder), true);
+    assert.equal(git(clone, "log", "-1", "--format=%s"), "add local.txt");
+  });
+
+  test("a stash inside the submodule is kept with the one reason", () => {
+    const folder = worktreeWithSubmodule("stashed");
+    writeFileSync(join(submoduleIn(folder), "first.txt"), "changed, then stashed\n");
+    git(submoduleIn(folder), "stash", "-q");
+    assert.equal(git(submoduleIn(folder), "status", "--porcelain"), "");
+
+    const report = removeOnly("stashed");
+
+    assert.deepEqual(reasonsAndRemovals(report), [[[theOneReason]], []]);
+    assert.equal(git(submoduleIn(folder), "stash", "list").split("\n").length, 1);
+  });
+
+  test("a commit inside the submodule held only by a tag is kept with the one reason", () => {
+    const folder = worktreeWithSubmodule("tagged");
+    const pinned = git(submoduleIn(folder), "rev-parse", "HEAD");
+    commitFile(submoduleIn(folder), "tagged.txt", "held by a tag only\n");
+    git(submoduleIn(folder), "tag", "local-work");
+    git(submoduleIn(folder), "checkout", "-q", pinned);
+
+    const report = removeOnly("tagged");
+
+    assert.deepEqual(reasonsAndRemovals(report), [[[theOneReason]], []]);
+    assert.equal(git(submoduleIn(folder), "rev-parse", "--verify", "--quiet", "local-work^{commit}").length, 40);
+  });
+
+  test("a commit inside the submodule on no remote of the submodule is kept with the one reason", () => {
+    const folder = worktreeWithSubmodule("unpushed");
+    commitFile(submoduleIn(folder), "local.txt", "only in this clone\n");
+    git(folder, "add", "libs/dependency");
+    git(folder, "commit", "-q", "-m", "point at the local commit");
+    git(folder, "push", "-q", "-u", "origin", "worktree-agent-unpushed");
+
+    const report = removeOnly("unpushed");
+
+    assert.deepEqual(reasonsAndRemovals(report), [[[theOneReason]], []]);
+    assert.equal(git(submoduleIn(folder), "log", "-1", "--format=%s"), "add local.txt");
+  });
+
+  test("an ignored file inside the submodule is kept with the one reason", () => {
+    const folder = worktreeWithSubmodule("ignored");
+    const excludeFolder = join(git(submoduleIn(folder), "rev-parse", "--absolute-git-dir"), "info");
+    mkdirSync(excludeFolder, { recursive: true });
+    writeFileSync(join(excludeFolder, "exclude"), "*.cache\n", { flag: "a" });
+    writeFileSync(join(submoduleIn(folder), "big.cache"), "built\n");
+
+    const report = removeOnly("ignored");
+
+    assert.deepEqual(reasonsAndRemovals(report), [[[theOneReason]], []]);
+    assert.equal(existsSync(join(submoduleIn(folder), "big.cache")), true);
+  });
+
+  test("a submodule moved off its pinned commit is kept, and the worktree's own change is named too", () => {
+    const folder = worktreeWithSubmodule("moved");
+    git(submoduleIn(folder), "checkout", "-q", firstSubmoduleCommit);
+
+    const report = removeOnly("moved");
+
+    assert.deepEqual(reasonsAndRemovals(report), [[["it has uncommitted or untracked files", theOneReason]], []]);
+    assert.equal(git(submoduleIn(folder), "rev-parse", "HEAD"), firstSubmoduleCommit);
+  });
+
+  test("an untracked file inside the submodule is kept when git is set to hide untracked files", () => {
+    const folder = worktreeWithSubmodule("hidden");
+    writeFileSync(join(submoduleIn(folder), "scratch.txt"), "only here\n");
+    const hideUntracked = { "status.showUntrackedFiles": "no" };
+
+    const report = removeOnly("hidden", hideUntracked);
+
+    assert.deepEqual(report.worktrees[0].verdict, "keep");
+    assert.ok(report.worktrees[0].reasons.includes(theOneReason), report.worktrees[0].reasons.join(", "));
+    assert.equal(existsSync(join(submoduleIn(folder), "scratch.txt")), true);
+  });
+});
+
+describe("a worktree with an untracked file while git is set to hide untracked files", () => {
+  let repository;
+
+  before(() => {
+    repository = makeScratchRepository();
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  test("keeps it, with the reason", () => {
+    const folder = addWorktree(repository.main, join(repository.scratch, "hidden"), "worktree-agent-hidden");
+    writeFileSync(join(folder, "notes.txt"), "only here\n");
+
+    const report = runScriptWithGitConfig({ "status.showUntrackedFiles": "no" }, repository.main, "--remove-safe", "--branch=worktree-agent-hidden");
+
+    assert.deepEqual(report.worktrees[0].reasons, ["it has uncommitted or untracked files"]);
+    assert.equal(existsSync(join(folder, "notes.txt")), true);
+  });
+});
+
+describe("a worktree with a file only there inside an ignored folder, while git is set to list every untracked file", () => {
+  let repository;
+
+  before(() => {
+    repository = makeScratchRepository();
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  test("keeps it and names the file, though the main checkout has that folder too", () => {
+    writeFileSync(join(repository.main, ".gitignore"), "build/\n");
+    git(repository.main, "add", ".gitignore");
+    git(repository.main, "commit", "-q", "-m", "ignore the build folder");
+    mkdirSync(join(repository.main, "build"), { recursive: true });
+    writeFileSync(join(repository.main, "build", "out.txt"), "built\n");
+    const folder = addWorktree(repository.main, join(repository.scratch, "listed"), "worktree-agent-listed");
+    mkdirSync(join(folder, "build"), { recursive: true });
+    writeFileSync(join(folder, "build", "out.txt"), "built\n");
+    writeFileSync(join(folder, "build", "extra.txt"), "only here\n");
+
+    const report = runScriptWithGitConfig({ "status.showUntrackedFiles": "all" }, repository.main, "--remove-safe", "--branch=worktree-agent-listed");
+
+    assert.deepEqual(report.worktrees[0].reasons, ["ignored files that are only here: build/extra.txt"]);
+    assert.equal(existsSync(join(folder, "build", "extra.txt")), true);
   });
 });
 

@@ -70,7 +70,6 @@ test('ids are checked in the board own prefix, and an id already on the board st
   expect(validateTicket(parseTicket(TICKET_FILE), onAnEmptyBoard)).toEqual([
     'SQ-12: id "SQ-12" is not like TN-12',
     'SQ-12: story "ST-3" is not like TN-S3',
-    'SQ-12: blockedBy [SQ-11] holds something that is not a ticket id',
   ])
   expect(validateTicket({ ...newTicket('TN-2', { title: 'Two', story: 'TN-S1', blockedBy: ['TN-1'] }, '2026-11-16T10:02Z') }, onAnEmptyBoard)).toEqual([])
   expect(idNumber('TN-S14')).toBe(14)
@@ -85,7 +84,7 @@ test('each broken field is named, and a category with no route is not one of the
     mode: 'later',
     category: 'misc',
     story: 'story three',
-    blockedBy: ['eleven'],
+    blockedBy: [' '],
   }
   const problems = validateTicket(broken, ON_AN_EARLIER_BOARD)
 

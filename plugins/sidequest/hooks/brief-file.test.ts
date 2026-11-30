@@ -129,6 +129,17 @@ for (const prefix of ['SQ', 'PL']) {
   })
 }
 
+test('a wave start prints the ticket What text, so a hold written in it is read before any agent exists', async ($, on) => {
+  const files = boardWithPrefix('SQ')
+  standInForEngine(on, files)
+  await startSession($)
+  await createTickets($, 1)
+
+  const answer = await startTicket($, 'SQ-1')
+
+  expect(lineAfter(answer, 'What of this ticket, as written: ')).toBe('"Uploads retry."')
+})
+
 test('the brief folder ignores itself, so a committed board never shows a brief in git status', async ($, on) => {
   const files = boardWithPrefix('PL')
   standInForEngine(on, files)

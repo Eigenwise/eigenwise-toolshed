@@ -91,13 +91,16 @@ const CONTINUE_RESUMES_ONLY_WITH_NO_WORK_IN_HAND =
 // In a real run a go on about the ticket in hand was read as the word to resume an old one from an earlier session.
 const CONTINUE_IS_ABOUT_THIS_WORK = 'A continue or go on from them is about the work this conversation already has in hand, never about these.'
 
+// Seen with two sessions on one board: the second was told the first one's reviewed tickets were earlier work while the
+// first was still going, and its landing took them.
+const NOT_KNOWN_TO_BE_EARLIER_WORK =
+  "Interrupted, or another session's that is still going: not a request, and a landing leaves them out unless the person names them. The person says whether to resume, set aside or drop each."
+
 export const interruptedSummaryLines = (tickets: readonly Ticket[], interrupted: InterruptedWork, hasWorkOfItsOwn = false): string[] => {
   const named = interruptedIn(tickets, interrupted).map(ticket => `${ticket.id} (${interrupted.get(ticket.id)})`)
   const whatContinueMeans = hasWorkOfItsOwn ? CONTINUE_IS_ABOUT_THIS_WORK : CONTINUE_RESUMES_ONLY_WITH_NO_WORK_IN_HAND
 
-  return named.length === 0
-    ? []
-    : [`Interrupted, nothing runs them in this session: ${named.join(', ')}. Earlier work, not a request: the person says whether to resume, set aside or drop each. ${whatContinueMeans}`]
+  return named.length === 0 ? [] : [`Nothing runs them in this session: ${named.join(', ')}. ${NOT_KNOWN_TO_BE_EARLIER_WORK} ${whatContinueMeans}`]
 }
 
 // Where the files of a worktree are is read from git's own folder for it, so no process runs.
