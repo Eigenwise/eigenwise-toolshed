@@ -15,7 +15,7 @@ Call `mcp__sidequest__board` for the frontier: `ready`, `afk`, blockers all `don
 - A **checkpoint** is a `hitl` ticket of kind `review`. Once everything blocking it is `done` or in `review`, load the `land` skill for those tickets, show the human the result, and wait. Their yes moves it to `done`. A correction becomes a new ticket the checkpoint is blocked by.
 - A frontier ticket marked as waiting for a held shared thing is left alone. Start what can start; pass `alongside` only when the person says so.
 - An empty frontier with `doing` tickets means agents still run: say so and stop.
-- A `doing` or `review` ticket with no agent started for it in this session is interrupted. It stays where it is and is never requeued. The board marks it `interrupted` with what it knows, like `last activity 3h ago`. A `doing` ticket this session started whose agent call never happened is named the same way in the `now` and `list` views: doing with no agent running here. Name it to the person in one line with those words and start nothing on it.
+- A `doing` or `review` ticket with no agent started for it in this session is interrupted, or another session's that is still going. It stays where it is and is never requeued. The board marks it `interrupted` with what it knows, like `last activity 3h ago`. A `doing` ticket this session started whose agent call never happened is named the same way in the `now` and `list` views: doing with no agent running here. Name it to the person in one line with those words, start nothing on it, and land it only when they name it.
 - The person's verbs for it: **resume** starts a `doing` one again, and the brief says what changed since; a `review` one carries on from its review. **Set aside** moves it to `parked`. **Drop** is the `ticket` op `drop`: it removes only what is safe and names what it kept. When they type continue or go on while this conversation has no work of its own, that resumes an interrupted plan, with no question about which; once it has, those words are about that work. A ticket whose branch someone else committed to last is not offered for resume.
 
 ## 2. Start each ticket
@@ -24,7 +24,7 @@ For each frontier ticket, call `mcp__sidequest__start` with its id. It marks the
 
 A rule you were handed on where commits go (no branch, no pull request), and an approval the project's rules ask for before a commit, go into `start` as `delivery`; the brief then carries it.
 
-Make that call exactly as returned, changing no field. Work happens in the worktree its `isolation` gives, never one added by hand. When the board's folder is not a git repository the call comes back with no `isolation`, and the answer says why: the worker makes its own worktree in the repository the ticket names. If the answer says the ticket names no repository folder, add it and call `start` again. Start independent tickets together, in the background.
+Make that call exactly as returned, changing no field. One exception: when the brief it returns shows that the ticket's own text holds the ticket back (not to be started yet, not before a date or an event), make no call. Park the ticket with those words and name it to the person. Work happens in the worktree its `isolation` gives, never one added by hand. When the board's folder is not a git repository the call comes back with no `isolation`, and the answer says why: the worker makes its own worktree in the repository the ticket names. If the answer says the ticket names no repository folder, add it and call `start` again. Start independent tickets together, in the background.
 
 With five or more frontier tickets and workflows available, start each with `forWave: true` and pass the entries it returns to the saved wave workflow, per `references/wave.md`. If the name fails, use `scriptPath: "${CLAUDE_PLUGIN_ROOT}/workflows/wave.js"` and the same `args`.
 
@@ -69,7 +69,7 @@ When the human answers a question about a ticket mid-run, write the answer on th
 
 ## 6. Keep going
 
-When results move tickets to `done`, new tickets join the frontier. Start them the same way, except a ticket with two failure notes. When nothing is left to start or running, load the `land` skill for everything in `review`.
+When results move tickets to `done`, new tickets join the frontier. Start them the same way, except a ticket with two failure notes. When nothing is left to start or running, load the `land` skill for this session's tickets in `review`. One the board marks `interrupted` is not this session's: it lands only when the person names it.
 
 ## Report
 

@@ -66,6 +66,8 @@ const KEEP_RULES = [
   { applies: (facts) => facts.isOperationInProgress, reason: () => "an operation is in progress there (rebase, merge, cherry-pick, revert or bisect)" },
   { applies: (facts) => facts.hasUnreadableStatus, reason: () => "git could not read its files" },
   { applies: (facts) => facts.hasUncommittedFiles, reason: () => "it has uncommitted or untracked files" },
+  { applies: (facts) => facts.holdsSubmodule === null, reason: () => "git could not read whether it holds a submodule" },
+  { applies: (facts) => facts.holdsSubmodule === true, reason: () => "it holds a submodule, and git does not remove a worktree that holds one" },
   { applies: (facts) => facts.ignoredOnlyHere.length > 0, reason: (facts) => `ignored files that are only here: ${listedUpToThree(facts.ignoredOnlyHere)}` },
   { applies: (facts) => facts.commitsOnlyHere === null, reason: () => "git could not count its commits" },
   {
@@ -133,12 +135,22 @@ function isOperationInProgress(entry, isFolderMissing) {
 
 const IGNORED_MARK = "!! ";
 
+// A person who has git list every untracked file gets each ignored file compared one by one, as before this
+// script named the mode itself: a file only here, inside an ignored folder the main checkout has too, is kept.
+function untrackedFilesMode(folder) {
+  const setting = runGit(folder, ["config", "--get", "status.showUntrackedFiles"]);
+  return setting.stdout.trim() === "all" ? "all" : "normal";
+}
+
+// Asked for outright, because a person's own git settings can hide untracked files and submodule changes.
+const statusOfEverything = (folder) => ["status", "--porcelain", "--ignored", "-z", `--untracked-files=${untrackedFilesMode(folder)}`, "--ignore-submodules=none"];
+
 // --ignored lists a wholly ignored folder as one entry ending in /, so nothing inside node_modules or a build
 // folder is walked or read.
 function readStatus(entry, isFolderMissing, mainCheckout) {
   const unread = { hasUncommittedFiles: false, ignoredOnlyHere: [] };
   if (isFolderMissing) return { ...unread, hasUnreadableStatus: false };
-  const status = runGit(entry.path, ["status", "--porcelain", "--ignored", "-z"]);
+  const status = runGit(entry.path, statusOfEverything(entry.path));
   if (status.exitCode !== 0) return { ...unread, hasUnreadableStatus: true };
   const entries = status.stdout.split("\0").filter((line) => line !== "");
   const ignoredPaths = entries.filter((line) => line.startsWith(IGNORED_MARK)).map((line) => line.slice(IGNORED_MARK.length));
@@ -163,6 +175,34 @@ function lastCommitDateOf(entry, repository) {
   return runGit(repository.cwd, ["log", "-1", "--format=%cs", entry.head]).stdout.trim();
 }
 
+const GITLINK_MODE = "160000";
+
+function hasInitialisedSubmodule(folder) {
+  const staged = runGit(folder, ["ls-files", "-z", "--stage"]);
+  if (staged.exitCode !== 0) return null;
+  return staged.stdout
+    .split("\0")
+    .filter((line) => line.startsWith(`${GITLINK_MODE} `))
+    .some((line) => existsSync(join(folder, line.slice(line.indexOf("\t") + 1), ".git")));
+}
+
+// A deinitialised submodule leaves its clone here, and git counts this folder even when it is empty.
+function hasSubmoduleClonesFolder(folder) {
+  const modules = runGit(folder, ["rev-parse", "--git-path", "modules"]);
+  if (modules.exitCode !== 0) return null;
+  return isFolder(resolve(folder, modules.stdout.trim()));
+}
+
+// The two things git itself looks for before it refuses to remove a worktree. Its force would delete a submodule's
+// whole clone, and every kind of work that lives only there (files, a stash, commits a tag holds), so a worktree that
+// holds one is kept before anything is touched. Null when either could not be read.
+function holdsSubmodule(entry, isFolderMissing) {
+  if (isFolderMissing) return false;
+  const answers = [hasInitialisedSubmodule(entry.path), hasSubmoduleClonesFolder(entry.path)];
+  if (answers.includes(true)) return true;
+  return answers.includes(null) ? null : false;
+}
+
 const AGENT_FOLDER_NAME = /^agent-/;
 const AGENT_BRANCH_NAME = /^worktree-agent-/;
 
@@ -181,6 +221,7 @@ function factsOf(entry, repository) {
     isNamedByAPerson: isNamedByAPerson(entry),
     ...readStatus(entry, isFolderMissing, repository.mainCheckout),
     commitsOnlyHere: countCommitsOnlyHere(entry, repository),
+    holdsSubmodule: holdsSubmodule(entry, isFolderMissing),
     isLocked: entry.isLocked,
     isOperationInProgress: isOperationInProgress(entry, isFolderMissing),
     lastCommit: lastCommitDateOf(entry, repository),
@@ -353,16 +394,19 @@ function leadsInto(linkPath, folder) {
   return target !== undefined && isInside(target, folder);
 }
 
-// git worktree remove follows a directory junction on Windows and deletes the files behind it, so a link into the
-// main checkout is unlinked first. unlinkSync takes away the link itself, junction or symbolic link, never its target.
-export function takeAwayLinksIntoMainCheckout(worktreePath, mainCheckout) {
-  const mainFolder = mainCheckout === undefined ? undefined : realpathOrUndefined(mainCheckout);
-  if (mainFolder === undefined) return [];
-  const links = readdirSync(worktreePath)
-    .map((name) => join(worktreePath, name))
-    .filter((path) => lstatSync(path).isSymbolicLink() && leadsInto(path, mainFolder));
-  for (const link of links) unlinkSync(link);
-  return links;
+// git worktree remove follows a directory junction on Windows, at any depth, and deletes the files behind it. So
+// every link that does not lead back inside the worktree is unlinked first: unlinkSync takes away the link itself,
+// junction or symbolic link, never its target. A link holds nothing of its own. Null when a folder could not be read
+// or a link could not be taken away.
+export function takeAwayLinksLeadingOut(worktreePath) {
+  try {
+    const worktreeFolder = canonicalPath(worktreePath);
+    const links = walkFolder(worktreePath, { files: [], links: [] }).links.filter((link) => !leadsInto(link, worktreeFolder));
+    for (const link of links) unlinkSync(link);
+    return links;
+  } catch {
+    return null;
+  }
 }
 
 // A checkout detached at the branch's tip is not a branch: once it moves on, the commits would be on none.
@@ -393,10 +437,25 @@ function deleteLeftoverHostBranch(verdict, repository) {
   return { leftoverBranch: hostBranch, leftoverBranchDeletion: deleteBranchSafely(hostBranch, repository) };
 }
 
+function reasonsToKeepNow(verdict, repository) {
+  const listed = runGit(repository.cwd, ["worktree", "list", "--porcelain"]);
+  if (listed.exitCode !== 0) return ["git could not list its worktrees"];
+  const entry = parseWorktreeList(listed.stdout).find((candidate) => isSamePath(candidate.path, verdict.path));
+  if (entry === undefined) return ["git no longer lists it"];
+  return keepReasonsOf(factsOf(entry, repository), repository.mainBranch);
+}
+
+const keptWorktree = (verdict, reason, linksTakenAway) => ({ path: verdict.path, isRemoved: false, reason, linksTakenAway });
+
+// A worktree can change between the verdict and its removal, so it is judged again before anything is touched, and
+// one that is kept never loses a link.
 export function removeSafeWorktree(verdict, repository) {
-  const linksTakenAway = takeAwayLinksIntoMainCheckout(verdict.path, repository.mainCheckout);
+  const reasonsNow = reasonsToKeepNow(verdict, repository);
+  if (reasonsNow.length > 0) return keptWorktree(verdict, `it changed since it was judged: ${reasonsNow.join(", ")}`, []);
+  const linksTakenAway = takeAwayLinksLeadingOut(verdict.path);
+  if (linksTakenAway === null) return keptWorktree(verdict, "its links could not all be found and taken away", []);
   const removal = runGit(repository.cwd, ["worktree", "remove", verdict.path]);
-  if (removal.exitCode !== 0) return { path: verdict.path, isRemoved: false, reason: firstLineOf(removal.stderr), linksTakenAway };
+  if (removal.exitCode !== 0) return keptWorktree(verdict, `git refused, ${firstLineOf(removal.stderr)}`, linksTakenAway);
   return {
     path: verdict.path,
     isRemoved: true,
@@ -457,12 +516,12 @@ const leftoverOutcome = (removal) => {
 };
 
 const linksOutcome = (removal) =>
-  removal.linksTakenAway.length === 0 ? "" : `, first took away ${removal.linksTakenAway.length} link(s) into the main checkout`;
+  removal.linksTakenAway.length === 0 ? "" : `, first took away ${removal.linksTakenAway.length} link(s) leading out of it`;
 
 const removalLine = (removal) =>
   removal.isRemoved
     ? `removed ${removal.path}${branchOutcome(removal)}${leftoverOutcome(removal)}${linksOutcome(removal)}`
-    : `kept ${removal.path}: git refused, ${removal.reason}${linksOutcome(removal)}`;
+    : `kept ${removal.path}: ${removal.reason}${linksOutcome(removal)}`;
 
 export function renderRemovals(verdicts, removals) {
   const kept = verdicts.filter((verdict) => verdict.verdict === KEEP).map((verdict) => `kept ${verdict.path}: ${verdict.reasons.join(", ")}`);

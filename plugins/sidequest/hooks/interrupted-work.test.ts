@@ -130,16 +130,33 @@ test('a doing ticket with no run in this session reads interrupted in the summar
   const now = await view($, { view: 'now' })
 
   expect(summary).toContain(
-    '\nInterrupted, nothing runs them in this session: SQ-41 (files changed 40s ago). Earlier work, not a request: the person says whether to resume, set aside or drop each. A typed continue or go on resumes these, with no question about which, only while this conversation has no work of its own. Once it has started or changed a ticket, those words are about that work, never about these.',
+    "\nNothing runs them in this session: SQ-41 (files changed 40s ago). Interrupted, or another session's that is still going: not a request, and a landing leaves them out unless the person names them. The person says whether to resume, set aside or drop each. A typed continue or go on resumes these, with no question about which, only while this conversation has no work of its own. Once it has started or changed a ticket, those words are about that work, never about these.",
   )
   expect(list).toBe('SQ-41 (branch main) doing build Retry failed uploads (interrupted, files changed 40s ago)')
-  expect(now.startsWith('Nothing is running.\nStopped, nothing runs them now:\n- SQ-41 (branch main) Retry failed uploads, files changed 40s ago\n')).toBe(true)
+  expect(now.startsWith("Nothing is running.\nStopped, or another session's that is still going:\n- SQ-41 (branch main) Retry failed uploads, files changed 40s ago\n")).toBe(true)
 
   await $.agent.spawn(spawnFor('SQ-41', 'Retry failed uploads'))
 
   expect(await view($, { view: 'summary' })).not.toContain('Interrupted')
   expect(await view($, { view: 'list' })).toBe('SQ-41 (branch main) doing build Retry failed uploads')
   expect(await view($, { view: 'now' })).toContain('Running now:\n- SQ-41 (branch main) Retry failed uploads, running 1h 2m')
+})
+
+test('a reviewed ticket no run in this session holds is not called earlier work, since another session may still be going', async ($, on) => {
+  const reviewPassed = ['2026-11-16T09:00Z started worker sonnet/medium', '2026-11-16T09:20Z note review pass: does what the ticket says.']
+  const files: StandInFiles = {
+    texts: new Map([[`${TICKETS}/SQ-44.md`, ticketText('SQ-44', { title: 'Rename the import button', status: 'review' }, reviewPassed)]]),
+    changedAt: new Map(),
+  }
+  standInForEngine(on, files)
+  await startSession($)
+
+  const summary = await view($, { view: 'summary' })
+
+  expect(summary).not.toContain('Earlier work')
+  expect(summary).toContain(
+    "\nNothing runs them in this session: SQ-44 (no run in this session). Interrupted, or another session's that is still going: not a request, and a landing leaves them out unless the person names them. The person says whether to resume, set aside or drop each.",
+  )
 })
 
 test('the words name the agent transcript too, and say only that nothing ran here when neither can be found', async ($, on) => {

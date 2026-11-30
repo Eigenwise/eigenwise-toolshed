@@ -44,7 +44,7 @@ Unsure between two paths: take the lighter, say why.
 
 Significant work goes on the board, so it stays visible:
 
-- **Real digging** (a reproduction, a measurement, research that takes more than a few minutes): a ticket of `kind: research`, category `research` or `explore`, run with the `run` skill. Its log keeps what was found.
+- **Real digging** (a reproduction, a measurement, research that takes more than a few minutes): a ticket of `kind: research`, category `research` or `explore`, run with the `run` skill. Its log keeps what was found. Research that ends in a file to write is a `kind: build` ticket on a worker category, so the file is reviewed and landed: the scout writes no files.
 - **A quick lookup**: a scout with a route tag and no ticket.
 - **Yourself**: what is cheaper than briefing an agent, like a command you know or a file you can name. A command you repeat over many things runs on one first: read that result before the rest.
 

@@ -557,12 +557,13 @@ const unroutedCategoryNotes = (working: Working): string[] => {
     .map(ticket => `${ticket.id} has category "${ticket.category}", which has no route on this board, so start runs it as ${fallback}.`)
 }
 
-// A blocker naming a ticket that is not there gates nothing, silently, so the reply says so and the write still lands.
+// A blocker naming a ticket that is not here (it may live on another board) is kept and holds the ticket out of the
+// frontier, so the reply says so and the write still lands.
 const missingBlockerNotes = (working: Working): string[] =>
   pickChanged(working.tickets, working.editedTickets).flatMap(ticket =>
     ticket.blockedBy
       .filter(id => !working.tickets.has(id))
-      .map(id => `${ticket.id} is blocked by ${id}, which is not on this board: patch blockedBy to the id you meant.`),
+      .map(id => `${ticket.id} is blocked by ${id}, which is not on this board, so it waits for a ticket that is not on this board and stays out of the ready list until blockedBy is patched without it. If you meant a ticket here, patch blockedBy to that id.`),
   )
 
 // A name the board file does not know is still held by the ticket, so two tickets naming it still take turns.

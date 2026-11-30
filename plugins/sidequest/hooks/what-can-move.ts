@@ -114,7 +114,7 @@ const personPart = (running: readonly Ticket[], free: readonly Ticket[], tickets
   return nothingElseMoves ? [onlyThingInFlight(config)] : listed('You could:', personLines)
 }
 
-// Under the heading "nothing runs them now", no run in this session would only say it again.
+// Under a heading that already says nothing of this session runs them, no run in this session would only say it again.
 const withActivity = (name: string, activity: string | undefined): string =>
   activity === undefined || activity === NO_RUN_IN_THIS_SESSION ? name : `${name}, ${activity}`
 
@@ -144,7 +144,7 @@ const byStatusLines = (moves: WhatMoves): string[] => {
 
   return [
     ...listed('Running now:', running.map(ticket => runningWords(ticket, config, stamp))),
-    ...listed('Stopped, nothing runs them now:', interruptedWords(tickets, interrupted, theirs)),
+    ...listed("Stopped, or another session's that is still going:", interruptedWords(tickets, interrupted, theirs)),
     ...listed('Interrupted on a branch someone else committed to last, so not offered to resume:', theirsWords(tickets, theirs)),
     ...listed('Waiting for something only one ticket can use at a time:', waiting.map(ticket => waitingWords(ticket, tickets, config))),
     ...listed('Could start now:', free.map(named)),

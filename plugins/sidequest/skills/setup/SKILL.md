@@ -46,7 +46,7 @@ Use the question tool once, with every option recommended first:
 2. **Verify command**, only when exploration found none. Offer the closest candidate, or "none for now".
 3. **Worktree settings**, as a change to `.claude/settings.local.json` (unpushed commits belong to one person; the committed `.claude/settings.json` only if the team adopts it):
    - `worktree.baseRef: "head"`, when commits are on no remote. Without it a worker's worktree starts from the remote branch and lacks them. Name them.
-   - `worktree.symlinkDirectories` with the dependency folders, only when the symlink test worked. When it failed, say it will not take effect here and a worker's worktree still lacks those folders.
+   - `worktree.symlinkDirectories` with the dependency folders, only when the symlink test worked. When it failed, say it will not take effect here and a worker's worktree still lacks those folders. Offer it with `worktree.baseRef: "head"`, also when every commit is pushed: the link is the main checkout's installed folder, and a worktree cut from the remote branch can have a lockfile it does not match.
 
 4. **Shared things**, only when exploration found a hint or the person brought it up. A project with no hint is not asked. Ask once: is there anything here only one piece of work can use at a time, such as the running app, a database, a port or a paid service? For each, one plain line of what it is and how it picks up new code: by itself, this restart command, or I restart it. When worktrees would otherwise go off only because of a running service, recommend the opposite: worktrees on, the service named as shared, so editing runs in parallel and only the proof takes turns.
 

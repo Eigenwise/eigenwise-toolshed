@@ -129,7 +129,7 @@ const worktreeWords = (removals: readonly JsonRecord[], branch: string) => (verd
   const path = textOf(verdict, 'path') ?? 'its worktree'
   if (!hasSafeVerdict(verdict)) return `kept its worktree ${path} and branch ${branch}: ${reasonsIn(verdict)}`
   const removal = removals.find(candidate => candidate.path === verdict.path)
-  if (removal?.isRemoved !== true) return `kept its worktree ${path}: git refused, ${reasonOf(removal, 'no reason given')}`
+  if (removal?.isRemoved !== true) return `kept its worktree ${path}: ${reasonOf(removal, 'no reason given')}`
 
   return `removed its worktree ${path}${branchAfterWorktree(removal, branch)}`
 }

@@ -44,6 +44,24 @@ test('no merge section when the repository has no remote or the checkout is on n
   expect(briefOfStart(filesFor([storyTicket], undefined), true)).not.toContain(MERGE_HEADING)
 })
 
+const NOT_DECIDED_BY_THE_TICKET = "A ticket's branch does not decide where its run begins"
+
+test('start says a ticket branch that is not checked out does not decide where the run begins, and starts it all the same', () => {
+  const ticket = ticketWith({ branch: 'feature-x' })
+  const text = briefOfStart(filesFor([ticket], 'main'), true)
+  const waveAnswer = startTicket({ id: 'SQ-2', forWave: true }, filesFor([ticket], 'main'), NO_PROVIDERS, STAMP, { hasRemote: true, briefPath: '/repo/.sidequest/briefs/SQ-2.md' }).answer
+
+  expect(text).toContain(`SQ-2 belongs to branch feature-x, but the checkout is on main. ${NOT_DECIDED_BY_THE_TICKET}, so this run might not begin from feature-x. It is started all the same. SQ-2 is now doing.`)
+  expect('text' in waveAnswer ? waveAnswer.text : '').toContain(NOT_DECIDED_BY_THE_TICKET)
+})
+
+test('start says nothing of the branch for a ticket on the checked-out branch, with no branch, or in a folder with no git', () => {
+  expect(briefOfStart(filesFor([ticketWith({ branch: 'main' })], 'main'), true)).not.toContain(NOT_DECIDED_BY_THE_TICKET)
+  expect(briefOfStart(filesFor([ticketWith({})], 'main'), true)).not.toContain(NOT_DECIDED_BY_THE_TICKET)
+  expect(briefOfStart(filesFor([ticketWith({ branch: 'feature-x' })], undefined), false)).not.toContain(NOT_DECIDED_BY_THE_TICKET)
+  expect(briefOfStart(filesFor([ticketWith({ branch: 'feature-x', status: 'done' })], 'main'), true)).not.toContain(NOT_DECIDED_BY_THE_TICKET)
+})
+
 const finishedOn = (branch: string | undefined): Ticket => {
   const ticket = ticketWith({ branch: 'main', status: 'doing' })
   const input = { id: 'SQ-2', outcome: 'done', result: 'Built.', checked: 'npm test exit 0', ...(branch === undefined ? {} : { branch }) }
