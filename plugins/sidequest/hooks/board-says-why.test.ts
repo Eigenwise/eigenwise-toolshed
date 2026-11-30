@@ -27,8 +27,10 @@ type TicketFields = {
   forYou?: string
 }
 
-const ticketFile = (id: string, title: string, fields: TicketFields = {}): string =>
-  [
+const ticketFrontmatter = (id: string, title: string, fields: TicketFields): string[] => {
+  const daysOld = fields.daysOld ?? 0
+
+  return [
     '---',
     `id: ${id}`,
     `title: ${title}`,
@@ -37,18 +39,25 @@ const ticketFile = (id: string, title: string, fields: TicketFields = {}): strin
     `mode: ${fields.mode ?? 'afk'}`,
     'category: build',
     `blockedBy: [${(fields.blockedBy ?? []).join(', ')}]`,
-    `created: ${dayAgo(fields.daysOld ?? 0)}`,
-    `updated: ${dayAgo(fields.daysOld ?? 0)}`,
+    `created: ${dayAgo(daysOld)}`,
+    `updated: ${dayAgo(daysOld)}`,
     '---',
     '',
-    ...(fields.forYou === undefined ? [] : ['## For you', fields.forYou, '']),
-    '## What',
-    `${title} works.`,
-    '',
-    '## Log',
-    ...(fields.log ?? []).map(line => `- ${line}`),
-    '',
-  ].join('\n')
+  ]
+}
+
+const ticketBody = (title: string, fields: TicketFields): string[] => [
+  ...(fields.forYou === undefined ? [] : ['## For you', fields.forYou, '']),
+  '## What',
+  `${title} works.`,
+  '',
+  '## Log',
+  ...(fields.log ?? []).map(line => `- ${line}`),
+  '',
+]
+
+const ticketFile = (id: string, title: string, fields: TicketFields = {}): string =>
+  [...ticketFrontmatter(id, title, fields), ...ticketBody(title, fields)].join('\n')
 
 const entriesUnder = (files: Map<string, string>, folder: string) => {
   const prefix = `${folder}/`

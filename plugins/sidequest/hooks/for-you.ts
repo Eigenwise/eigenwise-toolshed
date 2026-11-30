@@ -68,7 +68,7 @@ const partNamed = (name: string): ForYouPart =>
 
 const withoutFinalStop = (text: string): string => text.trim().replace(/\.+$/, '')
 
-const optionOf = (text: string): ForYouOption => {
+export const optionOf = (text: string): ForYouOption => {
   const match = OPTION_TEXT.exec(text)
   if (!match) return { label: text.trim(), gets: '', costs: '' }
 

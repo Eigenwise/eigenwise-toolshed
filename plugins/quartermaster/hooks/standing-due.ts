@@ -2,7 +2,7 @@ import { fingerprintOf } from './detectors'
 import type { Candidate } from './detectors'
 import { dayOf } from './events'
 import type { SensedEvent } from './events'
-import { isHandledPastItsWindow } from './proposals'
+import { cameFromACandidate, isHandledPastItsWindow } from './proposals'
 import type { Proposal } from './proposals'
 import type { QuartermasterDue } from '../types'
 
@@ -38,8 +38,8 @@ export const sessionDaysAfter = (sessionFiles: readonly string[], since: string 
     .sort()
 
 /**
- * A round is known by the resupply skill having run or by a proposal's date,
- * whichever is later. Both only have a day to say, so a day is the clock.
+ * A round is known by the resupply skill having run or by an improvement
+ * proposal's date, whichever is later. Both only have a day to say, so a day is the clock.
  */
 export const lastRoundDay = (events: readonly SensedEvent[], proposals: readonly Proposal[]): string | undefined =>
   [...skillRunDays(events, 'resupply'), ...proposals.map(proposal => proposal.created)].sort().pop()
@@ -67,8 +67,10 @@ type Pile = { sessions: number; days: number; snags: number }
 const isPileEnough = (pile: Pile): boolean =>
   pile.sessions >= ROUND_MIN_SESSIONS && pile.days >= ROUND_MIN_DAYS && pile.snags >= ROUND_MIN_SNAGS
 
+// Observed on one machine: 25 of 30 proposal files were setup's install records, each one read as the last round,
+// pushing the next offer away, and each one waiting for a review as if it were an improvement.
 const roundDue = (evidence: EvidenceSoFar): Due[] => {
-  const since = lastRoundDay(evidence.events, evidence.proposals)
+  const since = lastRoundDay(evidence.events, evidence.proposals.filter(cameFromACandidate))
   const sessionDays = sessionDaysAfter(evidence.sessionFiles, since)
   const pile = { sessions: sessionDays.length, days: new Set(sessionDays).size, snags: snagsSince(evidence.events, since) }
   if (!isPileEnough(pile) || !hasOpenCandidate(evidence.candidates, evidence.proposals, evidence.now)) return []
@@ -82,6 +84,10 @@ const TRIAL_STATUSES: readonly string[] = ['applied', 'loaded', 'exercised']
 export const isInTrial = (proposal: Proposal | undefined): boolean =>
   proposal !== undefined && TRIAL_STATUSES.includes(proposal.status)
 
+/** Only an improvement has a count of its own to judge; setup's records and changes asked for directly do not. */
+export const isImprovementInTrial = (proposal: Proposal | undefined): boolean =>
+  proposal !== undefined && isInTrial(proposal) && cameFromACandidate(proposal)
+
 /**
  * The check window is the one the review skill reads: three sessions after the
  * day the change landed. A review run on or after the day that window closed
@@ -91,7 +97,7 @@ const reviewDue = (change: AppliedChange, evidence: EvidenceSoFar): Due[] => {
   const proposal = evidence.proposals.find(each => each.id === change.proposal)
   const sessionDays = sessionDaysAfter(evidence.sessionFiles, dayOf(change.created))
   const windowClosedOn = sessionDays[REVIEW_MIN_SESSIONS - 1]
-  if (!isInTrial(proposal) || windowClosedOn === undefined) return []
+  if (!isImprovementInTrial(proposal) || windowClosedOn === undefined) return []
   if (skillRunDays(evidence.events, 'review').some(day => day >= windowClosedOn)) return []
 
   return [{ kind: 'review', change: change.id, proposalKind: change.kind, target: change.target, sessions: sessionDays.length, more: 0 }]

@@ -21,10 +21,16 @@ const REVIEW_NOTE = /^\S+ note review (pass|fail|failed|failure|skipped|fixed)\b
 // A cut-off, errored or refused run says nothing about the work, so only a run that ended with an answer counts.
 const REVIEWER_RETURN = /^\S+ returned review run after /
 
-const eventOf = (line: string): Event | undefined => {
+const noteEventOf = (line: string): Event | undefined => {
   const note = REVIEW_NOTE.exec(line)
   const kind = NOTE_KIND[note?.[1] ?? '']
-  if (note !== null && kind !== undefined) return { kind, finding: note[2] ?? '' }
+
+  return note !== null && kind !== undefined ? { kind, finding: note[2] ?? '' } : undefined
+}
+
+const eventOf = (line: string): Event | undefined => {
+  const noteEvent = noteEventOf(line)
+  if (noteEvent !== undefined) return noteEvent
 
   return REVIEWER_RETURN.test(line) ? { kind: 'reviewer-returned', finding: '' } : undefined
 }

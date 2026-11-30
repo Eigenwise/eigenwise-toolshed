@@ -740,19 +740,21 @@ export function readOptions(commandLineArguments, environment, cwd) {
   };
 }
 
+function printedReports(options, reports) {
+  if (options.isJson) return JSON.stringify(reports.length === 1 ? reports[0] : reports, null, 2);
+  return renderPlans(reports, options.isAllListed);
+}
+
+function linesToPrint(options, reports) {
+  if (options.isOneLine) return reports.map(olderVersionLine).filter((line) => line !== "");
+  if (options.isOpenTicketsListed) return reports.flatMap(openTicketLines);
+  return [printedReports(options, reports)];
+}
+
 export function runScan(commandLineArguments, environment, cwd) {
   const options = readOptions(commandLineArguments, environment, cwd);
   const reports = options.projects.map((project) => scan({ ...options, project }));
-  if (options.isOneLine) {
-    for (const line of reports.map(olderVersionLine).filter((line) => line !== "")) console.log(line);
-    return 0;
-  }
-  if (options.isOpenTicketsListed) {
-    for (const line of reports.flatMap(openTicketLines)) console.log(line);
-    return 0;
-  }
-  const printed = options.isJson ? JSON.stringify(reports.length === 1 ? reports[0] : reports, null, 2) : renderPlans(reports, options.isAllListed);
-  console.log(printed);
+  for (const line of linesToPrint(options, reports)) console.log(line);
   return 0;
 }
 

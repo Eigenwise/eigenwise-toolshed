@@ -64,17 +64,17 @@ const planningFrames = (story: PlayedStory): Frame[] => [
   },
   {
     name: 'plan-open-decisions',
-    alt: 'The plan opened in the board pane: its short version, then three decisions, each with its recommended answer and a choice between it and the other answer.',
-    caption: 'Open the plan: the short version first, then each decision with a recommended answer.',
+    alt: 'The plan opened in the board pane: its short version, then three decisions, each with its options lettered A and B, A the recommended answer, a pick per letter and a words field of its own.',
+    caption: 'Open the plan: the short version first, then each decision with its lettered options, A the recommended one.',
     drawnBy: PANE,
     html: planOpened(momentAt(story, 'planned')),
   },
   {
     name: 'plan-decisions-filled-in',
-    alt: "The same decisions filled in before Send: the first two on the recommended answer, the third on the other answer, and the person's own words in the field under them.",
-    caption: 'Answer all three in one form. Here the third takes the other answer, with your own words beside it.',
+    alt: "The same decisions filled in before Send: the first two on A, the recommended answer, the third on B, with the person's own words in its field.",
+    caption: 'Answer all three in one form. Here the third takes B, with your own words on it.',
     drawnBy: PANE,
-    html: planOpened(momentAt(story, 'planned'), { otherAnswers: madeUp.OTHER_ANSWERS_PICKED, typed: madeUp.PERSONS_OWN_WORDS }),
+    html: planOpened(momentAt(story, 'planned'), { answers: madeUp.DECISION_ANSWERS }),
   },
   {
     name: 'plan-decisions-answered',
@@ -175,8 +175,8 @@ const finishFrames = (story: PlayedStory): Frame[] => [
   },
   {
     name: 'ticket-waits-on-you',
-    alt: 'The ticket that waits on the person: a short summary, the question, why now, the answer buttons with the recommended one named, what else is theirs to tick, Send, and below it what they are saying yes to.',
-    caption: 'The question with its answers, the recommended one named, and what you are saying yes to.',
+    alt: 'The ticket that waits on the person: a short summary, the question, why now, the answer buttons with the recommended one named, what else is theirs to tick, Send, and below it what they are saying yes to and the whole ticket.',
+    caption: 'The question with its answers, the recommended one named, what you are saying yes to, and the whole ticket under it.',
     drawnBy: PANE,
     html: ticketOpened(momentAt(story, 'commit-question'), LAST_TICKET),
   },

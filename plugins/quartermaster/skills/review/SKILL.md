@@ -11,7 +11,7 @@ Quartermaster offers this review in one toast for every change that has had thre
 
 ## 1. Gather
 
-Call `mcp__quartermaster__proposal` with `operation: list` and keep the proposals in status `applied`, `loaded` or `exercised`. Read each one in full with `operation: list` and its `id` for `expect` and `baseline`, and read its change record in `.claude/quartermaster/changes/C-<n>/change.json` (the `created` time is when it landed).
+Call `mcp__quartermaster__proposal` with `operation: list` and keep the proposals in status `applied`, `loaded` or `exercised`. Read each one in full with `operation: list` and its `id` for `evidence`, `expect` and `baseline`. Leave out every proposal with no fingerprint in its evidence (none, or only `found-installed:`), whatever its kind: those are setup's records and changes asked for directly, which Quartermaster never offers for review. When the person named one of them, review it all the same. For each one kept or named, read the change record in `.claude/quartermaster/changes/C-<n>/change.json` (the `created` time is when it landed).
 
 Call `mcp__quartermaster__evidence` with `since` set to that `created` time for the counts after it landed: skills exercised, command prefixes typed by hand, failures, denials.
 
@@ -43,7 +43,7 @@ Ask each as one question with your recommendation first, worded so "yes" accepts
 Add the verdict and the counts it rests on to the proposal body with `operation: update`. Silence is recorded as silence, never as a keep.
 
 - **keep**: move it to `useful` if it is not there yet.
-- **improve**: draft one new proposal (usually `skill-improvement`) on the same target. It goes to `/quartermaster` like any other.
-- **roll back**: `operation: rollback` with `id`. It restores each recorded file that still holds what the change wrote, and names the files the change created; delete those. A file edited since is left alone and named with the difference: tell the person and undo it by hand. A plugin rollback also needs `claude plugin uninstall <name> --scope <the scope the change recorded>` (`local` in a team project, as outfit installs).
+- **improve**: draft one new proposal (usually `skill-improvement`) on the same target, with the evidence of the change it improves, or, when that has no fingerprint, one of its own as the resupply skill's step 4 says, so it is reviewed in its turn. It goes to `/quartermaster` like any other.
+- **roll back**: `operation: rollback` with `id`. It restores each recorded file that still holds what the change wrote, and names the files the change created; delete those. A file edited since is left alone and named with the difference: tell the person and undo it by hand. A plugin rollback also needs `claude plugin uninstall <name> --scope <the scope the change recorded>` (`local` in a team project, as outfit installs), run after the rollback: run first, it edits the settings file and the rollback leaves that file alone.
 
 End with one short line per change: id, rung, verdict or "waiting".

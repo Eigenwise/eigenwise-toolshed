@@ -54,7 +54,10 @@ export const PLAN_QUESTIONS = [
   {
     question: 'Where does the retry live?',
     recommended: 'Inside `uploadPhoto()`, so the share sheet retries too.',
-    otherCosts: 'In the import loop, only imports retry.',
+    options: [
+      { label: 'In the import loop', gets: 'a smaller change, and only imports retry', costs: 'the share sheet still fails on the first error' },
+      { label: 'In a wrapper around `uploadPhoto()`', gets: 'each caller chooses whether it retries', costs: 'two functions to keep in step' },
+    ],
   },
   {
     question: 'The mockup has a "Try again" button the text does not ask for. Build it now?',
@@ -63,10 +66,10 @@ export const PLAN_QUESTIONS = [
   },
 ]
 
-// The person's answers, sent from the plan's form: the recommended answer for 1 and 2, the other answer for 3, and
-// their own words with it.
-export const OTHER_ANSWERS_PICKED = [2]
+// The person's answers, sent from the plan's form: the recommended answer for 1 and 2, option B for 3, and their own
+// words on 3.
 export const PERSONS_OWN_WORDS = 'Build the button. It is why the mockup changed.'
+export const DECISION_ANSWERS = [{ decision: 2, option: 1, words: PERSONS_OWN_WORDS }]
 
 export const PLAN_DECISIONS = [
   { question: PLAN_QUESTIONS[0]?.question, answer: '`retries: number`, default 1.', decidedBy: 'human' },

@@ -105,7 +105,7 @@ test('a candidate closed as already handled is something to look at again once t
 })
 
 test('right after a round nothing is offered, whether it left a proposal or only ran', () => {
-  const afterProposal = { ...PILED_UP, proposals: [{ ...PROPOSAL, status: 'offered' as const, evidence: [], created: dayName(10) }] }
+  const afterProposal = { ...PILED_UP, proposals: [{ ...PROPOSAL, status: 'offered' as const, evidence: ['script:npm test'], created: dayName(10) }] }
   const afterRun = { ...PILED_UP, events: [...PILED_UP.events, skillRun('quartermaster:resupply', 10)] }
 
   expect(lastRoundDay(afterRun.events, [])).toBe(dayName(10))
@@ -118,6 +118,67 @@ test('a round counts only the evidence after it', () => {
 
   expect(dueOffers(roundOnDay(3))).toHaveLength(1)
   expect(dueOffers(roundOnDay(4))).toEqual([])
+})
+
+const installRecord = (id: string, target: string, evidence: string[], created = dayName(10)): Proposal => ({
+  ...PROPOSAL,
+  id,
+  kind: 'plugin',
+  target,
+  evidence,
+  created,
+  expect: `claude plugin list --json shows ${target}`,
+  baseline: 0,
+})
+
+// The shapes setup leaves: an install with no evidence, one the found-installed script once wrote with its own
+// fingerprint, and the installs of one run under one proposal.
+const EARLIER_SETUP_RECORDS: Proposal[] = [
+  installRecord('P-0001', 'sidequest@eigenwise-toolshed', []),
+  installRecord('P-0002', 'quartermaster@eigenwise-toolshed', ['found-installed:quartermaster']),
+  installRecord('P-0003', 'sidequest, codebase-mapper and live-rules', []),
+]
+
+test('a project whose only proposals are records of installs is due exactly as one with no proposals', () => {
+  expect(dueOffers({ ...PILED_UP, proposals: EARLIER_SETUP_RECORDS })).toEqual(dueOffers(PILED_UP))
+  expect(dueOffers(PILED_UP)).toHaveLength(1)
+})
+
+test('a plugin proposed from a candidate is an improvement and still counts as a round', () => {
+  const proposedFromEvidence = installRecord('P-0004', 'codebase-mapper@eigenwise-toolshed', [CANDIDATE.fingerprint])
+
+  expect(dueOffers({ ...PILED_UP, proposals: [proposedFromEvidence] })).toEqual([])
+})
+
+const ruleRecord = (evidence: string[]): Proposal => ({ ...PROPOSAL, id: 'P-0005', kind: 'rule', target: '.claude/rules/naming.md', evidence })
+
+test('an older setup record of any kind with no evidence counts for neither the round nor review', () => {
+  const sessionFiles = [...PILED_UP.sessionFiles, ...sessionFilesOn([11, 12, 13])]
+  const change: AppliedChange = { id: 'C-0005', proposal: 'P-0005', kind: 'rule', target: '.claude/rules/naming.md', created: '2026-11-10T09:00:00.000Z' }
+
+  expect(dueOffers({ ...PILED_UP, sessionFiles, proposals: [ruleRecord([])], changes: [change] })).toEqual([
+    { kind: 'resupply', sessions: 19, snags: ROUND_MIN_SNAGS + 2 },
+  ])
+})
+
+test('a rule drafted from a candidate counts as the last round and comes due for review', () => {
+  const sessionFiles = [...PILED_UP.sessionFiles, ...sessionFilesOn([11, 12, 13])]
+  const change: AppliedChange = { id: 'C-0005', proposal: 'P-0005', kind: 'rule', target: '.claude/rules/naming.md', created: '2026-11-10T09:00:00.000Z' }
+
+  expect(dueOffers({ ...PILED_UP, sessionFiles, proposals: [ruleRecord(['fix:bash: npm test'])], changes: [change] }).map(due => due.kind)).toEqual(['review'])
+})
+
+test('an applied install record never comes due for review', () => {
+  const sessionFiles = sessionFilesOn([10, 11, 12, 13, 14])
+  const changes: AppliedChange[] = EARLIER_SETUP_RECORDS.map(record => ({
+    id: record.id.replace('P-', 'C-'),
+    proposal: record.id,
+    kind: record.kind,
+    target: record.target,
+    created: '2026-11-10T09:00:00.000Z',
+  }))
+
+  expect(dueOffers({ events: [], sessionFiles, candidates: [], proposals: EARLIER_SETUP_RECORDS, changes, now: NOW })).toEqual([])
 })
 
 test('a change is offered for review once three sessions have passed since it landed', () => {

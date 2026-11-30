@@ -154,7 +154,7 @@
       },
       {
         "file": "scripts/found-installed.mjs",
-        "what": "Finds Toolshed plugins installed by hand with no change record. `--record` writes the records."
+        "what": "Lists the Toolshed plugins already installed for a project, each with its undo. Writes nothing."
       },
       {
         "file": "scripts/upgrade-scan.mjs",

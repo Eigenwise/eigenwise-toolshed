@@ -60,15 +60,33 @@ const DECISION_ITEM = {
   required: ['question', 'answer'],
 }
 
-const QUESTION_ITEM = {
+export const QUESTION_ITEM = {
   type: 'object',
   properties: {
     question: { type: 'string', description: 'What the question is, in one line.' },
     recommended: {
       anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
-      description: 'Your recommended answer, written the way the code will read, like retries: number. Several parts: a list of strings, one per line. Drawn as written, one part or several: a part that reads as code in backticks, prose plain.',
+      description: 'Your recommended answer, written the way the code will read, like retries: number. Several parts: a list of strings, one per line. Drawn as written, one part or several: a part that reads as code in backticks, prose plain. Always option A.',
     },
-    otherCosts: { type: 'string', description: 'What the other answer is and what it costs, in one line. The reply says when a question has none.' },
+    otherCosts: { type: 'string', description: 'What the other answer is and what it costs, in one line, drawn as option B. The reply says when a question has neither this nor options.' },
+    options: {
+      type: 'array',
+      items: {
+        anyOf: [
+          {
+            type: 'object',
+            properties: {
+              label: { type: 'string', description: 'The answer in a few plain words, or as the code will read.' },
+              gets: { type: 'string', description: 'What the person gets with it.' },
+              costs: { type: 'string', description: 'What it costs them.' },
+            },
+            required: ['label'],
+          },
+          { type: 'string' },
+        ],
+      },
+      description: 'In place of otherCosts, every other real answer, drawn as B, C and on after your recommended A, at most 25 (B to Z), each with a label: an object, or a string "Label: what it gets Costs: what it costs". The person picks one letter, or none and answers in their own words.',
+    },
   },
   required: ['question', 'recommended'],
 }
@@ -286,7 +304,7 @@ export const TICKET_TOOL: ToolSpec = {
               type: 'array',
               items: QUESTION_ITEM,
               description:
-                'For story and patch on a story: the decisions that wait on the person, in the order to ask them. The board numbers them 1, 2, 3, draws each as three lines (the question, Recommended, Otherwise), writes them in the story under Decisions for you, shows them in the plan view, and ends the reply with what to say in the chat, in the shape it names: with the board pane placed, two sentences of yours above its pointer line; with no board, the short version and the block, as they are. Replaces the list on patch; an empty list removes it. When one is answered, append it to decisions: a decision whose question is the same as an open question (ignoring case, spacing and a closing question mark, full stop or exclamation mark) takes that question off the list in the same write, so patching questions without it is not needed. Patching questions yourself in the same call wins.',
+                'For story and patch on a story: the decisions that wait on the person, in the order to ask them. The board numbers them 1, 2, 3, draws each as the question and its options lettered A, B, C (A your recommended answer), each decision with its own pick and words field, writes them in the story under Decisions for you, shows them in the plan view, and ends the reply with what to say in the chat, in the shape it names: with the board pane placed, two sentences of yours above its pointer line; with no board, the short version and the block, as they are. Replaces the list on patch; an empty list removes it. When one is answered, append it to decisions: a decision whose question is the same as an open question (ignoring case, spacing and a closing question mark, full stop or exclamation mark) takes that question off the list in the same write, so patching questions without it is not needed. Patching questions yourself in the same call wins.',
             },
             awaitsYes: {
               type: 'boolean',

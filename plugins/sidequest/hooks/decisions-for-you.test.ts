@@ -41,21 +41,21 @@ test('an empty list of questions removes the section', () => {
   expect(serializeStory(applyStoryPatch(asked, { outOfScope: 'Downloads.' }, STAMP))).toContain('## Decisions for you')
 })
 
-test('the chat block counts the decisions, gives each the question, the recommended answer as written and the other answer, one line each, and says how to answer', () => {
+test('the chat block counts the decisions, gives each the question and its lettered options, one line each, and says how to answer', () => {
   expect(chatBlockOf(QUESTIONS)).toBe(
     [
       'Three decisions for you',
       '',
       '1. How many retries?',
-      '   - Recommended: retries: 2',
-      '   - Otherwise: Three makes a failure show a minute later.',
+      '   - A. Recommended: retries: 2',
+      '   - B. Three makes a failure show a minute later.',
       '2. Where does the retry live?',
-      '   - Recommended: uploadWithRetry(file)',
+      '   - A. Recommended: uploadWithRetry(file)',
       '3. Which test proves it?',
-      '   - Recommended: a failed upload is retried twice',
-      '   - Otherwise: A unit test alone never sees the real queue.',
+      '   - A. Recommended: a failed upload is retried twice',
+      '   - B. A unit test alone never sees the real queue.',
       '',
-      'Answer by number, or yes takes all three recommended answers. The reasoning for each is in the plan on the board (/board opens it).',
+      'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes all three recommended answers. The reasoning for each is in the plan on the board (/board opens it).',
     ].join('\n'),
   )
   expect(chatBlockOf(QUESTIONS.slice(0, 1))).toMatch(/^One decision for you\n[\s\S]*yes takes the recommended answer\./)
@@ -70,16 +70,18 @@ const LIST_ANSWER = {
 test('a recommended answer with several parts is one part per line, in the chat, the plan view and the story file, and only the parts the session put in backticks are code', () => {
   expect(chatBlockOf([LIST_ANSWER]).split('\n').slice(2, 7)).toEqual([
     '1. What does the new option look like?',
-    '   - Recommended:',
+    '   - A. Recommended:',
     '     - `archived: "exclude" | "include" | "only"`',
     '     - default "exclude" (today\'s behaviour)',
-    '   - Otherwise: includeArchived: boolean can never ask for archived notes alone.',
+    '   - B. includeArchived: boolean can never ask for archived notes alone.',
   ])
   expect(decisionsForYouLines([LIST_ANSWER])).toEqual([
     {
       question: '1. What does the new option look like?',
-      recommended: ['Recommended:', '- `archived: "exclude" | "include" | "only"`', '- default "exclude" (today\'s behaviour)'],
-      otherwise: 'Otherwise: includeArchived: boolean can never ask for archived notes alone.',
+      options: [
+        { letter: 'A', lines: ['A. Recommended:', '- `archived: "exclude" | "include" | "only"`', '- default "exclude" (today\'s behaviour)'], answerWords: 'the recommended answer' },
+        { letter: 'B', lines: ['B. includeArchived: boolean can never ask for archived notes alone.'], answerWords: 'includeArchived: boolean can never ask for archived notes alone' },
+      ],
     },
   ])
   expect(readBack(storyWith(newStory('ST-1', 'Uploads', STAMP), [LIST_ANSWER])).questions).toEqual([LIST_ANSWER])
@@ -87,22 +89,73 @@ test('a recommended answer with several parts is one part per line, in the chat,
 
 test('a question with no other answer is named for the session, and an answer that brings its own backticks is not wrapped again', () => {
   expect(missingOtherCostsLine(QUESTIONS)).toBe(
-    'Question 2 has no otherCosts (written anyway): patch questions with what the other answer is and what it costs, so the person sees what turning it down means.',
+    'Question 2 has no other answer (written anyway): patch questions with otherCosts for one other answer, or options for several, so the person sees what turning it down means.',
   )
   expect(missingOtherCostsLine(QUESTIONS.filter(question => question.otherCosts !== ''))).toBe('')
-  expect(decisionsForYouLines([{ question: 'Where?', recommended: 'in `src/upload.ts`', otherCosts: '' }])[0]?.recommended).toEqual(['Recommended: in `src/upload.ts`'])
+  expect(decisionsForYouLines([{ question: 'Where?', recommended: 'in `src/upload.ts`', otherCosts: '' }])[0]?.options[0]?.lines).toEqual(['A. Recommended: in `src/upload.ts`'])
 })
 
 test('a recommended answer of one prose line comes out plain, with no backticks the session did not write', () => {
   const prose = { question: 'Where does refunds go?', recommended: 'Leave it out of the first release.', otherCosts: '' }
 
-  expect(decisionsForYouLines([prose])[0]?.recommended).toEqual(['Recommended: Leave it out of the first release.'])
-  expect(chatBlockOf([prose])).toContain('   - Recommended: Leave it out of the first release.')
+  expect(decisionsForYouLines([prose])[0]?.options[0]?.lines).toEqual(['A. Recommended: Leave it out of the first release.'])
+  expect(chatBlockOf([prose])).toContain('   - A. Recommended: Leave it out of the first release.')
+})
+
+const PROVIDER_QUESTION = {
+  question: 'Which model reads the registers?',
+  recommended: 'An open-weight model we host',
+  otherCosts: '',
+  options: [
+    { label: 'Another provider, for the two registers only', gets: 'no hosting', costs: 'a second contract' },
+    { label: '`provider: third`', gets: 'the best scores on the sample', costs: 'twice the price per page' },
+  ],
+}
+
+test('a decision the session gave three options draws each lettered, A the recommended one, in the plan view and the chat', () => {
+  expect(decisionsForYouLines([PROVIDER_QUESTION])[0]?.options.map(option => option.lines)).toEqual([
+    ['A. Recommended: An open-weight model we host'],
+    ['B. Another provider, for the two registers only: no hosting. Costs: a second contract.'],
+    ['C. `provider: third`: the best scores on the sample. Costs: twice the price per page.'],
+  ])
+  expect(chatBlockOf([PROVIDER_QUESTION]).split('\n').slice(2, 6)).toEqual([
+    '1. Which model reads the registers?',
+    '   - A. Recommended: An open-weight model we host',
+    '   - B. Another provider, for the two registers only: no hosting. Costs: a second contract.',
+    '   - C. `provider: third`: the best scores on the sample. Costs: twice the price per page.',
+  ])
+  expect(chatBlockOf([PROVIDER_QUESTION]).split('\n').at(-1)).toBe(
+    'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes the recommended answer. The reasoning for each is in the plan on the board (/board opens it).',
+  )
+})
+
+test('the options of a decision are written in the story file and read back whole, a label with a colon too', () => {
+  const written = serializeStory(storyWith(newStory('ST-1', 'Registers', STAMP), [PROVIDER_QUESTION]))
+
+  expect(written).toContain(
+    [
+      '1. Which model reads the registers?',
+      '   Recommended: An open-weight model we host',
+      '   Option B: Another provider, for the two registers only',
+      '   Gets: no hosting',
+      '   Costs: a second contract',
+      '   Option C: `provider: third`',
+    ].join('\n'),
+  )
+  expect(parseStory(written, 'ST-1').questions).toEqual([PROVIDER_QUESTION])
+  expect(missingOtherCostsLine([PROVIDER_QUESTION])).toBe('')
+})
+
+test('a decision written the old way draws as two lettered options, the other answer as B', () => {
+  expect(decisionsForYouLines(QUESTIONS.slice(0, 2)).map(decision => decision.options.map(option => option.lines))).toEqual([
+    [['A. Recommended: retries: 2'], ['B. Three makes a failure show a minute later.']],
+    [['A. Recommended: uploadWithRetry(file)']],
+  ])
 })
 
 test('a recommended answer of one part the session put in backticks keeps them, once', () => {
   const code = { question: 'How many retries?', recommended: '`retries: 2`', otherCosts: '' }
 
-  expect(decisionsForYouLines([code])[0]?.recommended).toEqual(['Recommended: `retries: 2`'])
-  expect(chatBlockOf([code]).split('\n')).toContain('   - Recommended: `retries: 2`')
+  expect(decisionsForYouLines([code])[0]?.options[0]?.lines).toEqual(['A. Recommended: `retries: 2`'])
+  expect(chatBlockOf([code]).split('\n')).toContain('   - A. Recommended: `retries: 2`')
 })

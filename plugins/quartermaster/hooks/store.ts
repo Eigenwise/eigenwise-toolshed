@@ -8,7 +8,7 @@ import type { ChangeRecord, FileBytes, RollbackStep, TouchedFile } from './chang
 import { parseRejections, serializeRejections, withRejections } from './rejections'
 import type { Rejection } from './rejections'
 import { impressionLine, parseImpressions } from './impressions'
-import { hasUsableCreated, isInTrial } from './standing-due'
+import { hasUsableCreated, isImprovementInTrial } from './standing-due'
 import type { AppliedChange } from './standing-due'
 import type { Impression } from './impressions'
 
@@ -241,7 +241,7 @@ export const hasChangeRecord = (files: FileSystem, cwd: string, proposal: string
 export const readChangesInTrial = async (files: FileSystem, cwd: string): Promise<AppliedChange[]> => {
   const { proposals } = await readProposals(files, cwd)
   const records = await Promise.all(
-    proposals.filter(isInTrial).map(async proposal => {
+    proposals.filter(isImprovementInTrial).map(async proposal => {
       const record = await readChange(files, cwd, proposal.id).catch(() => undefined)
 
       return record === undefined || !hasUsableCreated(record.created) ? [] : [{ id: record.id, proposal: proposal.id, kind: proposal.kind, target: proposal.target, created: record.created }]

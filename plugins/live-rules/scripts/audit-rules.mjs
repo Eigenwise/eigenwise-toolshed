@@ -7,15 +7,23 @@ import { auditRulesDirectory } from "./rule-audit.mjs";
 
 const USAGE = "usage: audit-rules.mjs [--rules <dir>] [--root <project>] [--file <rule file>] [--table]";
 
-export function runAudit(argv, workingDirectory) {
+function requireGlobMatching() {
   if (typeof path.posix.matchesGlob !== "function") {
     throw new Error("the audit needs Node 22.5 or later (path.matchesGlob). Skip it, or install a newer Node.");
   }
-  const flags = parseFlags(argv, { valueFlags: ["--rules", "--root", "--file"], booleanFlags: ["--table"] });
+}
+
+function readAuditLocations(flags, workingDirectory) {
   const rulesDirectory = path.resolve(workingDirectory, flags.rules ?? ".claude/rules");
   const projectRoot = path.resolve(workingDirectory, flags.root ?? path.join(rulesDirectory, "..", ".."));
   const onlyFile = flags.file === undefined ? undefined : path.resolve(workingDirectory, flags.file);
-  const report = auditRulesDirectory({ rulesDirectory, projectRoot, onlyFile });
+  return { rulesDirectory, projectRoot, onlyFile };
+}
+
+export function runAudit(argv, workingDirectory) {
+  requireGlobMatching();
+  const flags = parseFlags(argv, { valueFlags: ["--rules", "--root", "--file"], booleanFlags: ["--table"] });
+  const report = auditRulesDirectory(readAuditLocations(flags, workingDirectory));
   const output = flags.table ? formatAuditTable(report) : JSON.stringify(report, null, 2);
   return { output, exitCode: report.errorCount > 0 ? 1 : 0 };
 }

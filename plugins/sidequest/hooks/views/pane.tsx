@@ -1,8 +1,9 @@
 import type { Color, Elements, RenderElement, RenderPropsOf } from 'claude-code'
 
-import type { DecisionForYou, FinishedAgentDetail, PlanForm, ProposedTicket, SayingYesToShown, SidequestSummary, StoryDetail, TicketDetail, TicketForm } from '../../types'
-import { DECISIONS_FOR_YOU } from '../decisions-for-you'
+import type { DecisionForYou, DecisionOptionShown, FinishedAgentDetail, PlanForm, ProposedTicket, SayingYesToShown, SidequestSummary, StoryDetail, TicketDetail, TicketForm } from '../../types'
+import { DECISIONS_FOR_YOU, NO_OPTION, NONE_OF_THESE } from '../decisions-for-you'
 import { YES_BUILD_IT } from '../human-answers'
+import { decisionAnswerIn } from './answer-form'
 import { pressWords, ticketPresses, widgetCounts } from './board-view'
 import { ASIDE_GAP, cutToColumns, fittedRow, readingScrollCue, storyScrollCue, withScrollCue } from './pane-sections'
 import type { PaneLine, RowPress, ScrollWindow, SectionRow, SectionTone } from './pane-sections'
@@ -30,14 +31,14 @@ export type BoardPaneActions = {
   closeStory: () => Promise<void>
   pickAnswer: (id: string, label: string) => Promise<void>
   tickAlsoYours: (id: string, index: number) => Promise<void>
-  showWholeTicket: (id: string) => Promise<void>
   typeTicketWords: (id: string, typed: string) => Promise<void>
   sendTicketAnswer: (id: string) => Promise<void>
   keepTicketWords: (id: string, typed: string) => Promise<void>
   keepPlanWords: (id: string, typed: string) => Promise<void>
   sendTicketRemark: (id: string) => Promise<void>
   sendStoryRemark: (id: string) => Promise<void>
-  togglePlanAnswer: (id: string, index: number) => Promise<void>
+  pickDecisionOption: (id: string, decision: number, option: number | null) => Promise<void>
+  typeDecisionWords: (id: string, decision: number, typed: string) => Promise<void>
   typePlanWords: (id: string, typed: string) => Promise<void>
   sendPlanAnswers: (id: string) => Promise<void>
   sayYesToPlan: (id: string) => Promise<void>
@@ -66,8 +67,8 @@ const NO_QUESTION_WORDS = 'This ticket waits on you, but no question was written
 const ANSWER_PLACEHOLDER = 'What you decide, in your own words. Send writes it on the ticket and tells the session.'
 const SAID_ABOUT_A_TICKET = 'Same as typing in the chat, with this ticket named.'
 const SAID_ABOUT_THE_PLAN = 'Same as typing in the chat, with this plan named.'
-const WORDS_WITH_THE_DECISIONS = 'Your own words, if any'
-const PLAN_SEND_WORDS = 'Send puts your picks and your words in the chat as your one message, and on the plan. Or answer in the chat by number.'
+const WORDS_ABOUT_THE_PLAN = 'About the plan as a whole, if anything'
+const PLAN_SEND_WORDS = 'Send puts your picks and your words in the chat as your one message, and on the plan. Or answer in the chat, like 2B and your words.'
 const ALSO_YOURS_WORDS = 'Also yours, tick what to do too'
 const ONE_SEND_WORDS = 'Send puts your pick, what you ticked and your words in the chat as your one message, and on the ticket.'
 const STILL_REVIEWED_WORDS = 'The review still runs. What it finds, the words that go out and the question come here.'
@@ -86,6 +87,8 @@ const sentWords = (sent: string): string => `You sent: ${sent}`
 const sentAtWords = (sent: string, sentAt: string): string => (sentAt === '' ? sentWords(sent) : `${sentWords(sent)} (${sentAt.replace('T', ' ').replace('Z', ' UTC')})`)
 
 const yourWords = (words: string): string => (words === '' ? '' : `Your words: ${words}`)
+
+const aboutThePlanWords = (words: string): string => (words === '' ? '' : `About the plan as a whole: ${words}`)
 
 // The plan view's decisions, which a press on what waits on the person scrolls to.
 export const DECISIONS_KEY = 'decisions-for-you'
@@ -324,7 +327,13 @@ const alsoYoursList = (drawing: Drawing, detail: TicketDetail, form: TicketForm)
   )
 }
 
-const ticketButtons = (drawing: Drawing, detail: TicketDetail): RenderElement => {
+const backButton = (drawing: Drawing): RenderElement => {
+  const { Button } = drawing.elements
+
+  return <Button key="back" label="Back" onPress={drawing.actions.closeTicket} />
+}
+
+const ticketButtons = (drawing: Drawing, detail: TicketDetail, back: RenderElement | false): RenderElement => {
   const { Box, Button, Text } = drawing.elements
   const presses = ticketPresses(detail)
   const words = pressWords(presses, detail.dropWords)
@@ -335,7 +344,7 @@ const ticketButtons = (drawing: Drawing, detail: TicketDetail): RenderElement =>
         {presses.canApprove && <Button key="approve" label="Approve" onPress={() => drawing.actions.approveCheckpoint(detail.id)} />}
         {presses.canSetAside && <Button key="set-aside" label="Set aside" onPress={() => drawing.actions.setAsideTicket(detail.id)} />}
         {presses.canDrop && <Button key="drop" label="Drop" onPress={() => drawing.actions.dropTicket(detail.id)} />}
-        <Button key="back" label="Back" onPress={drawing.actions.closeTicket} />
+        {back}
       </Box>
       {words !== '' && <Text dimColor>{words}</Text>}
     </Box>
@@ -413,14 +422,13 @@ const sendButton = (drawing: Drawing, detail: TicketDetail): RenderElement => {
 }
 
 const sendRow = (drawing: Drawing, detail: TicketDetail): RenderElement => {
-  const { Box, Button, Text } = drawing.elements
+  const { Box, Text } = drawing.elements
 
   return (
     <Box flexDirection="column">
       <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
         {sendButton(drawing, detail)}
-        <Button key="show-whole" label="Show the whole ticket" onPress={() => drawing.actions.showWholeTicket(detail.id)} />
-        <Button key="back" label="Back" onPress={drawing.actions.closeTicket} />
+        {backButton(drawing)}
       </Box>
       <Text dimColor>{ONE_SEND_WORDS}</Text>
     </Box>
@@ -489,16 +497,20 @@ const titleAndFacts = (drawing: Drawing, detail: TicketDetail): RenderElement =>
   )
 }
 
-// Seen in a real run: below the answer sat Set aside, Drop and the whole ticket, the answer scrolled away and its
-// decisions read as the ones asked for. The person opened it to answer, so it opens as the question and nothing else.
+// On a long question the ticket starts many rows down and a pane draws no cue that there is more.
+const WHOLE_TICKET_IS_BELOW = 'The whole ticket is below Send.'
+
+// Seen on a released board: the ticket sat behind a press, and the person wants the whole ticket always in view. No
+// part of a pane stays in place while the rest scrolls, so it follows the answer rather than push it out of reach.
+// Back already sits beside Send, and the host cannot tell apart two Buttons of one key.
 const wholeTicket = (drawing: Drawing, detail: TicketDetail): RenderElement => {
   const { Box, Markdown } = drawing.elements
 
   return (
     <Box key="whole-ticket" flexDirection="column" gap={1}>
-      {ticketButtons(drawing, detail)}
+      {ticketButtons(drawing, detail, false)}
       {titleAndFacts(drawing, detail)}
-      <Markdown text={detail.body} />
+      <Markdown key="ticket-body" text={detail.body} />
     </Box>
   )
 }
@@ -514,6 +526,7 @@ const questionView = (drawing: Drawing, detail: TicketDetail, form: TicketForm):
     <Box flexDirection="column" gap={1}>
       {answerLeads ? commitSummaryOf(drawing, detail) : sayingYesToOf(drawing, detail)}
       <Text bold color="warning">{detail.question}</Text>
+      <Text dimColor>{WHOLE_TICKET_IS_BELOW}</Text>
       <Box flexDirection="column">
         {detail.forYouLines.map((line, index) => (
           <Text key={`for-you-${index}`}>{line}</Text>
@@ -524,8 +537,8 @@ const questionView = (drawing: Drawing, detail: TicketDetail, form: TicketForm):
       {alsoYoursList(drawing, detail, form)}
       {answerField(drawing, detail, form)}
       {sendRow(drawing, detail)}
-      {form.showsWhole && wholeTicket(drawing, detail)}
       {answerLeads && sayingYesToOf(drawing, detail, SAYING_YES_TO_HEADING)}
+      {wholeTicket(drawing, detail)}
     </Box>
   )
 }
@@ -594,7 +607,7 @@ const ticketView = (drawing: Drawing, detail: TicketDetail, form: TicketForm): R
   const { Box, Markdown } = drawing.elements
   const explanationLeads = detail.question !== '' && !isOver(detail)
   const body = <Markdown key="ticket-body" text={detail.body} />
-  const fieldAndButtons = [fieldAndSend(drawing, detail, form), <Box key="ticket-buttons">{ticketButtons(drawing, detail)}</Box>]
+  const fieldAndButtons = [fieldAndSend(drawing, detail, form), <Box key="ticket-buttons">{ticketButtons(drawing, detail, backButton(drawing))}</Box>]
 
   return (
     <Box flexDirection="column" gap={1}>
@@ -615,20 +628,101 @@ const analysisOf = (drawing: Drawing, story: StoryDetail): RenderElement => {
   return story.analysis === '' ? <Text key="analysis" dimColor>{NO_ANALYSIS_WORDS}</Text> : <Markdown key="analysis" text={story.analysis} />
 }
 
-const answerChoice = (takesOther: boolean): string => `${picked(!takesOther, 'recommended')}  ${picked(takesOther, 'the other answer')}`
-
 type PlanDecision = { story: StoryDetail; form: PlanForm; decision: DecisionForYou; index: number }
 
 const isDecisionsSent = (story: StoryDetail): boolean => story.decisionPicksSent.length > 0
 
-const SENT_PICK_WORDS: Record<string, string> = { recommended: 'Your answer: the recommended one', other: 'Your answer: the other one' }
+// A plan answered before decisions had letters kept `recommended` or `other` as its picks.
+const LETTERS_OF_EARLIER_PICKS: Record<string, string> = { recommended: 'A', other: 'B' }
 
-const answerOfDecision = (drawing: Drawing, { story, form, index }: PlanDecision): RenderElement => {
-  const { Button, Text } = drawing.elements
-  const sentPick = story.decisionPicksSent[index]
-  if (sentPick !== undefined) return <Text key={`decision-${index}-sent`} color="claude">{SENT_PICK_WORDS[sentPick] ?? sentPick}</Text>
+const sentPickWords = (decision: DecisionForYou, pick: string): string => {
+  const letter = LETTERS_OF_EARLIER_PICKS[pick] ?? pick
+  const option = decision.options.find(each => each.letter === letter)
+  if (option !== undefined) return `Your answer: ${option.letter}, ${option.answerWords}`
 
-  return <Button key={`decision-${index}-answer`} label={answerChoice(form.otherAnswers.includes(index))} onPress={() => drawing.actions.togglePlanAnswer(story.id, index)} />
+  return pick === NO_OPTION ? `Your answer: ${NONE_OF_THESE}` : `Your answer: ${pick}`
+}
+
+const sentAnswerOf = (drawing: Drawing, { story, decision, index }: PlanDecision, pick: string): RenderElement => {
+  const { Box, Text } = drawing.elements
+  const words = story.wordsPerDecisionSent[index] ?? ''
+
+  return (
+    <Box key={`decision-${index}-sent`} flexDirection="column">
+      <Text color="claude">{sentPickWords(decision, pick)}</Text>
+      {words !== '' && <Text color="claude">{yourWords(words)}</Text>}
+    </Box>
+  )
+}
+
+// Seen in another plugin at 46 columns: a button whose label wrapped drew inside itself, brackets above and below its
+// words. So a pick holds only its letter, and the option's words stay above it as markdown that wraps.
+type DecisionPick = { option: number | null; label: string; keyPart: string }
+
+const pickButton = (drawing: Drawing, { story, form, index }: PlanDecision, pick: DecisionPick): RenderElement => {
+  const { Button } = drawing.elements
+  const isPicked = decisionAnswerIn(form, index).option === pick.option
+
+  return (
+    <Button
+      key={`decision-${index}-pick-${pick.keyPart}`}
+      label={picked(isPicked, pick.label)}
+      onPress={() => drawing.actions.pickDecisionOption(story.id, index, pick.option)}
+    />
+  )
+}
+
+const PICK_OF_NONE: DecisionPick = { option: null, label: NONE_OF_THESE, keyPart: NO_OPTION }
+
+// One character, so A, B, C and none of these still share a row at 46 columns.
+const RECOMMENDED_MARK = '*'
+
+const pickOfOption = (option: DecisionOptionShown, optionIndex: number): DecisionPick => ({
+  option: optionIndex,
+  label: optionIndex === 0 ? `${option.letter}${RECOMMENDED_MARK}` : option.letter,
+  keyPart: option.letter,
+})
+
+const picksOf = (drawing: Drawing, planDecision: PlanDecision): RenderElement => {
+  const { Box } = drawing.elements
+  const { decision, index } = planDecision
+  const picks = [...decision.options.map(pickOfOption), PICK_OF_NONE]
+
+  return (
+    <Box key={`decision-${index}-picks`} flexDirection="row" flexWrap="wrap" columnGap={1}>
+      {picks.map(pick => pickButton(drawing, planDecision, pick))}
+    </Box>
+  )
+}
+
+// Enter keeps the words and never sends, as in every field on the board.
+const decisionWordsField = (drawing: Drawing, { story, form, index }: PlanDecision): RenderElement => {
+  const { Input } = drawing.elements
+
+  return (
+    <Input
+      key={`decision-${index}-words`}
+      label={`Your words on ${index + 1}, if any`}
+      value={decisionAnswerIn(form, index).words}
+      submitLabel={ENTER_KEEPS}
+      onInput={typed => void drawing.actions.typeDecisionWords(story.id, index, typed)}
+      onSubmit={typed => void drawing.actions.typeDecisionWords(story.id, index, typed)}
+    />
+  )
+}
+
+const answerOfDecision = (drawing: Drawing, planDecision: PlanDecision): RenderElement[] => {
+  const sentPick = planDecision.story.decisionPicksSent[planDecision.index]
+  if (sentPick !== undefined) return [sentAnswerOf(drawing, planDecision, sentPick)]
+
+  return [picksOf(drawing, planDecision), decisionWordsField(drawing, planDecision)]
+}
+
+const optionLines = (drawing: Drawing, option: DecisionOptionShown, index: number): RenderElement[] => {
+  const { Markdown } = drawing.elements
+  const keyOf = (lineIndex: number): string => `decision-${index}-option-${option.letter}${lineIndex === 0 ? '' : `-${lineIndex}`}`
+
+  return option.lines.map((line, lineIndex) => <Markdown key={keyOf(lineIndex)} text={line} />)
 }
 
 // A part like `retries: 2` is code, and a Text would show its backticks, so each line is drawn as markdown.
@@ -639,17 +733,15 @@ const decisionOf = (drawing: Drawing, planDecision: PlanDecision): RenderElement
   return (
     <Box key={`decision-${index}`} flexDirection="column">
       <Markdown key={`decision-${index}-question`} text={decision.question} />
-      {decision.recommended.map((line, lineIndex) => (
-        <Markdown key={`decision-${index}-recommended-${lineIndex}`} text={line} />
-      ))}
-      {decision.otherwise !== '' && <Markdown key={`decision-${index}-otherwise`} text={decision.otherwise} dimColor />}
+      {decision.options.flatMap(option => optionLines(drawing, option, index))}
       {answerOfDecision(drawing, planDecision)}
     </Box>
   )
 }
 
-// The chat holds the same numbered lines; this form is the easy way to write that one answer, sent as the person's message.
-// Real answers are rarely a bare pick, so the words field sits with the picks rather than under the whole plan.
+// The chat holds the same numbered lines; this form is the easy way to write that one answer, sent as the person's
+// message. Each decision has its own words, so this field is for the plan as a whole, and at the playback it is the
+// correction too.
 const decisionsForm = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement => {
   const { Box, Button, Input, Text } = drawing.elements
 
@@ -657,7 +749,7 @@ const decisionsForm = (drawing: Drawing, story: StoryDetail, form: PlanForm): Re
     <Box key="decisions-form" flexDirection="column" gap={1}>
       <Input
         key="decisions-words"
-        label={WORDS_WITH_THE_DECISIONS}
+        label={WORDS_ABOUT_THE_PLAN}
         value={form.id === story.id ? form.typed : ''}
         submitLabel={ENTER_KEEPS}
         onInput={typed => void drawing.actions.typePlanWords(story.id, typed)}
@@ -679,7 +771,7 @@ const decisionsForYouOf = (drawing: Drawing, story: StoryDetail, form: PlanForm)
       <Box key={DECISIONS_KEY} flexDirection="column" gap={1}>
         <Text bold>{DECISIONS_FOR_YOU}</Text>
         {story.decisionsForYou.map((decision, index) => decisionOf(drawing, { story, form, decision, index }))}
-        {isDecisionsSent(story) ? sentLines(drawing, 'decision-answers-sent', yourWords(story.decisionWordsSent)) : decisionsForm(drawing, story, form)}
+        {isDecisionsSent(story) ? sentLines(drawing, 'decision-answers-sent', aboutThePlanWords(story.decisionWordsSent)) : decisionsForm(drawing, story, form)}
       </Box>
     )
   )

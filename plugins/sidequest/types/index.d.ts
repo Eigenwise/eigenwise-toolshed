@@ -127,15 +127,24 @@ export type TicketDetail = {
   answerSentAt: string
 }
 
-// One open question as the plan view draws it, in the words the chat shows: the numbered question, the recommended
-// answer (one line, or a heading line and one line per part), and what the other answer costs, which may be empty.
-export type DecisionForYou = { question: string; recommended: string[]; otherwise: string }
+// One answer a decision offers, lettered: A is the recommended answer (one line, or a heading line and one line per
+// part), B and on the others, each drawn as one line like a waiting ticket's option. `answerWords` names it in the
+// answer that goes to the session.
+export type DecisionOptionShown = { letter: string; lines: string[]; answerWords: string }
+
+// One open question as the plan view draws it, in the words the chat shows: the numbered question and its options.
+export type DecisionForYou = { question: string; options: DecisionOptionShown[] }
 
 // `picked` is an answer's label, empty while none is; `ticked` holds indexes into the ticket's `alsoYours`.
 // `remarkSent` is the dim line drawn under a say field after its Send, empty until then and again once they type.
-export type TicketForm = { id: string; picked: string; ticked: number[]; showsWhole: boolean; typed: string; remarkSent: string }
+export type TicketForm = { id: string; picked: string; ticked: number[]; typed: string; remarkSent: string }
 
-export type PlanForm = { id: string; otherAnswers: number[]; typed: string; remarkSent: string }
+// What the person did with one decision of a plan: the option picked, by index, null for none of them, and their own
+// words on it. A decision with no entry takes its recommended answer, A, and no words.
+export type DecisionAnswer = { decision: number; option: number | null; words: string }
+
+// `typed` is what the person says about the plan as a whole, beside the decisions, or their correction at the playback.
+export type PlanForm = { id: string; answers: DecisionAnswer[]; typed: string; remarkSent: string }
 
 // One stop on the path a change runs through. `note` may be empty; `changed` marks a stop the change touches.
 export type PathStep = { what: string; file: string; line: number; note: string; changed?: true }
@@ -161,9 +170,12 @@ export type StoryDetail = {
   destinationRest: string
   takenByDefault: string[]
   proposedTickets: ProposedTicket[]
-  // What the person sent from the board on the decisions (per decision `recommended` or `other`, and their words) and
-  // on the playback, while it is with the session; else empty. The view then draws what was sent in place of the form.
+  // What the person sent from the board on the decisions (per decision the letter picked or `none`, and their words
+  // on each; their words on the plan as a whole) and on the playback, while it is with the session; else empty. The
+  // view then draws what was sent in place of the form. A plan answered before decisions had letters holds
+  // `recommended` or `other`, drawn as A or B.
   decisionPicksSent: string[]
+  wordsPerDecisionSent: string[]
   decisionWordsSent: string
   playbackAnswerSent: string
 }
@@ -184,7 +196,7 @@ declare module 'claude-code' {
       openTicket: Shaped<TicketDetail | null>
       // What the person picked and typed in a waiting ticket's form, kept apart so a redraw of the ticket keeps it until the send.
       ticketForm: Shaped<TicketForm>
-      // Which of a plan's decisions the person turned to the other answer; every other one takes the recommended.
+      // What the person picked and typed on a plan's decisions; a decision they left alone takes the recommended answer.
       planForm: Shaped<PlanForm>
       openStory: Shaped<StoryDetail | null>
       storiesToRead: Shaped<StoryToRead[]>
