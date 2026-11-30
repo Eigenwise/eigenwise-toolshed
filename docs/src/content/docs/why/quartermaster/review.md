@@ -17,7 +17,7 @@ Every Quartermaster proposal carries a check with a number. Review reads that nu
 /quartermaster:review
 ```
 
-Quartermaster also offers a review by itself, 3 sessions after an improvement landed, with one offer for every change that is due. What setup wrote, and a change you asked for directly, is never offered: it did not come from something Quartermaster counted going wrong. You can still ask for a review of one by name. It is one offer per session, at a real pause, it waits 3 days, then 6, then twice as long when ignored, and an offer starts nothing.
+Nothing offers it: you ask. An improvement is ready 3 sessions after it landed. What setup wrote, and a change you asked for directly, is left out: it did not come from something Quartermaster counted going wrong. You can still ask for a review of one by name.
 
 ## The ladder
 

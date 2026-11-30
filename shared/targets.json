@@ -3,6 +3,10 @@
     "plugins/sidequest/skills/plan/references/grilling.md",
     "plugins/quartermaster/skills/outfit/references/grilling.md"
   ],
+  "routing-presets.md": [
+    "plugins/sidequest/skills/setup/references/routing-presets.md",
+    "plugins/quartermaster/skills/outfit/references/routing-presets.md"
+  ],
   "result-contract.md": [
     "plugins/sidequest/skills/run/references/result-contract.md"
   ],

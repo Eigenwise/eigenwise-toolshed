@@ -9,6 +9,9 @@ export const REPEATED_FAILURE_DAYS = 2
 export const REPEATED_DENIALS = 4
 export const STILL_HAPPENING_DAYS = 7
 export const UNUSED_SKILL_DAYS = 30
+// Thirty quiet days with two sessions in them say nothing about a skill; ten sessions give it ten chances to be
+// wanted. A judgement, not a measurement.
+export const UNUSED_SKILL_MIN_SESSIONS = 10
 
 // A skill is judged unused over everything the evidence read reaches, so the two are one number.
 export const EVIDENCE_WINDOW_DAYS = UNUSED_SKILL_DAYS
@@ -139,15 +142,19 @@ const unusedSkillCandidate = (skill: string, windowStart: string, now: string): 
   sentence: `\`${skill}\` was installed and never used in ${UNUSED_SKILL_DAYS} days`,
 })
 
+const hadEnoughSessions = (history: SensedHistory): boolean =>
+  new Set(history.sessionFiles ?? []).size >= UNUSED_SKILL_MIN_SESSIONS
+
 /**
- * A fresh install has not had the chance to use anything yet, and a window
+ * A fresh install has not had the chance to use anything yet, a window
  * with no skill use at all more likely means skill sensing is switched off
- * than that every skill went unused, so neither is judged.
+ * than that every skill went unused, and a few sessions are too few chances,
+ * so none of them is judged.
  */
 export const unusedSkills = (history: SensedHistory, installedSkills: readonly string[], now: number): Candidate[] => {
   const windowStart = now - UNUSED_SKILL_DAYS * DAY_MS
   const exercised = exercisedSkillsSince(history.events, windowStart)
-  if (!history.reachesBeforeWindow || exercised.size === 0) return []
+  if (!history.reachesBeforeWindow || exercised.size === 0 || !hadEnoughSessions(history)) return []
 
   return installedSkills
     .filter(skill => !exercised.has(skill))

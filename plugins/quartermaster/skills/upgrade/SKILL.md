@@ -59,7 +59,7 @@ The home cleanup has its own question: `references/home.md`.
 node "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade-kept.mjs" --project "${CLAUDE_PROJECT_DIR}" --keep gateway --reason "<their reason>"
 ```
 
-`--keep` takes `gateway`, `open-tickets` or `memory-notes`. It writes `.claude/quartermaster/upgrade-kept.md`, which git never sees; every later scan lists it under Kept with the date and reason.
+`--keep` takes `gateway`, `open-tickets`, `memory-notes` or `custom-routing`. It writes `.claude/quartermaster/upgrade-kept.md`, which git never sees; every later scan lists it under Kept with the date and reason.
 
 ## 4. Do the steps for this shape
 

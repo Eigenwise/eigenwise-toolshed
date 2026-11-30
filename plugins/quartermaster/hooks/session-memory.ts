@@ -5,11 +5,11 @@ import { projectSlug } from './events'
 import { currentEvidence, firstDayOfWindow } from './evidence-tool'
 import type { EvidenceSources } from './evidence-tool'
 import { rejectedFingerprints } from './rejections'
-import { appendDayEvents, eventsByDay, keepRecordsOutOfGit, projectEventsDirectory, readChangesInTrial, readProposals, readRejections } from './store'
+import { appendDayEvents, eventsByDay, keepRecordsOutOfGit, projectEventsDirectory, readProposals, readRejections } from './store'
 import type { FileSystem, WrittenDayFiles } from './store'
 import { TurnBuffer } from './sensing'
-import { dueOffersOrNone } from './standing-due'
-import type { AppliedChange, Due } from './standing-due'
+import { draftDueProposal } from './drafting'
+import { seenBefore, updateFirstSeen } from './skills-first-seen'
 
 const WAITING_STATUSES: readonly string[] = ['draft', 'offered']
 
@@ -19,11 +19,14 @@ export const homeEventsDirectory = (home: string, cwd: string): string =>
 export const eventsDirectoryFor = (home: string | undefined, cwd: string): string =>
   home === undefined || home === '' ? projectEventsDirectory(cwd) : homeEventsDirectory(home, cwd)
 
-/** Impressions sit with the events, outside the project, so offering never writes into someone's repository. */
+/** Impressions sit with the events, outside the project, so a press in the pane never writes into someone's repository. */
 export const impressionsPathFor = (home: string | undefined, cwd: string): string =>
   `${eventsDirectoryFor(home, cwd)}/impressions.jsonl`
 
-export type Published = { waiting: number; candidates: Candidate[]; due: Due[] }
+export type Published = { waiting: number; candidates: Candidate[] }
+
+/** Where a session's draft and the day's agreement go, worked out from the home folder by the caller. */
+export type DraftingPlaces = { impressionsPath: string; draftsDirectory: string }
 
 /**
  * What one session keeps between hooks: the sensed events not yet written,
@@ -35,7 +38,7 @@ export class SessionMemory {
   private window: SensedEvent[] = []
   private reachesBeforeWindow = false
   private sessionFiles: readonly string[] = []
-  private changesInTrial: AppliedChange[] = []
+  private skillsThereAllWindow: readonly string[] = []
   private rejected = new Set<string>()
   private readonly writtenDayFiles: WrittenDayFiles = new Map()
 
@@ -53,33 +56,44 @@ export class SessionMemory {
       cwd: this.cwd,
       eventsDirectory: this.eventsDirectory,
       pending: [],
-      installedSkills: this.installedSkills,
+      installedSkills: this.skillsThereAllWindow,
       now,
     }
   }
 
+  // With no home folder the events sit in the project, beside files a team commits.
+  private async keepProjectEventsOutOfGit(): Promise<void> {
+    if (this.eventsDirectory === projectEventsDirectory(this.cwd)) await keepRecordsOutOfGit(this.files, this.cwd).catch(() => undefined)
+  }
+
   async load(now: number): Promise<Published> {
+    await this.keepProjectEventsOutOfGit()
+    const firstSeen = await updateFirstSeen(this.files, this.eventsDirectory, this.installedSkills, new Date(now).toISOString().slice(0, 10))
+    this.skillsThereAllWindow = seenBefore(firstSeen, this.installedSkills, firstDayOfWindow(now))
     const evidence = await currentEvidence(this.sources(now))
     this.window = [...evidence.history.events]
     this.reachesBeforeWindow = evidence.history.reachesBeforeWindow
     this.sessionFiles = evidence.history.sessionFiles ?? []
-    this.changesInTrial = await readChangesInTrial(this.files, this.cwd).catch(() => [])
     this.rejected = rejectedFingerprints(await readRejections(this.files, this.cwd))
 
     return this.published(now)
   }
 
+  private candidates(now: number): Candidate[] {
+    const history = { events: this.window, reachesBeforeWindow: this.reachesBeforeWindow, sessionFiles: this.sessionFiles }
+
+    return withoutRejected(detectCandidates(history, this.skillsThereAllWindow, now), this.rejected)
+  }
+
   async published(now: number): Promise<Published> {
     const { proposals } = await readProposals(this.files, this.cwd)
-    const candidates = withoutRejected(detectCandidates(
-      { events: this.window, reachesBeforeWindow: this.reachesBeforeWindow },
-      this.installedSkills,
-      now,
-    ), this.rejected)
 
-    const due = dueOffersOrNone({ events: this.window, sessionFiles: this.sessionFiles, candidates, proposals, changes: this.changesInTrial, now })
+    return { waiting: proposals.filter(proposal => WAITING_STATUSES.includes(proposal.status)).length, candidates: this.candidates(now) }
+  }
 
-    return { waiting: proposals.filter(proposal => WAITING_STATUSES.includes(proposal.status)).length, candidates, due }
+  /** Called once, when the session starts: the candidates are already in memory, so it adds no read per tool call. */
+  draftDueProposal(now: number, places: DraftingPlaces): Promise<string | undefined> {
+    return draftDueProposal({ files: this.files, cwd: this.cwd, candidates: this.candidates(now), sessionTag: this.sessionTag, now, ...places })
   }
 
   async refreshRejections(now: number): Promise<Published> {

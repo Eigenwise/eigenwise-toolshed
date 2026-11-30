@@ -24,6 +24,18 @@ test('the story tool says how a decision gives more than two options', () => {
   expect(schema).toContain('lettered A, B, C')
 })
 
+test('the story tool says how to give a fork, a join and a second caller, in the path field the cap does not measure', () => {
+  const schema = JSON.stringify(TICKET_TOOL.inputSchema)
+
+  expect(schema).toContain(
+    'Where the code splits, write each branch whole before the next one, and give the first stop of each later branch from: the number of the stop it splits from, 1 being the first. A stop where branches join, or a function with two callers, gets from with the number of each stop that leads to it, and the second caller gets an empty list. Leave from out everywhere else.',
+  )
+  expect(schema).toContain('else in one column where each stop that does not follow the one above says where it comes from')
+  expect(schema).toContain('"from":{"type":"array","items":{"type":"integer"}')
+  expect(schema).toContain('as an empty list to another start')
+  expect(TICKET_TOOL.description.length).toBeLessThanOrEqual(LONGEST_DESCRIPTION)
+})
+
 test('a board with the longest allowed prefix still has descriptions that fit', () => {
   const lengths = lengthsByName(sidequestToolsOn(boardIdsOf(LONGEST_BOARD_PREFIX)))
 

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, RenderElement, ToolCallResult } from 'claude-code'
 
-import type { BoardCard, FinishedAgentDetail, PlanForm, StoryDetail, TicketDetail } from '../../types'
+import type { BoardCard, FinishedAgentDetail, PlanForm, RoutedKind, StoryDetail, TicketDetail } from '../../types'
 import {
   NO_PLAN_FORM,
   NO_TICKET_FORM,
@@ -50,7 +50,8 @@ import { NO_STORIES } from '../pieces-of-work'
 import { proposedTicketsOf, withoutProposedTickets } from '../proposed-tickets'
 import { replyWithBoardPlaced } from '../chat-ending'
 import type { ChatEnding } from '../chat-ending'
-import { idsOfLastBoardRead, readBoard, readBoardConfig, readStoriesAndCheckout, readStory, readTicket, writeBoardDecision } from '../store'
+import { NO_PROVIDERS, routedKindsOf } from '../routing'
+import { idsOfLastBoardRead, readBoard, readBoardConfig, readProviders, readStoriesAndCheckout, readStory, readTicket, writeBoardDecision } from '../store'
 import type { BoardChange, BoardLocation } from '../store'
 import { inIdOrder, minuteStamp, oneLine, withChangedTickets } from '../tickets'
 import type { Story, Ticket } from '../tickets'
@@ -100,6 +101,7 @@ const openStory = atom({ plugin: 'sidequest', key: 'openStory' } as const, null,
 const ticketForm = atom({ plugin: 'sidequest', key: 'ticketForm' } as const, NO_TICKET_FORM, { shape: 'ticket-form-4' })
 const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-5' })
 const storiesToOpen = atom({ plugin: 'sidequest', key: 'storiesToRead' } as const, [], { shape: 'stories-to-read-3' })
+const routingInForce = atom({ plugin: 'sidequest', key: 'routing' } as const, [], { shape: 'routing-2' })
 const boardSummary = atom({ plugin: 'sidequest', key: 'summary' } as const, { needsYou: 0, ready: 0, doing: 0, review: 0 })
 const agentRuns = atom({ plugin: 'sidequest', key: 'runs' } as const, {})
 const liveAgents = atom({ plugin: 'sidequest', key: 'agents' } as const, {}, { shape: 'live-agents-2' })
@@ -124,10 +126,10 @@ type HumanWriteOf = (ticket: Ticket, stamp: string) => HumanWrite | undefined
 
 const storyOf = (ticket: Ticket, stories: readonly Story[]): Story | undefined => stories.find(story => story.id === ticket.story)
 
-const refreshedDetail = (detail: TicketDetail | null, tickets: readonly Ticket[], stories: readonly Story[]): TicketDetail | null => {
+const refreshedDetail = (detail: TicketDetail | null, tickets: readonly Ticket[], stories: readonly Story[], routing: readonly RoutedKind[]): TicketDetail | null => {
   const ticket = detail ? tickets.find(one => one.id === detail.id) : undefined
 
-  return ticket ? ticketDetail(ticket, storyOf(ticket, stories)) : null
+  return ticket ? ticketDetail(ticket, storyOf(ticket, stories), routing) : null
 }
 
 const changedProposedIn = (detail: StoryDetail): Set<string> => new Set(detail.proposedTickets.filter(ticket => ticket.changed).map(ticket => ticket.id))
@@ -142,19 +144,22 @@ const refreshedStory = (detail: StoryDetail | null, stories: readonly Story[], t
 
 export async function showTickets($: EngineInterface, tickets: readonly Ticket[]): Promise<BoardCard[]> {
   const location = await boardLocation($)
-  const [config, lookup, storiesAndCheckout, now] = await Promise.all([
+  const [config, lookup, storiesAndCheckout, now, providers] = await Promise.all([
     readBoardConfig($, location),
     activityLookupOn($, tickets).catch(() => NOTHING_LOOKED_UP),
     readStoriesAndCheckout($, location).catch(() => NO_STORIES),
     $.clock.now(),
+    readProviders($).catch(() => NO_PROVIDERS),
   ])
   const openWork = withoutProposedTickets(tickets, storiesAndCheckout.stories)
   const workAround = { ...storiesAndCheckout, touched: ticketsTouchedThisSession() }
   const cards = boardCards(openWork, config, plainWorkAt(lookup, lookup.lookedAt), workAround, agentWritesOf(lookup))
+  const routing = routedKindsOf(config, providers, openWork.map(ticket => ticket.category))
   await publishSummary($, tickets, storiesAndCheckout.stories)
   await update($, cardsOnBoard, () => cards)
+  await update($, routingInForce, () => routing)
   await update($, whatYouCouldDo, () => whatThePersonCouldDo(openWork))
-  await update($, openTicket, detail => refreshedDetail(detail, tickets, storiesAndCheckout.stories))
+  await update($, openTicket, detail => refreshedDetail(detail, tickets, storiesAndCheckout.stories, routing))
   await update($, storiesToOpen, () => storiesToRead(storiesAndCheckout.stories, tickets, now))
   await update($, openStory, detail => refreshedStory(detail, storiesAndCheckout.stories, tickets))
 
@@ -174,8 +179,8 @@ async function storyOfTicket($: EngineInterface, location: BoardLocation, ticket
 async function showTicketDetail($: EngineInterface, id: string): Promise<void> {
   const location = await boardLocation($)
   const ticket = await readTicket($, location, id)
-  const story = await storyOfTicket($, location, ticket)
-  await update($, openTicket, () => (ticket ? ticketDetail(ticket, story) : null))
+  const [story, routing] = await Promise.all([storyOfTicket($, location, ticket), read($, routingInForce)])
+  await update($, openTicket, () => (ticket ? ticketDetail(ticket, story, routing) : null))
 }
 
 async function closeTicketDetail($: EngineInterface): Promise<void> {
@@ -446,7 +451,7 @@ async function boardActivity($: EngineInterface): Promise<BoardActivity> {
 const SURFACE_WITH_A_MAIN_VIEW = 'terminal'
 
 async function paneContent($: EngineInterface, columns: number, surface?: string): Promise<PaneContent> {
-  const [cards, running, work, finished, worktrees, showsIntro, youCould, stories, now] = await Promise.all([
+  const [cards, running, work, finished, worktrees, showsIntro, youCould, stories, routing, now] = await Promise.all([
     read($, cardsOnBoard),
     runningRows($),
     read($, sessionWork),
@@ -455,9 +460,10 @@ async function paneContent($: EngineInterface, columns: number, surface?: string
     read($, showsBoardIntro),
     read($, whatYouCouldDo),
     read($, storiesToOpen),
+    read($, routingInForce),
     $.clock.now(),
   ])
-  const facts = { sessionWork: work, finishedAgents: finished, leftoverWorktreeLines: worktrees, showsIntro, whatYouCouldDo: youCould, storiesToRead: stories }
+  const facts = { sessionWork: work, finishedAgents: finished, leftoverWorktreeLines: worktrees, showsIntro, whatYouCouldDo: youCould, storiesToRead: stories, routing }
 
   return { cards: cards ?? [], running, ...facts, touchedHere: ticketsTouchedThisSession(), columns, now, hasMainView: surface === SURFACE_WITH_A_MAIN_VIEW }
 }
@@ -567,10 +573,10 @@ async function placeFirstPath($: EngineInterface, storyId: string | undefined): 
   if (storyId !== undefined) await $.ui.place({ id: placedPathId(storyId) }).catch(() => undefined)
 }
 
-async function drawPlacedPath($: EngineInterface, storyId: string, elements: CodePathElements): Promise<RenderElement | false> {
+async function drawPlacedPath($: EngineInterface, storyId: string, elements: CodePathElements, columns: number | undefined): Promise<RenderElement | false> {
   const story = await readStory($, await boardLocation($), storyId)
 
-  return story ? pathDrawing(elements, story.path) : false
+  return story ? pathDrawing(elements, story.path, columns) : false
 }
 
 function paneActions($: EngineInterface): BoardPaneActions {
@@ -698,7 +704,7 @@ export const registerViews = (on: On): void => {
 
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {
     const storyId = storyOfPlacedPath(e.props)
-    const drawing = storyId === undefined ? false : await drawPlacedPath($, storyId, $.ui.resolve(e))
+    const drawing = storyId === undefined ? false : await drawPlacedPath($, storyId, $.ui.resolve(e), e.viewport?.columns)
 
     return drawing === false ? next(e) : drawing
   }).catch(($, e, next) => next(e))

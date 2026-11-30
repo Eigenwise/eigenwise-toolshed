@@ -41,6 +41,8 @@ import { wordsChangedAfterTheYesLine } from './saying-yes-to'
 import { decisionLetter, MOST_OTHER_OPTIONS, optionsOverOtherCostsLine } from './decisions-for-you'
 import type { DecisionOption, OpenQuestion } from './decisions-for-you'
 import type { Excerpt, PathStep } from '../types'
+import { readsBackAsWritten } from './code-path'
+import { fromOfStepRecord, pathLinkChangeNotes, pathLinkNotes, pathLinkProblems } from './path-links'
 import { inputProblems, isTextList, refusalOf, textOf } from './tool-input'
 import type { FieldTable, InputShape, JsonRecord, ToolAnswer } from './tool-input'
 import { nowWaitingNote, waitingAroundWrite } from './waiting-view'
@@ -115,7 +117,12 @@ const operationProblems = (operation: unknown, index: number, ids: IdsOnBoard): 
   const name = operation.op
   if (!isOperationName(name)) return [`${label}: op "${String(name)}" is not one of ${OPERATION_NAMES.join(', ')}`]
 
-  return [...inputProblems(operation, OPERATION_SHAPES[name](operation, ids), ['op']), ...questionOptionProblems(operation)].map(problem => `${label} (${name}): ${problem}`)
+  return [
+    ...inputProblems(operation, OPERATION_SHAPES[name](operation, ids), ['op']),
+    ...questionOptionProblems(operation),
+    ...pathLinkProblems(operation.path),
+    ...pathReadBackProblems(operation.path),
+  ].map(problem => `${label} (${name}): ${problem}`)
 }
 
 export const ticketPatchFrom = (operation: JsonRecord): TicketPatch => {
@@ -214,13 +221,23 @@ const numberOr = (record: JsonRecord, key: string): number => {
   return typeof value === 'number' ? value : 0
 }
 
-const pathStepFrom = (value: unknown): PathStep => {
+const pathStepFrom = (value: unknown, index: number): PathStep => {
   const record = isRecord(value) ? value : {}
 
   const step = { what: oneLine(textOr(record, 'what', '')), file: textOr(record, 'file', ''), line: numberOr(record, 'line'), note: oneLine(textOr(record, 'note', '')) }
 
-  return record.changed === true ? { ...step, changed: true } : step
+  return { ...step, ...(record.changed === true ? { changed: true } : {}), ...fromOfStepRecord(record.from, index) }
 }
+
+const readBackProblem = (step: PathStep, index: number): string[] =>
+  readsBackAsWritten(step)
+    ? []
+    : [
+        `path: stop ${index + 1} (file "${step.file}") would not read back from the story file as written, and every "from" below it would then count one stop off. A stop needs a file name on one line with at most one level of balanced parentheses, and a whole line number; keep "(name:number)" out of the end of what`,
+      ]
+
+const pathReadBackProblems = (path: unknown): string[] =>
+  Array.isArray(path) ? path.flatMap((value, index) => readBackProblem(pathStepFrom(value, index), index)) : []
 
 const excerptFrom = (value: unknown): Excerpt => {
   const record = isRecord(value) ? value : {}
@@ -453,7 +470,11 @@ const putWrittenStory = (working: Working, story: Story, operation: JsonRecord, 
   const written = applyStoryPatch(story, patch, working.stamp)
   putStory(working, written, done)
   if (patch.inShort) working.notes.push(...longShortVersionNote(written))
-  working.notes.push(...optionsOverOtherCostsLine(numbersWithOptionsAndOtherCosts(operation)))
+  working.notes.push(
+    ...optionsOverOtherCostsLine(numbersWithOptionsAndOtherCosts(operation)),
+    ...pathLinkNotes(operation.path),
+    ...pathLinkChangeNotes(story.path, patch.path),
+  )
   noteWhatTheStoryWriteCarried(working, story, patch)
 }
 

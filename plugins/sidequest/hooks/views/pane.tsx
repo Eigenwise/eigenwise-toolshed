@@ -5,7 +5,7 @@ import { DECISIONS_FOR_YOU, NO_OPTION, NONE_OF_THESE } from '../decisions-for-yo
 import { NOTHING_LEFT_TO_BUILD, YES_BUILD_IT } from '../human-answers'
 import { decisionAnswerIn, isEveryProposedTicketDropped, proposedTicketAnswerIn } from './answer-form'
 import { pressWords, ticketPresses, widgetCounts } from './board-view'
-import { ASIDE_GAP, cutToColumns, fittedRow, readingScrollCue, storyScrollCue, withScrollCue } from './pane-sections'
+import { ASIDE_GAP, cutToColumns, fittedRow, RAIL, readingScrollCue, storyScrollCue, withScrollCue } from './pane-sections'
 import type { PaneLine, RowPress, ScrollWindow, SectionRow, SectionTone } from './pane-sections'
 import { CHANGED_STEP, excerptsDrawing, pathDrawing } from './code-path-drawing'
 
@@ -106,7 +106,6 @@ const aboutThePlanWords = (words: string): string => (words === '' ? '' : `About
 export const DECISIONS_KEY = 'decisions-for-you'
 
 // One idea carries the pane: each section hangs its rows off a rail in the colour of its state.
-const RAIL = '┃ '
 const TONE_COLORS: Record<SectionTone, Color> = { live: 'claude', waiting: 'warning', plain: 'text', dim: 'inactive' }
 const VIEW_BUTTON_WIDTH = '[ View ]'.length + 1
 
@@ -265,9 +264,27 @@ const listLine = (drawing: Drawing, line: ListLine, key: string): RenderElement 
     : listButton(drawing, line.text, 'set-aside', drawing.actions.showSetAside)
 }
 
+type RouteLine = Extract<PaneLine, { kind: 'route' }>
+
+// The model sits in a column of its own width, so the work under each model starts in one place on every surface.
+const routeLine = (drawing: Drawing, line: RouteLine, key: string): RenderElement => {
+  const { Box, Text } = drawing.elements
+
+  return (
+    <Box key={key} flexDirection="row">
+      <Text color={TONE_COLORS.dim}>{RAIL}</Text>
+      <Box width={line.modelWidth} flexShrink={0}>
+        <Text>{line.model}</Text>
+      </Box>
+      <Text wrap="truncate-end">{line.categories}</Text>
+    </Box>
+  )
+}
+
 const paneLine = (drawing: Drawing, line: PaneLine, index: number): RenderElement => {
   const key = `line-${index}`
   if (line.kind === 'row') return sectionRow(drawing, line, key)
+  if (line.kind === 'route') return routeLine(drawing, line, key)
   if (isTextLine(line)) return textLine(drawing, line, key)
 
   return listLine(drawing, line, key)
@@ -850,7 +867,7 @@ const inShortOf = (drawing: Drawing, story: StoryDetail): RenderElement | false 
 
 const planReading = (drawing: Drawing, story: StoryDetail): (RenderElement | false)[] => [
   destinationOf(drawing, story),
-  pathDrawing(drawing.elements, story.path),
+  pathDrawing(drawing.elements, story.path, drawing.columns),
   analysisOf(drawing, story),
   excerptsDrawing(drawing.elements, story.excerpts),
 ]
@@ -1012,7 +1029,7 @@ const playbackParts = (drawing: Drawing, story: StoryDetail, form: PlanForm): (R
   yesAfterTheTicketsOf(drawing, story, form),
   alreadyDecidedOf(drawing, story.decided),
   inShortOf(drawing, story),
-  pathDrawing(drawing.elements, story.path),
+  pathDrawing(drawing.elements, story.path, drawing.columns),
   analysisOf(drawing, story),
   excerptsDrawing(drawing.elements, story.excerpts),
 ]

@@ -45,7 +45,7 @@ claude plugin install quartermaster@eigenwise-toolshed --scope local
 
    | Section | What it proposes |
    | --- | --- |
-   | Plugins | Only the Toolshed plugins that fit: Sidequest, Codebase Mapper and Live Rules. Installed ones are left alone. In a solo project it installs them at project scope (`--scope project`, which writes the committed `.claude/settings.json`). In a team project it installs for you only (`--scope local`). Sidequest's model routing works as it ships; `/sidequest:setup` changes it. It never offers Observability: you switch that on yourself. |
+   | Plugins | Only the Toolshed plugins that fit: Sidequest, Codebase Mapper and Live Rules. Installed ones are left alone. In a solo project it installs them at project scope (`--scope project`, which writes the committed `.claude/settings.json`). In a team project it installs for you only (`--scope local`). Once Sidequest is loaded, it shows the model routing table and asks one question, balanced, thrifty or maximum quality. Balanced changes nothing. It never offers Observability: you switch that on yourself. |
    | Rules | A rule only for a convention the code or your history shows. |
    | Permissions | An allow rule only for a command you approved by hand many times and never denied. |
    | Codebase map | For a real codebase, an offer to build the map. |

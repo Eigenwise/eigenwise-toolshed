@@ -19,7 +19,7 @@ const card = (fields: Partial<ProposalCard>): ProposalCard => ({
 test('a proposal reads as what it would do, and only the text form carries its id', () => {
   expect(proposalInWords(card({}))).toBe('Add a rule: no floating promises')
   expect(proposalInWords(card({ kind: 'permission', target: '`npm run lint`' }))).toBe('Let Claude run `npm run lint` without asking')
-  expect(proposalInWords(card({ kind: 'retire', target: 'old-skill' }))).toBe('Remove unused: old-skill')
+  expect(proposalInWords(card({ kind: 'retire', target: 'old-skill' }))).toBe('Retire unused: old-skill')
   expect(proposalInWords(card({ kind: 'something-new', target: 'x' }))).toBe('something-new: x')
   expect(proposalLine(card({}))).toBe('P-0003 Add a rule: no floating promises')
 })

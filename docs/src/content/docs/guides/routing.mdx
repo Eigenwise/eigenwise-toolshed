@@ -104,7 +104,18 @@ Only you start setup. Claude never starts it by itself.
 
 ## Seeing what is in force
 
-Ask Claude to show the routing. It reads the board's `routing` view, which prints one line per category:
+The board pane shows it under **Routing**, near the bottom: each model and effort with the kinds of work it runs, and the line `Change it in the chat or with /sidequest:setup`. The lines go from light work to heavy: by model, haiku to fable, then by effort.
+
+```text
+sonnet, low     explore, quick
+sonnet, medium  build
+opus, high      research, hard, debug,
+                review, outside-code
+```
+
+A ticket nobody has worked on yet says its kind of work and the model it is routed to, like `build work routed to sonnet at medium effort`. Once an agent of its own ran it, the view says the model that agent ran on and the effort it asked for, like `hard work ran on opus, high effort asked`: `CLAUDE_CODE_EFFORT_LEVEL` can override the effort without a trace. A ticket the session built inline, started by hand, or that only had a review agent names no model.
+
+You can also ask Claude to show the routing. It reads the board's `routing` view, which prints one line per category:
 
 ```text
 explore: scout, tier light, sonnet/low. Find and explain how existing code works.

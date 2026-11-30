@@ -17,7 +17,6 @@ import {
   handledWithinWindow,
   inboxText,
   projectNameOf,
-  noticedCandidates,
   proposalCard,
   proposalFingerprint,
   refusalInWords,
@@ -25,30 +24,16 @@ import {
   typedLine,
 } from './inbox'
 import type { Candidate, ProposalCard, Records, SkillRun } from './inbox'
-import {
-  candidateToOffer,
-  isRealPause,
-  isStandingOffer,
-  offerToast,
-  skillAnswersOffer,
-  standingFingerprint,
-  standingToOffer,
-  standingToast,
-} from './offer'
-import type { TurnEnd } from './offer'
 import { inboxPane } from './inbox-pane'
 import type { InboxActions } from './inbox-pane'
 
 const PANE = 'quartermaster'
-const OFFER_TOAST_MS = 10_000
 
 const recordsRef = { plugin: 'quartermaster', key: 'records' } as const
 const viewRef = { plugin: 'quartermaster', key: 'view' } as const
 const pressProblemRef = { plugin: 'quartermaster', key: 'pressProblem' } as const
 const reasonRef = { plugin: 'quartermaster', key: 'rejectionReason' } as const
-const offerRef = { plugin: 'quartermaster', key: 'offer' } as const
 const candidatesRef = { plugin: 'quartermaster', key: 'candidates' } as const
-const dueRef = { plugin: 'quartermaster', key: 'due' } as const
 
 function filesOf($: EngineInterface): FileSystem {
   return {
@@ -253,53 +238,6 @@ function actionsFor($: EngineInterface): InboxActions {
   }
 }
 
-async function markOfferReviewed($: EngineInterface): Promise<void> {
-  const { value: offer } = await $.state.get(offerRef)
-  if (offer === undefined || offer.isReviewed || isStandingOffer(offer.fingerprint)) return
-  await logImpression($, offer.fingerprint, 'review')
-  await $.state.set(offerRef, { ...offer, isReviewed: true })
-}
-
-async function agentStatuses($: EngineInterface): Promise<string[]> {
-  return (await $.agent.list().catch(() => [])).map(agent => agent.status)
-}
-
-async function showOffer($: EngineInterface, fingerprint: string, text: string): Promise<void> {
-  $.ui.toast(text, { timeoutMs: OFFER_TOAST_MS })
-  await $.state.set(offerRef, { fingerprint, isReviewed: false })
-  await logImpression($, fingerprint, 'shown').catch(() => undefined)
-}
-
-type OfferText = { fingerprint: string; text: string }
-
-async function offerToShow($: EngineInterface, records: Records): Promise<OfferText | undefined> {
-  const { files, cwd, impressionsPath, now } = await workspaceOf($)
-  const impressions = await readImpressions(files, cwd, impressionsPath)
-  const standing = standingToOffer((await $.state.get(dueRef)).value ?? [], impressions, now)
-  if (standing !== undefined) return { fingerprint: standingFingerprint(standing), text: standingToast(standing) }
-  const candidate = candidateToOffer(noticedCandidates(await currentCandidates($), records), impressions, now)
-
-  return candidate === undefined ? undefined : { fingerprint: candidate.fingerprint, text: offerToast(candidate) }
-}
-
-async function isOpenForOffer($: EngineInterface, turn: TurnEnd): Promise<boolean> {
-  return (await $.state.get(offerRef)).value === undefined && isRealPause(turn, await agentStatuses($))
-}
-
-async function offerOnce($: EngineInterface, turn: TurnEnd, records: Records): Promise<void> {
-  if (!(await isOpenForOffer($, turn))) return
-  const offer = await offerToShow($, records)
-  if (offer !== undefined) await showOffer($, offer.fingerprint, offer.text)
-}
-
-/** The person typed the skill the offer named: that answers it, so it is not logged as ignored. */
-export async function noteSkillRun($: EngineInterface, skill: string): Promise<void> {
-  const { value: offer } = await $.state.get(offerRef)
-  if (offer === undefined || offer.isReviewed || !skillAnswersOffer(skill, offer.fingerprint)) return
-  await logImpression($, offer.fingerprint, 'review')
-  await $.state.set(offerRef, { ...offer, isReviewed: true })
-}
-
 /** Called by the core once it has published, so the inbox reads this session's candidates. */
 export async function startInbox($: EngineInterface): Promise<void> {
   await $.command.register({
@@ -311,22 +249,12 @@ export async function startInbox($: EngineInterface): Promise<void> {
 }
 
 /** Called by the core after a main-loop turn, once this turn's candidates are published. */
-export async function offerAtPause($: EngineInterface, turn: TurnEnd, eventsProblem?: string): Promise<void> {
+export async function refreshAtTurnEnd($: EngineInterface, eventsProblem?: string): Promise<void> {
   writeProblem = eventsProblem
-  await offerOnce($, turn, await refreshRecords($))
-}
-
-/** An offer the person never opened is evidence the next offer should wait. */
-export async function logIgnoredOffer($: EngineInterface): Promise<void> {
-  const { value: offer } = await $.state.get(offerRef)
-  if (offer !== undefined && !offer.isReviewed) {
-    await logImpression($, offer.fingerprint, 'ignored')
-    await $.state.set(offerRef, { ...offer, isReviewed: true })
-  }
+  await refreshRecords($)
 }
 
 async function openInbox($: EngineInterface): Promise<CommandRunResult> {
-  await markOfferReviewed($)
   await $.state.set(viewRef, {})
   await $.state.set(pressProblemRef, '')
   forgetStoredProposals()
