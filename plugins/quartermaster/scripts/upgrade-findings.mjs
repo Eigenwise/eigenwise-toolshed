@@ -605,7 +605,11 @@ const categoriesWithNoV2Default = (board) =>
 const TIER_OF_CLAUDE_MODEL = { haiku: "light", sonnet: "standard", opus: "deep", fable: "top" };
 const TIER_WITHOUT_A_CLAUDE_ROUTE = "standard";
 
-const tierOfClaudeModel = (model) => TIER_OF_CLAUDE_MODEL[String(model).toLowerCase()];
+// An old route may name any model, also one spelled like a property every object has ("constructor").
+function tierOfClaudeModel(model) {
+  const name = String(model).toLowerCase();
+  return Object.hasOwn(TIER_OF_CLAUDE_MODEL, name) ? TIER_OF_CLAUDE_MODEL[name] : undefined;
+}
 
 const NO_OLD_ROUTE = {};
 
@@ -631,20 +635,37 @@ export function readyCategoryLine(board, name) {
   return `${JSON.stringify(name)}: { ${fields} }`;
 }
 
+const DEFAULT_TIER_ROUTES = {
+  light: { model: "sonnet", effort: "low" },
+  standard: { model: "sonnet", effort: "medium" },
+  deep: { model: "opus", effort: "high" },
+  top: { model: "fable", effort: "high" },
+};
+
+// Sidequest drops a tier without a string model and a string effort and runs its default, so the line shows what really runs.
+const isUsableTier = (tier) => tier !== null && typeof tier === "object" && typeof tier.model === "string" && typeof tier.effort === "string";
+
+export function plannedRouteLine(board, name, currentTiers = {}) {
+  const tier = tierOfRoute((board.profile?.routes ?? []).find((candidate) => candidate.category === name) ?? NO_OLD_ROUTE);
+  const route = isUsableTier(currentTiers[tier]) ? currentTiers[tier] : DEFAULT_TIER_ROUTES[tier];
+  return `${JSON.stringify(name)}: ${tier} tier, ${route.model} ${route.effort}`;
+}
+
 // A category counts as written only when the project's board file has one of that name.
 function routingStillToWrite(board, currentCategories) {
   return categoriesWithNoV2Default(board).filter((category) => !currentCategories.includes(category));
 }
 
-function customRoutingLeftover(board, currentCategories) {
+function customRoutingLeftover(board, currentCategories, currentTiers) {
   const names = categoriesWithNoV2Default(board);
   if (names.length === 0) return [];
   const missing = routingStillToWrite(board, currentCategories);
   if (missing.length === 0) {
     return [{ kind: "custom-routing", where: names.join(", "), verdict: KEEP, why: "written into .sidequest/board.json already" }];
   }
-  const why = "write each line under categories in .sidequest/board.json, exactly as printed";
-  return [{ kind: "custom-routing", where: missing.join(", "), verdict: CONVERT, why, readyLines: missing.map((name) => readyCategoryLine(board, name)) }];
+  const why = "show the person each category to be written with its model, write nothing before their yes; then write each line under categories in .sidequest/board.json, exactly as printed";
+  const plannedRoutes = missing.map((name) => plannedRouteLine(board, name, currentTiers));
+  return [{ kind: "custom-routing", where: missing.join(", "), verdict: CONVERT, why, plannedRoutes, readyLines: missing.map((name) => readyCategoryLine(board, name)) }];
 }
 
 // The older board wrote false; a row an earlier version of it wrote may hold 0.
@@ -658,11 +679,11 @@ function sharedCheckoutLeftover(board, currentWorktrees) {
   return [{ kind: "shared-checkout", where, verdict: CONVERT, why, readyLines: ['"worktrees": false'] }];
 }
 
-export function boardLeftovers(board, currentCategories = [], currentWorktrees = undefined) {
+export function boardLeftovers(board, currentCategories = [], currentWorktrees = undefined, currentTiers = {}) {
   if (!board.isPresent || board.unreadable !== undefined) return [];
   return [
     ...openTicketLeftover(board),
-    ...customRoutingLeftover(board, currentCategories),
+    ...customRoutingLeftover(board, currentCategories, currentTiers),
     ...sharedCheckoutLeftover(board, currentWorktrees),
     ...otherProviderLeftover(board.profile?.routes ?? []),
   ];
@@ -695,6 +716,7 @@ const QUESTION_RULES = [
   { id: "open-tickets", applies: (leftovers) => leftovers.some(isOpenTicketsUnanswered) },
   { id: "deletions", applies: (leftovers) => leftovers.some(isOnDeletionList) },
   { id: "the-move", applies: (leftovers) => leftovers.some(isTheMoveStillToDo) },
+  { id: "routing-categories", applies: (leftovers) => leftovers.some((leftover) => leftover.kind === "custom-routing" && leftover.verdict === CONVERT) },
   { id: "committed-change", applies: (leftovers) => leftovers.some((leftover) => leftover.isCommittedChange === true) },
 ];
 
@@ -706,7 +728,7 @@ export function questionsFor(shape, leftovers) {
 }
 
 // What the person can settle by keeping it, so a later scan lists it as kept instead of asking again.
-export const KEPT_ON_ANSWER_SUBJECTS = ["gateway", "memory-notes", "open-tickets"];
+export const KEPT_ON_ANSWER_SUBJECTS = ["gateway", "memory-notes", "open-tickets", "custom-routing"];
 
 const answerSubjectOf = (leftover) => leftover.answerSubject ?? (leftover.followsHomeAnswer === true ? "gateway" : leftover.kind);
 
@@ -722,7 +744,8 @@ export function keptOnAnswer(leftover, keptAnswers) {
   const subject = answerSubjectOf(leftover);
   const answer = KEPT_ON_ANSWER_SUBJECTS.includes(subject) ? keptAnswers[subject] : undefined;
   if (answer === undefined) return leftover;
-  return { ...leftover, verdict: KEEP, why: keptWhy(subject, answer), keptOnAnswer: answer };
+  // Lines to write, printed under Kept, would read as a step still to take after the person said no to it.
+  return { ...leftover, plannedRoutes: [], readyLines: [], verdict: KEEP, why: keptWhy(subject, answer), keptOnAnswer: answer };
 }
 
 const THIS_PROJECT = "this project";
@@ -752,7 +775,7 @@ export function projectLeftovers(facts) {
     ...trackedLocalSettingsNote(facts),
     ...projectFileLeftovers(facts),
     ...instructionLeftovers(facts.instructionFiles),
-    ...boardLeftovers(facts.board, facts.currentCategories ?? [], facts.currentWorktrees),
+    ...boardLeftovers(facts.board, facts.currentCategories ?? [], facts.currentWorktrees, facts.currentTiers ?? {}),
   ].map((leftover) => keptOnAnswer(leftover, facts.keptAnswers ?? {}));
   return all.map((leftover) => ({ ...leftover, isStillToDo: isThisPersonsWork(leftover), isOnDeletionList: isOnDeletionList(leftover) }));
 }

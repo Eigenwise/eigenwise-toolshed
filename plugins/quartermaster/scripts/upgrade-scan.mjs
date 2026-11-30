@@ -195,6 +195,8 @@ const recordOrEmpty = (value) => (value !== null && typeof value === "object" ? 
 
 const currentBoardCategories = (project) => Object.keys(recordOrEmpty(readJsonOrEmpty(join(project, ".sidequest", "board.json")).categories));
 
+const currentBoardTiers = (project) => recordOrEmpty(readJsonOrEmpty(join(project, ".sidequest", "board.json")).tiers);
+
 const currentBoardWorktrees = (project) => recordOrEmpty(readJsonOrEmpty(join(project, ".sidequest", "board.json")).settings).worktrees;
 
 function queryOrEmpty(database, sql, ...parameters) {
@@ -362,6 +364,7 @@ export function readProjectFacts(project, configDirectory) {
     olderWorktreeFolder: readOlderWorktreeFolder(configDirectory, project, git.linkedWorktrees),
     currentCategories: currentBoardCategories(project),
     currentWorktrees: currentBoardWorktrees(project),
+    currentTiers: currentBoardTiers(project),
     board: readOlderBoard(join(configDirectory, "sidequest", "sidequest.db"), olderBoardSlug(project)),
   };
 }
@@ -533,6 +536,7 @@ const QUESTION_WORDS = {
   "open-tickets": "what to do with the open tickets on the old board",
   deletions: "one yes for the list of what gets deleted",
   "the-move": `one yes for the move from the earlier name ${EARLIER_NAME_OF_THIS_VERSION}, its commands and the files it rewrites shown in the same message`,
+  "routing-categories": "write the categories listed under will write, each with its model, into .sidequest/board.json (recommended: yes); on a no they are left out and tickets that used them run as ordinary build work on the standard tier",
   "committed-change": (project) => COMMITTED_CHANGE_WORDS[project.isTeam ? "team" : "solo"],
   "home-deletions": "one yes or no per home group, in the home cleanup's own run (never on a project's yes), the board database offered as an archive to keep",
 };
@@ -543,6 +547,7 @@ const leftoverLines = (leftovers) =>
   leftovers.flatMap((leftover) => [
     `  ${leftover.verdict.padEnd(8)}${leftover.where}`,
     `          ${leftover.why}`,
+    ...(leftover.plannedRoutes ?? []).map((line) => `          will write ${line}`),
     ...(leftover.readyLines ?? []).map((line) => `            ${line}`),
   ]);
 

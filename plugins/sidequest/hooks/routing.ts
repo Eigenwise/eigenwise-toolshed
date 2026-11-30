@@ -1,6 +1,6 @@
 import { isRecord, TURNS_OFF_UNROUTED } from './board-config'
 import type { BoardIds } from './board-ids'
-import type { SidequestRun } from '../types'
+import type { RoutedKind, SidequestRun } from '../types'
 import type { AgentRole, BoardConfig, BoardSettings, Tier } from './board-config'
 import type { Ticket } from './tickets'
 
@@ -108,6 +108,26 @@ export const resolveRoute = (category: string, config: BoardConfig, providers: P
     ...modelForTier(definition.tier, tier, providers),
   }
 }
+
+const kindOfRoute = (category: string, route: Route): RoutedKind => ({ category, model: shortModelName(route.model), effort: route.effort })
+
+// Start runs a ticket whose category has no route as the fallback category, so that is what it is shown running as.
+const runsAsFallback = (category: string, config: BoardConfig, providers: Providers): RoutedKind[] => {
+  const fallback = fallbackCategoryOf(config)
+  const route = fallback === undefined ? undefined : resolveRoute(fallback, config, providers)
+
+  return route === undefined ? [] : [{ ...kindOfRoute(category, route), runsAs: route.category }]
+}
+
+const routedKindOf = (category: string, config: BoardConfig, providers: Providers): RoutedKind[] => {
+  const route = resolveRoute(category, config, providers)
+
+  return route === undefined ? runsAsFallback(category, config, providers) : [kindOfRoute(category, route)]
+}
+
+// The board's categories, then any a ticket names that the board does not have.
+export const routedKindsOf = (config: BoardConfig, providers: Providers, ticketCategories: readonly string[]): RoutedKind[] =>
+  [...new Set([...Object.keys(config.categories), ...ticketCategories])].flatMap(category => routedKindOf(category, config, providers))
 
 export const DEFAULT_CATEGORY = 'build'
 
@@ -218,6 +238,28 @@ export const spawnOnTicketOf = (tickets: readonly Ticket[], agentId: string): Sp
   tickets.flatMap(ticket => spawnsOnTicket(ticket, agentId)).at(-1)
 
 export const shortModelName = (model: string): string => CLAUDE_ALIASES.find(alias => model.includes(alias)) ?? model
+
+export type RunOnTicket = { category: string; model: string; effort: string }
+
+// The model is the one the host resolved, so it is what really ran. The effort is what follows the last slash, since a
+// provider's model id may hold a slash of its own.
+const RUN_SPAWN_LINE = /^\S+ agent \S+ (\S+) requested \S+\/(\S+) resolved (\S+?)\.?(?:\s|$)/
+
+const runOfSpawnLine = (line: string): RunOnTicket[] => {
+  const [, category, effort, model] = RUN_SPAWN_LINE.exec(line) ?? []
+
+  return category === undefined || effort === undefined || model === undefined ? [] : [{ category, effort, model }]
+}
+
+// Spawns that check a ticket's work, logged on the same ticket, are not the run that did it. On a ticket that is
+// itself a review or an outside-code pass, that spawn is its own run.
+const CHECKS_OF_THE_WORK = ['review', 'outside-code']
+
+const isOwnRunOf = (ticket: Ticket, run: RunOnTicket): boolean =>
+  run.category === ticket.category || !CHECKS_OF_THE_WORK.includes(run.category)
+
+export const lastOwnRunOf = (ticket: Ticket): RunOnTicket | undefined =>
+  ticket.log.flatMap(runOfSpawnLine).filter(run => isOwnRunOf(ticket, run)).at(-1)
 
 const rerouteFacts = (count: number, model: string, category: string): string =>
   `${count} untagged ${count === 1 ? 'agent' : 'agents'} ran on ${shortModelName(model)}, the ${category} route.`

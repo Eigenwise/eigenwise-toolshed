@@ -67,3 +67,18 @@ test('offers logged in the project before impressions moved still count', async 
 
   expect(impressions.map(impression => impression.kind)).toEqual(['ignored'])
 })
+
+test('with no home folder the records land in the project behind its ignore file, and with one the project gets none', async () => {
+  const projectEvents = '/repo/.claude/quartermaster/events'
+  const inProject = memoryDisk(() => false)
+  await new SessionMemory(inProject.files, '/repo', projectEvents, ['deploy-notes'], 'abc').load(NOW)
+
+  expect(inProject.disk.has(`${projectEvents}/skills-first-seen.json`)).toBe(true)
+  expect(inProject.disk.get('/repo/.claude/quartermaster/.gitignore')).toContain('*')
+
+  const inHome = memoryDisk(() => false)
+  await new SessionMemory(inHome.files, '/repo', HOME_EVENTS, ['deploy-notes'], 'abc').load(NOW)
+
+  expect(inHome.disk.has(`${HOME_EVENTS}/skills-first-seen.json`)).toBe(true)
+  expect([...inHome.disk.keys()].some(path => path.startsWith('/repo/'))).toBe(false)
+})

@@ -2,7 +2,15 @@ import { expect, test } from 'claude-code/testing'
 
 import { fingerprintOf } from './detectors'
 import { failureSignature } from './events'
-import { canMove, nextProposalId, parseProposal, proposalProblems, serializeProposal } from './proposals'
+import {
+  cameFromACandidate,
+  canMove,
+  nextProposalId,
+  parseProposal,
+  proposalProblems,
+  serializeProposal,
+  settledFingerprints,
+} from './proposals'
 import type { Proposal } from './proposals'
 import { parseRejections, serializeRejections, withRejections } from './rejections'
 
@@ -54,6 +62,28 @@ test('a failure whose text has a comma still gives a fingerprint a proposal can 
 
   expect(fingerprint).toBe('fix:read: error: enoent: no such file or directory open')
   expect(proposalProblems({ ...PROPOSAL, evidence: [fingerprint] })).toEqual([])
+})
+
+test('a proposal on file answers its fingerprints, and one closed as already handled only within its window', async () => {
+  const now = Date.parse('2026-11-16T10:00:00.000Z')
+  const handled = (answered: string | undefined): Proposal => ({
+    ...PROPOSAL,
+    status: 'handled',
+    created: '2026-08-30',
+    ...(answered === undefined ? {} : { answered }),
+  })
+
+  expect([...settledFingerprints([PROPOSAL], now)].sort()).toEqual(['fix:bash: npm run', 'script:npm run', 'script:npm run build:docs'])
+  expect(settledFingerprints([handled('2026-11-10')], now).has('script:npm run')).toBe(true)
+  expect(settledFingerprints([handled('2026-09-02')], now).size).toBe(0)
+  expect(settledFingerprints([handled(undefined)], now).size).toBe(0)
+  expect(settledFingerprints([{ ...handled('2026-09-02'), status: 'declined' }], now).has('script:npm run')).toBe(true)
+})
+
+test('only a proposal whose evidence holds a candidate fingerprint came from a candidate', async () => {
+  expect(cameFromACandidate({ evidence: [] })).toBe(false)
+  expect(cameFromACandidate({ evidence: ['found-installed:quartermaster'] })).toBe(false)
+  expect(cameFromACandidate({ evidence: ['permission:bash: npm test'] })).toBe(true)
 })
 
 test('the next id follows the highest one on disk', async () => {

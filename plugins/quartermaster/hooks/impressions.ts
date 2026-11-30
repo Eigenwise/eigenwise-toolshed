@@ -35,7 +35,7 @@ export const mayOfferNow = (fingerprint: string, impressions: readonly Impressio
   return timing.kind === 'now' || (timing.kind === 'after' && now >= timing.at)
 }
 
-/** Pressing Later takes the line out of sight until the wait it started is over, where an ignored toast only delays the next toast. */
+/** Pressing Later takes the line out of sight until the wait it started is over; an ignored line in an older file never did. */
 export const isSetAsideForNow = (fingerprint: string, impressions: readonly Impression[], now: number): boolean =>
   impressions.some(impression => impression.fingerprint === fingerprint && impression.kind === 'not-now') &&
   !mayOfferNow(fingerprint, impressions, now)

@@ -108,7 +108,7 @@ const VERB_BEFORE_TARGET: Record<string, string> = {
   plugin: 'Install plugin:',
   routing: 'Change which model does:',
   script: 'Add a script for:',
-  retire: 'Remove unused:',
+  retire: 'Retire unused:',
   upstream: 'Report a problem in:',
   docs: 'Write down:',
 }

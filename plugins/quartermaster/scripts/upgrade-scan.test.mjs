@@ -279,7 +279,7 @@ describe("the upgrade scan on made-up trees", () => {
     assert.match(reviewRefs.where, /^3 refs under .*: 2 merged/);
     assert.deepEqual(report.project.routing.lines, ["coding.hard: opus high", "review-audit: elsewhere-large xhigh, fallback sonnet high", "docs-writing: sonnet high"]);
     assert.deepEqual(findLeftover(report, "custom-routing")[0].readyLines, ['"docs-writing": { "tier": "standard", "role": "worker", "description": "Was docs-writing." }']);
-    assert.deepEqual(report.project.questions, ["open-tickets", "deletions"]);
+    assert.deepEqual(report.project.questions, ["open-tickets", "deletions", "routing-categories"]);
   });
 
   test("a key of a plugin this version has is never a leftover, whatever plugin name or file", () => {
@@ -333,7 +333,7 @@ describe("the upgrade scan on made-up trees", () => {
     assert.match(plan, /upgrade-quiet-projects\.mjs/);
     assert.match(plan, /Shape: solo project/);
     assert.match(plan, /Old routes \(my profile\)/);
-    assert.match(plan, /Questions for the person \(2\)/);
+    assert.match(plan, /Questions for the person \(3\)/);
     assert.match(plan, /\/reload-plugins/);
     assert.equal(JSON.parse(runScan(home, projects.solo, "--json")).project.shape, "solo");
   });
@@ -831,6 +831,70 @@ describe("routing lines the run can write", () => {
     assert.deepEqual(routing.readyLines, ['"docs": { "tier": "standard", "role": "worker", "description": "Was docs." }']);
     const written = classifyProject(factsWith(board(), ["docs", "lookup"]));
     assert.deepEqual(written.leftovers.map((leftover) => `${leftover.kind} ${leftover.verdict}`), ["custom-routing keep"]);
+  });
+
+  test("the plan lists each category to be written with its model, before any line to write, and takes the model from the board file's tiers when it has them", () => {
+    const planFor = (currentTiers) =>
+      renderPlan({ installedProjects: [], project: classifyProject({ ...factsWith(board(), []), currentTiers }), home: classifyHomeForPlan() });
+    const plan = planFor({});
+    assert.match(plan, /will write "docs": standard tier, sonnet medium/);
+    assert.match(plan, /will write "lookup": light tier, sonnet low/);
+    assert.ok(plan.indexOf('will write "docs"') < plan.indexOf('"docs": {'));
+    assert.match(planFor({ standard: { model: "opus", effort: "max" } }), /will write "docs": standard tier, opus max/);
+  });
+
+  test("a tier of the board file without a string model and a string effort shows the default Sidequest runs, and the default tiers are these", () => {
+    const planFor = (currentTiers) =>
+      renderPlan({ installedProjects: [], project: classifyProject({ ...factsWith(board(), []), currentTiers }), home: classifyHomeForPlan() });
+    assert.match(planFor({ standard: { model: "opus" } }), /will write "docs": standard tier, sonnet medium/);
+    assert.match(planFor({ standard: { model: "opus", effort: 3 } }), /will write "docs": standard tier, sonnet medium/);
+    const everyTier = board({ projectCategories: ["a", "b", "c", "d"], profile: { name: "p", source: "user", routes: [
+      { category: "a", model: "haiku", effort: "low" }, { category: "b", model: "sonnet", effort: "low" },
+      { category: "c", model: "opus", effort: "low" }, { category: "d", model: "fable", effort: "low" },
+    ] } });
+    const plan = renderPlan({ installedProjects: [], project: classifyProject(factsWith(everyTier, [])), home: classifyHomeForPlan() });
+    for (const line of ['"a": light tier, sonnet low', '"b": standard tier, sonnet medium', '"c": deep tier, opus high', '"d": top tier, fable high']) {
+      assert.ok(plan.includes(`will write ${line}`), line);
+    }
+  });
+
+  test("a category name with a colon is quoted so the line reads one way", () => {
+    const colon = board({ projectCategories: ["a: b"] });
+    assert.match(renderPlan({ installedProjects: [], project: classifyProject(factsWith(colon, [])), home: classifyHomeForPlan() }), /will write "a: b": /);
+  });
+
+  test("the question about writing the categories is listed when there is something to write, with its recommended answer and what a no does, and absent when there is not", () => {
+    const toWrite = classifyProject(factsWith(board(), []));
+    assert.ok(toWrite.questions.includes("routing-categories"));
+    const plan = renderPlan({ installedProjects: [], project: toWrite, home: classifyHomeForPlan() });
+    assert.match(plan, /Questions for the person.*recommended: yes.*ordinary build work on the standard tier/);
+    const written = classifyProject(factsWith(board(), ["docs", "lookup"]));
+    assert.equal(written.questions.includes("routing-categories"), false);
+  });
+
+  test("a no to writing the categories can be recorded, and then reads as kept with nothing asked and the project moved", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "quartermaster-upgrade-routing-no-"));
+    try {
+      const recorded = runKept(["--project", scratch, "--keep", "custom-routing", "--reason", "no own categories here"], scratch, "2026-11-20");
+      assert.equal(recorded.exitCode, 0);
+      assert.equal(existsSync(join(scratch, KEPT_RECORD)), true);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+    const kept = classifyProject({ ...factsWith(board(), []), keptAnswers: { "custom-routing": { date: "2026-11-20", reason: "no own categories here" } } });
+    assert.deepEqual(kept.leftovers.map((leftover) => `${leftover.kind} ${leftover.verdict} ${leftover.isStillToDo}`), ["custom-routing keep false"]);
+    assert.match(kept.leftovers[0].why, /^kept on 2026-11-20 on the person's answer: no own categories here$/);
+    assert.equal(kept.questions.includes("routing-categories"), false);
+    assert.equal(kept.shape, "moved");
+    const plan = renderPlan({ installedProjects: [], project: kept, home: classifyHomeForPlan() });
+    assert.match(plan, /kept on 2026-11-20 on the person's answer: no own categories here/);
+    assert.doesNotMatch(plan, /will write|"tier":/);
+  });
+
+  test("an old route on a model spelled like a property every object has still prints a line", () => {
+    const odd = board({ projectCategories: ["docs"], profile: { name: "my profile", source: "user", routes: [{ category: "docs", model: "constructor", effort: "high" }] } });
+    const plan = renderPlan({ installedProjects: [], project: classifyProject(factsWith(odd, [])), home: classifyHomeForPlan() });
+    assert.match(plan, /will write "docs": standard tier, sonnet medium/);
   });
 
   test("any other category in the board file does not count as written", () => {

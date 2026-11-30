@@ -54,7 +54,7 @@ They are what the candidates are counted from. One line per event: a permission 
 
 A failed shell call is named after the command that failed. A call you rejected, and a search that found nothing, are not failures. A fix is offered only for an error of your setup that comes back, like a command not found. A failing test, lint or build is never offered a fix.
 
-The records are yours. They are never committed and never sent anywhere, and Claude does not see them unless a skill asks for the counts. Each time an offer is shown, one line goes into `impressions.jsonl` beside them, so an ignored offer backs off.
+The records are yours. They are never committed and never sent anywhere, and Claude does not see them unless a skill asks for the counts. When you press Later or Ignore on something it noticed, one line goes into `impressions.jsonl` beside them, so it stays quiet about it.
 
 ## The five jobs
 
@@ -86,10 +86,4 @@ Two more skills support these. `/quartermaster:apply` makes one approved change.
 
 ## One real example
 
-You run `npm run build:thumbs` by hand, day after day. At a quiet moment a small notice appears:
-
-```text
-Quartermaster: ran `npm run build:thumbs` by hand 14 times over 3 days. Type /quartermaster to see a fix.
-```
-
-You type `/quartermaster`. The inbox lists it under "Noticed in this project". You open it and press **Draft a fix**. A proposal appears with the exact script to add and how to remove it. You press **Approve**. A few sessions later Quartermaster offers a [review](/why/quartermaster/review/), and it tells you whether you stopped typing the command.
+You run `npm run build:thumbs` by hand, day after day. You type `/quartermaster`. The inbox lists it under "Noticed in this project": "ran `npm run` by hand 14 times over 3 days". You open it and press **Draft a fix**. A proposal appears with the exact script to add and how to remove it. You press **Approve**. A few sessions later a [review](/why/quartermaster/review/) tells you whether you stopped typing the command.

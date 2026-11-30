@@ -1,6 +1,6 @@
 ---
 name: resupply
-description: Run a Quartermaster resupply round. Use when asked what would make this work easier, after an accepted Quartermaster offer, or for one named candidate.
+description: Run a Quartermaster resupply round. Use when asked what would make this work easier, after Draft a fix in /quartermaster, or for one named candidate.
 argument-hint: "[candidate fingerprint]"
 ---
 
@@ -8,7 +8,7 @@ argument-hint: "[candidate fingerprint]"
 
 Find what this workspace is short of and draft at most three proposals for it. Proposals go to the `/quartermaster` inbox. Nothing is applied here: the human approves in `/quartermaster` and the `apply` skill makes the change.
 
-Quartermaster offers a resupply round in a toast at a pause once 15 sessions, on 7 days, and 30 snags have piled up since the last one and a candidate has no proposal yet. The offer only names this skill and starts nothing.
+Nothing offers this skill. A person asks for it, or presses Draft a fix on a line in `/quartermaster`. Quartermaster's own code drafts some proposals without it, with no model: at a session's start, at most one new one a day on the machine, from a template for its kind. Only a project or user skill nobody ran in 30 days has a template: one `skillOverrides` entry in `.claude/settings.local.json`. A command typed by hand (only its first two words are kept), a repeated error and a blocked command stay candidates for this skill. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says.
 
 If an argument was given, it is one candidate fingerprint. Work on that candidate only.
 
@@ -42,7 +42,7 @@ Create each with `mcp__quartermaster__proposal`, `operation: create`:
 
 - `kind`: `skill`, `skill-improvement`, `rule`, `permission`, `setting`, `plugin`, `routing`, `script`, `retire`, `upstream` or `docs`
 - `target`: the one file, setting, plugin or command it changes, on one line
-- `evidence`: the candidate fingerprints behind it. With no candidate behind it (a missing measurement, an area explored from scratch every time, a rule to retire), one fingerprint of your own that names what it rests on, in plain words with no backticks, commas or brackets, like `measure:build time`: a proposal with no fingerprint never counts as a round and is never offered for review
+- `evidence`: the candidate fingerprints behind it. With no candidate behind it (a missing measurement, an area explored from scratch every time, a rule to retire), one fingerprint of your own that names what it rests on, in plain words with no backticks, commas or brackets, like `measure:build time`: a proposal with no fingerprint never counts as an improvement and is never judged by review
 - `expect`: a countable check on one line, such as "`npm run build:x` typed by hand per 5 sessions" or "`release-notes` skill invocations in the next 5 sessions"
 - `baseline`: that count today, a number
 - `body`: what, why, the exact diff or command, and the one-step rollback
