@@ -79,6 +79,17 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export const isHandledPastItsWindow = (proposal: Pick<Proposal, 'answered' | 'created'> & { status: string }, now: number): boolean =>
   proposal.status === 'handled' && Date.parse(proposal.answered ?? proposal.created) <= now - EVIDENCE_WINDOW_DAYS * DAY_MS
 
+const FOUND_INSTALLED_EVIDENCE = 'found-installed:'
+
+/**
+ * Only a proposal drafted from a candidate is an improvement round's work and has a count to judge later. Setup's
+ * records have no candidate behind them, whatever their kind: outfit left the evidence empty, and the
+ * found-installed script wrote only its own `found-installed:` fingerprint. A change a person asked for directly
+ * has none either.
+ */
+export const cameFromACandidate = (proposal: Pick<Proposal, 'evidence'>): boolean =>
+  proposal.evidence.some(fingerprint => !fingerprint.startsWith(FOUND_INSTALLED_EVIDENCE))
+
 const ID_DIGITS = 4
 
 export const proposalId = (number: number): string => `P-${String(number).padStart(ID_DIGITS, '0')}`

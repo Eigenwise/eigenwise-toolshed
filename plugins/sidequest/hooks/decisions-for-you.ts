@@ -1,17 +1,37 @@
-import type { DecisionForYou } from '../types'
+import type { DecisionAnswer, DecisionForYou, DecisionOptionShown } from '../types'
 
-// `recommended` holds one part per line: an answer with several parts is a short list.
-export type OpenQuestion = { question: string; recommended: string; otherCosts: string }
+// One of the other answers to a decision, in the shape a waiting ticket's options take.
+export type DecisionOption = { label: string; gets: string; costs: string }
+
+// `recommended` holds one part per line: an answer with several parts is a short list. It is always option A. The
+// other answers are `options` when the session listed them, else the one `otherCosts` names, which plans written
+// before there were options carry.
+export type OpenQuestion = { question: string; recommended: string; otherCosts: string; options?: DecisionOption[] }
 
 export const DECISIONS_FOR_YOU = 'Decisions for you'
 
 const RECOMMENDED = 'Recommended:'
-const OTHERWISE = 'Otherwise:'
 const OTHER_COSTS = 'The other answer costs:'
+const OPTION_LINE = /^Option [A-Z]:\s*(.*)$/
+const GETS = 'Gets:'
+const COSTS = 'Costs:'
 const LIST_ITEM = '- '
 const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+// What is kept as the pick of a decision the person answered in their own words alone.
+export const NO_OPTION = 'none'
+export const NONE_OF_THESE = 'none of these'
+export const THE_RECOMMENDED_ANSWER = 'the recommended answer'
+const RECOMMENDED_OPTION = 0
+
+export const answerToDecision = (answers: readonly DecisionAnswer[], decision: number): DecisionAnswer =>
+  answers.find(answer => answer.decision === decision) ?? { decision, option: RECOMMENDED_OPTION, words: '' }
+
+export const isRecommendedAlone = (answer: DecisionAnswer): boolean => answer.option === RECOMMENDED_OPTION && answer.words.trim() === ''
 
 const countWord = (count: number): string => NUMBER_WORDS[count] ?? String(count)
+
+export const decisionLetter = (index: number): string => LETTERS[index] ?? String(index + 1)
 
 export const recommendedParts = (question: OpenQuestion): string[] =>
   question.recommended
@@ -19,32 +39,62 @@ export const recommendedParts = (question: OpenQuestion): string[] =>
     .map(part => part.trim())
     .filter(part => part !== '')
 
+export const otherOptionsOf = (question: OpenQuestion): DecisionOption[] => {
+  if ((question.options ?? []).length > 0) return question.options ?? []
+
+  return question.otherCosts === '' ? [] : [{ label: question.otherCosts, gets: '', costs: '' }]
+}
+
 // Seen in real runs: every part came back in backticks, prose too (`default "exclude" (today's behaviour)`, a one-line
 // `Leave it out of PAY-41.`). Which part reads as code cannot be told from its characters, so the session marks it.
 const recommendedLines = (question: OpenQuestion): string[] => {
   const parts = recommendedParts(question)
-  if (parts.length <= 1) return [`${RECOMMENDED} ${parts[0] ?? ''}`]
+  if (parts.length <= 1) return [`A. ${RECOMMENDED} ${parts[0] ?? ''}`]
 
-  return [RECOMMENDED, ...parts.map(part => `${LIST_ITEM}${part}`)]
+  return [`A. ${RECOMMENDED}`, ...parts.map(part => `${LIST_ITEM}${part}`)]
 }
 
-const otherwiseLine = (question: OpenQuestion): string => (question.otherCosts === '' ? '' : `${OTHERWISE} ${question.otherCosts}`)
+const sentence = (text: string): string => (text.trim() === '' ? '' : `${text.trim().replace(/\.+$/, '')}.`)
+
+// The same words a waiting ticket draws an option in, so a decision reads like a ticket's question.
+const optionWords = (option: DecisionOption): string => {
+  const costs = option.costs.trim() === '' ? '' : `${COSTS} ${sentence(option.costs)}`
+  const said = [sentence(option.gets), costs].filter(part => part !== '').join(' ')
+
+  return said === '' ? option.label : `${option.label}: ${said}`
+}
+
+const LONG_ANSWER = 80
+const FIRST_SENTENCE = /^.*?[.!?](?=\s|$)/
+
+// Seen in a real run: each decision went out as "not" plus its whole recommended text, about 150 words of which 25
+// were the person's. The session has every option's text, so the answer names one by its label, a long one by its
+// first sentence.
+export const answerWordsOf = (label: string): string => {
+  const text = label.replace(/\s+/g, ' ').trim()
+
+  return (text.length > LONG_ANSWER ? (FIRST_SENTENCE.exec(text)?.[0] ?? text) : text).replace(/[.!?]+$/, '')
+}
+
+const otherOptionShown = (option: DecisionOption, index: number): DecisionOptionShown => ({
+  letter: decisionLetter(index + 1),
+  lines: [`${decisionLetter(index + 1)}. ${optionWords(option)}`],
+  answerWords: answerWordsOf(option.label),
+})
 
 export const decisionForYou = (question: OpenQuestion, index: number): DecisionForYou => ({
   question: `${index + 1}. ${question.question}`,
-  recommended: recommendedLines(question),
-  otherwise: otherwiseLine(question),
+  options: [{ letter: decisionLetter(0), lines: recommendedLines(question), answerWords: THE_RECOMMENDED_ANSWER }, ...otherOptionsOf(question).map(otherOptionShown)],
 })
 
 export const decisionsForYouLines = (questions: readonly OpenQuestion[]): DecisionForYou[] => questions.map(decisionForYou)
 
 // Seen in a real run: a question with its answer on one line read as a dense paragraph. In the chat each part is a list
 // line of its own, so no renderer joins them.
-const chatLinesOf = (decision: DecisionForYou): string[] => [
-  decision.question,
-  ...decision.recommended.map((line, index) => (index === 0 ? `   ${LIST_ITEM}${line}` : `     ${line}`)),
-  ...(decision.otherwise === '' ? [] : [`   ${LIST_ITEM}${decision.otherwise}`]),
-]
+const chatLinesOfOption = (option: DecisionOptionShown): string[] =>
+  option.lines.map((line, index) => (index === 0 ? `   ${LIST_ITEM}${line}` : `     ${line}`))
+
+const chatLinesOf = (decision: DecisionForYou): string[] => [decision.question, ...decision.options.flatMap(chatLinesOfOption)]
 
 const headingFor = (count: number): string => `${countWord(count)} ${count === 1 ? 'decision' : 'decisions'} for you`
 
@@ -55,13 +105,22 @@ const whatYesTakes = (count: number): string => {
   return `yes takes all ${countWord(count).toLowerCase()} recommended answers`
 }
 
+const answerExample = (questions: readonly OpenQuestion[]): string => {
+  const withChoice = questions.findIndex(question => otherOptionsOf(question).length > 0)
+
+  return withChoice === -1 ? '1A' : `${withChoice + 1}B`
+}
+
+const howToAnswer = (questions: readonly OpenQuestion[]): string =>
+  `Answer with a number and a letter, like ${answerExample(questions)}, and your own words after it if you like, or a number and your words alone. Or ${whatYesTakes(questions.length)}.`
+
 export const chatBlockOf = (questions: readonly OpenQuestion[]): string =>
   [
     headingFor(questions.length),
     '',
     ...decisionsForYouLines(questions).flatMap(chatLinesOf),
     '',
-    `Answer by number, or ${whatYesTakes(questions.length)}. The reasoning for each is in the plan on the board (/board opens it).`,
+    `${howToAnswer(questions)} The reasoning for each is in the plan on the board (/board opens it).`,
   ].join('\n')
 
 const fileRecommendedLines = (question: OpenQuestion): string[] => {
@@ -71,10 +130,18 @@ const fileRecommendedLines = (question: OpenQuestion): string[] => {
   return [`   ${RECOMMENDED}`, ...parts.map(part => `   ${LIST_ITEM}${part}`)]
 }
 
+// One line per part, so a label that is code with a colon in it reads back as written.
+const fileOptionLines = (option: DecisionOption, index: number): string[] => [
+  `   Option ${decisionLetter(index + 1)}: ${option.label}`,
+  ...(option.gets === '' ? [] : [`   ${GETS} ${option.gets}`]),
+  ...(option.costs === '' ? [] : [`   ${COSTS} ${option.costs}`]),
+]
+
 const fileEntryOf = (question: OpenQuestion, index: number): string[] => [
   `${index + 1}. ${question.question}`,
   ...fileRecommendedLines(question),
   ...(question.otherCosts === '' ? [] : [`   ${OTHER_COSTS} ${question.otherCosts}`]),
+  ...(question.options ?? []).flatMap(fileOptionLines),
 ]
 
 export const decisionsForYouSection = (questions: readonly OpenQuestion[]): string => questions.flatMap(fileEntryOf).join('\n')
@@ -83,10 +150,25 @@ const afterLabel = (line: string, label: string): string | undefined => (line.st
 
 const withPart = (recommended: string, part: string): string => (recommended === '' ? part : `${recommended}\n${part}`)
 
+const fillInLastOption = (options: DecisionOption[], line: string): void => {
+  const last = options.at(-1)
+  if (last === undefined) return
+  last.gets = afterLabel(line, GETS) ?? last.gets
+  last.costs = afterLabel(line, COSTS) ?? last.costs
+}
+
+const fillInOption = (question: OpenQuestion, line: string): void => {
+  const label = OPTION_LINE.exec(line)?.[1]
+  const options = question.options ?? []
+  if (label !== undefined) question.options = [...options, { label: label.trim(), gets: '', costs: '' }]
+  else fillInLastOption(options, line)
+}
+
 const fillIn = (question: OpenQuestion, line: string): void => {
   if (line.startsWith(LIST_ITEM)) question.recommended = withPart(question.recommended, line.slice(LIST_ITEM.length).trim())
   question.recommended = afterLabel(line, RECOMMENDED) ?? question.recommended
   question.otherCosts = afterLabel(line, OTHER_COSTS) ?? question.otherCosts
+  fillInOption(question, line)
 }
 
 const readLine = (questions: OpenQuestion[], line: string): void => {
@@ -103,14 +185,27 @@ export const openQuestionsFrom = (sectionText: string): OpenQuestion[] => {
   return questions
 }
 
-const OTHER_COSTS_ASK = 'patch questions with what the other answer is and what it costs, so the person sees what turning it down means.'
+const OTHER_COSTS_ASK = 'patch questions with otherCosts for one other answer, or options for several, so the person sees what turning it down means.'
 
 // Seen in a real run: no decision said what the other answer costs, so the person saw only one side of each.
 export const missingOtherCostsLine = (questions: readonly OpenQuestion[]): string => {
-  const numbers = questions.flatMap((question, index) => (question.otherCosts === '' ? [index + 1] : []))
+  const numbers = questions.flatMap((question, index) => (otherOptionsOf(question).length === 0 ? [index + 1] : []))
   if (numbers.length === 0) return ''
 
   return numbers.length === 1
-    ? `Question ${numbers[0]} has no otherCosts (written anyway): ${OTHER_COSTS_ASK}`
-    : `Questions ${numbers.join(', ')} have no otherCosts (written anyway): ${OTHER_COSTS_ASK}`
+    ? `Question ${numbers[0]} has no other answer (written anyway): ${OTHER_COSTS_ASK}`
+    : `Questions ${numbers.join(', ')} have no other answer (written anyway): ${OTHER_COSTS_ASK}`
 }
+
+const BOTH_GIVEN = 'the options are drawn as B and on, and otherCosts was left out.'
+
+export const optionsOverOtherCostsLine = (numbers: readonly number[]): string[] => {
+  if (numbers.length === 0) return []
+
+  return numbers.length === 1
+    ? [`Question ${numbers[0]} has both options and otherCosts (written anyway): ${BOTH_GIVEN}`]
+    : [`Questions ${numbers.join(', ')} have both options and otherCosts (written anyway): ${BOTH_GIVEN}`]
+}
+
+// A is the recommended answer, so B to Z are what is left for the others: past Z an option has no letter to be picked by.
+export const MOST_OTHER_OPTIONS = LETTERS.length - 1

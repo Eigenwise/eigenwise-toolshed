@@ -42,15 +42,21 @@ export function parseFrontmatterLines(lines, firstLineNumber = 2) {
   return data;
 }
 
+const APPLY_BY_ENTRY_KIND = {
+  blank: (data, openKey) => openKey,
+  item: appendListItem,
+  continuation: appendContinuation,
+};
+
+function continuesOpenBlock(openKey, line) {
+  return openKey?.kind === "block" && (line.trim() === "" || INDENTED_TEXT_LINE.test(line));
+}
+
 function applyLine(data, openKey, line, lineNumber) {
-  if (openKey?.kind === "block" && (line.trim() === "" || INDENTED_TEXT_LINE.test(line))) {
-    return appendText(data, openKey, line.trim());
-  }
+  if (continuesOpenBlock(openKey, line)) return appendText(data, openKey, line.trim());
   const entry = classifyLine(line, lineNumber);
-  if (entry.kind === "blank") return openKey;
-  if (entry.kind === "item") return appendListItem(data, openKey, entry);
-  if (entry.kind === "continuation") return appendContinuation(data, openKey, entry);
-  return openAfterPair(data, entry);
+  const apply = APPLY_BY_ENTRY_KIND[entry.kind];
+  return apply ? apply(data, openKey, entry) : openAfterPair(data, entry);
 }
 
 function classifyLine(line, lineNumber) {
@@ -123,10 +129,15 @@ function unescapeDoubleQuoted(inner) {
   }
 }
 
+const PLAIN_KEYWORD_VALUES = new Map([
+  ["true", true],
+  ["false", false],
+  ["null", null],
+  ["~", null],
+]);
+
 function coercePlainScalar(plain) {
-  if (plain === "true") return true;
-  if (plain === "false") return false;
-  if (plain === "null" || plain === "~") return null;
+  if (PLAIN_KEYWORD_VALUES.has(plain)) return PLAIN_KEYWORD_VALUES.get(plain);
   return /^-?\d+(\.\d+)?$/.test(plain) ? Number(plain) : plain;
 }
 

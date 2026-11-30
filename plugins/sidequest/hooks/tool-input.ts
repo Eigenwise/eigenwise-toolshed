@@ -28,8 +28,12 @@ const isOptionalText = (value: unknown): boolean => value === undefined || typeo
 
 const isTextOrTextList = (value: unknown): boolean => typeof value === 'string' || isTextList(value)
 
+const isRecordOrText = (value: unknown): boolean => isRecord(value) || typeof value === 'string'
+
+const isOptionalOptionList = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.every(isRecordOrText))
+
 const isOpenQuestionInput = (value: unknown): boolean =>
-  isRecord(value) && typeof value.question === 'string' && isTextOrTextList(value.recommended) && isOptionalText(value.otherCosts)
+  isRecord(value) && typeof value.question === 'string' && isTextOrTextList(value.recommended) && isOptionalText(value.otherCosts) && isOptionalOptionList(value.options)
 
 const namesAFileLine = (value: JsonRecord): boolean => typeof value.file === 'string' && Number.isInteger(value.line)
 
@@ -57,7 +61,7 @@ const FIELD_KIND_WORDS: Record<FieldKind, string> = {
   number: 'a whole number',
   yesNo: 'true or false',
   decisions: 'an array of { question, answer, decidedBy, words }',
-  questions: 'an array of { question, recommended, otherCosts }, each a string, recommended also a list of strings',
+  questions: 'an array of { question, recommended, otherCosts, options }, each a string, recommended also a list of strings, options a list of { label, gets, costs } or "Label: what it gets"',
   path: 'an array of { what, file, line, note }, line a whole number',
   excerpts: 'an array of { file, firstLine, lines }, firstLine a whole number',
   forYou: 'an object { question, whyNow, options: [{ label, gets, costs } or "Label: what it gets"], recommended, ifUnanswered, steps, alsoYours: [{ what, doneByDefault }], sayingYesTo: { changed, checked, hunks, reviewFound, commitMessage, pullRequestTitle, pullRequestDescription } }',

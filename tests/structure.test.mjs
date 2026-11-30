@@ -94,16 +94,18 @@ const agreedBulletAboutTheEarlierName =
 const withoutTheAgreedBullet = (path, text) => (relativeToRepository(path) === "README.md" ? text.replace(agreedBulletAboutTheEarlierName, "") : text);
 
 // The earlier name is only named where it is handled: the notice, the upgrade, the pages about moving, and tests that use it as sample data.
+const placesThatHandleTheEarlierName = [
+  /(^|\/)older-toolshed[^/]*$/,
+  /\.test\.(mjs|tsx?)$/,
+  /^plugins\/quartermaster\/(scripts|skills\/(upgrade|inspect|outfit))\//,
+  /^plugins\/quartermaster\/README\.md$/,
+  /^(UPGRADING|ARCHITECTURE)\.md$/,
+  /^docs\/src\/content\/docs\/guides\/upgrading\.mdx$/,
+];
+
 function isPlaceThatHandlesTheEarlierName(path) {
   const relativePath = relativeToRepository(path);
-  return (
-    /(^|\/)older-toolshed[^/]*$/.test(relativePath) ||
-    /\.test\.(mjs|tsx?)$/.test(relativePath) ||
-    /^plugins\/quartermaster\/(scripts|skills\/(upgrade|inspect|outfit))\//.test(relativePath) ||
-    relativePath === "plugins/quartermaster/README.md" ||
-    /^(UPGRADING|ARCHITECTURE)\.md$/.test(relativePath) ||
-    relativePath === "docs/src/content/docs/guides/upgrading.mdx"
-  );
+  return placesThatHandleTheEarlierName.some((place) => place.test(relativePath));
 }
 
 describe("the marketplace name", () => {

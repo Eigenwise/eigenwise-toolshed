@@ -90,10 +90,11 @@ export type Story = ReadingNotes & {
   questions: OpenQuestion[]
   // Set while the playback waits for the person's yes on the plan and its tickets, so the pane shows that wait.
   awaitsYes?: true
-  // What the person sent from the board on the plan's decisions (per decision `recommended` or `other`, and their own
-  // words), and on its playback (the yes or a correction). Each holds until the session writes the questions, or the
-  // mark, again: until then that part no longer waits on them.
+  // What the person sent from the board on the plan's decisions (per decision the letter picked or `none`, their words
+  // on each, and their words on the plan as a whole), and on its playback (the yes or a correction). Each holds until
+  // the session writes the questions, or the mark, again: until then that part no longer waits on them.
   decisionPicksSent?: string[]
+  wordsPerDecisionSent?: string[]
   decisionWordsSent?: string
   decisionDaySent?: string
   playbackAnswerSent?: string
@@ -117,12 +118,11 @@ const ANSWER_SENT_AT = 'answerSentAt'
 const TICKET_FIELD_NAMES = ['id', 'title', 'status', 'kind', 'mode', 'category', ...OPTIONAL_TICKET_FIELDS, 'blockedBy', 'decisions', 'uses', 'created', 'updated', ANSWER_SENT, ANSWER_SENT_AT]
 const AWAITS_YES = 'awaitsYes'
 const DECISION_PICKS_SENT = 'decisionPicksSent'
+const WORDS_PER_DECISION_SENT = 'wordsPerDecisionSent'
 const DECISION_WORDS_SENT = 'decisionWordsSent'
 const DECISION_DAY_SENT = 'decisionDaySent'
 const PLAYBACK_ANSWER_SENT = 'playbackAnswerSent'
-const STORY_FIELD_NAMES = ['id', 'title', 'created', 'updated', AWAITS_YES, DECISION_PICKS_SENT, DECISION_WORDS_SENT, DECISION_DAY_SENT, PLAYBACK_ANSWER_SENT]
-export const RECOMMENDED_PICK = 'recommended'
-export const OTHER_PICK = 'other'
+const STORY_FIELD_NAMES = ['id', 'title', 'created', 'updated', AWAITS_YES, DECISION_PICKS_SENT, WORDS_PER_DECISION_SENT, DECISION_WORDS_SENT, DECISION_DAY_SENT, PLAYBACK_ANSWER_SENT]
 const TICKET_SECTION_NAMES = ['For you', 'What', 'Done when', 'Log']
 export const IN_SHORT = 'In short'
 const STORY_SECTION_NAMES = ['Destination', IN_SHORT, 'Analysis', PATH_HEADING, EXCERPTS_HEADING, DECISIONS_FOR_YOU, 'Decisions', 'Out of scope', 'Hand-over']
@@ -425,18 +425,20 @@ export const validateTicket = (ticket: Ticket, ids: IdsOnBoard): string[] =>
 
 const awaitsYesOf = (awaitsYes: boolean | undefined): Pick<Story, 'awaitsYes'> => (awaitsYes ? { awaitsYes: true } : {})
 
-type DecisionsSent = Pick<Story, 'decisionPicksSent' | 'decisionWordsSent' | 'decisionDaySent'>
+type DecisionsSent = Pick<Story, 'decisionPicksSent' | 'wordsPerDecisionSent' | 'decisionWordsSent' | 'decisionDaySent'>
 type SentFromTheBoard = DecisionsSent & Pick<Story, 'playbackAnswerSent'>
 
 const decisionsSentIn = (fields: Frontmatter): DecisionsSent => {
   const picks = listField(fields, DECISION_PICKS_SENT)
   if (picks.length === 0) return {}
 
+  const wordsPerDecision = listField(fields, WORDS_PER_DECISION_SENT)
   const words = textField(fields, DECISION_WORDS_SENT)
   const day = textField(fields, DECISION_DAY_SENT)
 
   return {
     decisionPicksSent: picks,
+    ...(wordsPerDecision.length === 0 ? {} : { wordsPerDecisionSent: wordsPerDecision }),
     ...(words === '' ? {} : { decisionWordsSent: words }),
     ...(day === '' ? {} : { decisionDaySent: day }),
   }
@@ -451,6 +453,7 @@ const sentFromTheBoard = (fields: Frontmatter): SentFromTheBoard => {
 const sentFromTheBoardFields = (story: Story): Frontmatter =>
   definedFields({
     [DECISION_PICKS_SENT]: story.decisionPicksSent,
+    [WORDS_PER_DECISION_SENT]: story.wordsPerDecisionSent,
     [DECISION_WORDS_SENT]: story.decisionWordsSent,
     [DECISION_DAY_SENT]: story.decisionDaySent,
     [PLAYBACK_ANSWER_SENT]: story.playbackAnswerSent,
@@ -597,6 +600,7 @@ const sectionWhenWritten = (heading: string, text: string): Section[] =>
 
 const presentDecisionsSent = (sent: DecisionsSent): DecisionsSent => ({
   ...(sent.decisionPicksSent === undefined ? {} : { decisionPicksSent: sent.decisionPicksSent }),
+  ...(sent.wordsPerDecisionSent === undefined ? {} : { wordsPerDecisionSent: sent.wordsPerDecisionSent }),
   ...(sent.decisionWordsSent === undefined ? {} : { decisionWordsSent: sent.decisionWordsSent }),
   ...(sent.decisionDaySent === undefined ? {} : { decisionDaySent: sent.decisionDaySent }),
 })
@@ -604,9 +608,13 @@ const presentDecisionsSent = (sent: DecisionsSent): DecisionsSent => ({
 // A decision that takes a question off leaves the picks for the questions still open as the person sent them. With no
 // question left there is nothing to keep, and the words and the day go with the picks.
 const decisionsSentAfterClosing = (sent: DecisionsSent, closed: ReadonlySet<number>): DecisionsSent => {
-  const picks = sent.decisionPicksSent?.filter((_, index) => !closed.has(index))
+  const stillOpen = (_: string, index: number): boolean => !closed.has(index)
+  const picks = sent.decisionPicksSent?.filter(stillOpen)
+  const wordsPerDecision = sent.wordsPerDecisionSent?.filter(stillOpen)
 
-  return picks?.length === 0 ? {} : presentDecisionsSent({ ...sent, ...(picks === undefined ? {} : { decisionPicksSent: picks }) })
+  return picks?.length === 0
+    ? {}
+    : presentDecisionsSent({ ...sent, ...(picks === undefined ? {} : { decisionPicksSent: picks }), ...(wordsPerDecision === undefined ? {} : { wordsPerDecisionSent: wordsPerDecision }) })
 }
 
 const playbackAnswerKept = (sent: string | undefined, patch: StoryPatch): SentFromTheBoard =>
@@ -650,7 +658,7 @@ const questionsAndPicksAfter = (story: Story, patch: StoryPatch): QuestionsAndPi
 export const applyStoryPatch = (story: Story, patch: StoryPatch, stamp: string): Story => {
   const { decisions, awaitsYes, ...replacements } = patch
   const { questions, sent } = questionsAndPicksAfter(story, patch)
-  const { awaitsYes: awaitedBefore, decisionPicksSent, decisionWordsSent, decisionDaySent, playbackAnswerSent, ...rest } = story
+  const { awaitsYes: awaitedBefore, decisionPicksSent, wordsPerDecisionSent, decisionWordsSent, decisionDaySent, playbackAnswerSent, ...rest } = story
 
   return {
     ...rest,

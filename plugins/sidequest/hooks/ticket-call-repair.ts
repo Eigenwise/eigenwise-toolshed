@@ -13,11 +13,15 @@ const NOTE_FIELDS = ['id', 'text', 'note']
 
 const onlyHas = (fields: JsonRecord, allowed: readonly string[]): boolean => Object.keys(fields).every(key => allowed.includes(key))
 
+const looksLikeMove = (fields: JsonRecord): boolean => fields.status !== undefined && onlyHas(fields, MOVE_FIELDS)
+
+const looksLikeNote = (fields: JsonRecord): boolean => (fields.text !== undefined || fields.note !== undefined) && onlyHas(fields, NOTE_FIELDS)
+
 // Seen in most rigged runs on 2026-11-19: { id, status } or { id, note } with no operations list.
 const inferredOperationName = (fields: JsonRecord): string | undefined => {
   if (typeof fields.op === 'string') return fields.op
-  if (fields.status !== undefined && onlyHas(fields, MOVE_FIELDS)) return 'move'
-  if ((fields.text !== undefined || fields.note !== undefined) && onlyHas(fields, NOTE_FIELDS)) return 'note'
+  if (looksLikeMove(fields)) return 'move'
+  if (looksLikeNote(fields)) return 'note'
 
   return undefined
 }

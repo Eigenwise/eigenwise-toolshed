@@ -7,7 +7,7 @@ import type { BoardIds, IdsOnBoard } from './board-ids'
 import { choosePrefix, prefixChoiceNote, withMoreTrackerKeys } from './board-prefix'
 import type { PrefixFacts } from './board-prefix'
 import { trackerKeyAtTitleStart, trackerKeysInBranch, withBranchAndIssue } from './branch-and-issue'
-import { withForYouInput } from './for-you'
+import { optionOf, withForYouInput } from './for-you'
 import { awaitsHumanAnswer } from './human-answers'
 import { NO_PAIRS_SAID, noticeOnItsOwnLine, sameKeyNotice } from './leftover-conflicts'
 import type { ConflictNotice } from './leftover-conflicts'
@@ -38,7 +38,8 @@ import { chatAfterSayingYesTo, commitQuestionAmong, commitQuestionOf, isPastTheY
 import { parseForYou } from './for-you'
 import { proposedTicketsOf } from './proposed-tickets'
 import { wordsChangedAfterTheYesLine } from './saying-yes-to'
-import type { OpenQuestion } from './decisions-for-you'
+import { decisionLetter, MOST_OTHER_OPTIONS, optionsOverOtherCostsLine } from './decisions-for-you'
+import type { DecisionOption, OpenQuestion } from './decisions-for-you'
 import type { Excerpt, PathStep } from '../types'
 import { inputProblems, isTextList, refusalOf, textOf } from './tool-input'
 import type { FieldTable, InputShape, JsonRecord, ToolAnswer } from './tool-input'
@@ -114,7 +115,7 @@ const operationProblems = (operation: unknown, index: number, ids: IdsOnBoard): 
   const name = operation.op
   if (!isOperationName(name)) return [`${label}: op "${String(name)}" is not one of ${OPERATION_NAMES.join(', ')}`]
 
-  return inputProblems(operation, OPERATION_SHAPES[name](operation, ids), ['op']).map(problem => `${label} (${name}): ${problem}`)
+  return [...inputProblems(operation, OPERATION_SHAPES[name](operation, ids), ['op']), ...questionOptionProblems(operation)].map(problem => `${label} (${name}): ${problem}`)
 }
 
 export const ticketPatchFrom = (operation: JsonRecord): TicketPatch => {
@@ -150,14 +151,61 @@ const recommendedFrom = (record: JsonRecord): string => {
   return isTextList(value) ? value.map(oneLine).join('\n') : oneLine(textOr(record, 'recommended', ''))
 }
 
+const optionRecordFrom = (value: unknown): DecisionOption => {
+  const record = isRecord(value) ? value : {}
+
+  return { label: textOr(record, 'label', ''), gets: textOr(record, 'gets', ''), costs: textOr(record, 'costs', '') }
+}
+
+// A string option reads as a waiting ticket's does: the label before the first colon, what it gets after it.
+const decisionOptionFrom = (value: unknown): DecisionOption => {
+  const option = typeof value === 'string' ? optionOf(value) : optionRecordFrom(value)
+
+  return { label: oneLine(option.label), gets: oneLine(option.gets), costs: oneLine(option.costs) }
+}
+
+const optionsGiven = (question: unknown): DecisionOption[] =>
+  isRecord(question) && Array.isArray(question.options) ? question.options.map(decisionOptionFrom) : []
+
+const optionsFrom = (record: JsonRecord): Pick<OpenQuestion, 'options'> => {
+  const options = optionsGiven(record)
+
+  return options.length === 0 ? {} : { options }
+}
+
+// Seen in a review: with both given, the options were drawn and otherCosts stayed in the file, unseen. Only what is
+// drawn is kept, and the reply says so.
 const openQuestionFrom = (value: unknown): OpenQuestion => {
   const record = isRecord(value) ? value : {}
+  const options = optionsFrom(record)
 
   return {
     question: oneLine(textOr(record, 'question', '')),
     recommended: recommendedFrom(record),
-    otherCosts: oneLine(textOr(record, 'otherCosts', '')),
+    otherCosts: options.options === undefined ? oneLine(textOr(record, 'otherCosts', '')) : '',
+    ...options,
   }
+}
+
+const hasOptionsAndOtherCosts = (question: unknown): boolean =>
+  isRecord(question) && optionsGiven(question).length > 0 && oneLine(textOr(question, 'otherCosts', '')) !== ''
+
+const numbersWithOptionsAndOtherCosts = (operation: JsonRecord): number[] =>
+  Array.isArray(operation.questions) ? operation.questions.flatMap((question, index) => (hasOptionsAndOtherCosts(question) ? [index + 1] : [])) : []
+
+// Seen in a review: past Z the letters became 27 and 28, the file read 30 options back as 25, and the last overwrote Z.
+const optionCountProblems = (options: readonly DecisionOption[], number: number): string[] =>
+  options.length > MOST_OTHER_OPTIONS
+    ? [`question ${number} has ${options.length} options beside the recommended one, and at most ${MOST_OTHER_OPTIONS} fit: the board letters them B to Z after your recommended A`]
+    : []
+
+const unnamedOptionProblems = (options: readonly DecisionOption[], number: number): string[] =>
+  options.flatMap((option, index) => (option.label === '' ? [`question ${number}, option ${decisionLetter(index + 1)} has an empty label: say the answer in a few words`] : []))
+
+const questionOptionProblems = (operation: JsonRecord): string[] => {
+  const questions: unknown[] = Array.isArray(operation.questions) ? operation.questions : []
+
+  return questions.flatMap((question, index) => [...optionCountProblems(optionsGiven(question), index + 1), ...unnamedOptionProblems(optionsGiven(question), index + 1)])
 }
 
 const numberOr = (record: JsonRecord, key: string): number => {
@@ -327,6 +375,10 @@ const noteProposedWrite = (working: Working, after: Ticket, before: Ticket | und
   if (story?.awaitsYes !== true) return
   working.storyAwaitingYes = story.id
   if (story.playbackAnswerSent !== undefined) takeUpPlaybackAnswer(working, story)
+  markProposedWordsChanged(working, after, before)
+}
+
+const markProposedWordsChanged = (working: Working, after: Ticket, before: Ticket | undefined): void => {
   if (before !== undefined && hasNewWords(before, after)) working.proposedChanged.add(after.id)
 }
 
@@ -394,6 +446,11 @@ const putWrittenStory = (working: Working, story: Story, operation: JsonRecord, 
   const written = applyStoryPatch(story, patch, working.stamp)
   putStory(working, written, done)
   if (patch.inShort) working.notes.push(...longShortVersionNote(written))
+  working.notes.push(...optionsOverOtherCostsLine(numbersWithOptionsAndOtherCosts(operation)))
+  noteWhatTheStoryWriteCarried(working, story, patch)
+}
+
+const noteWhatTheStoryWriteCarried = (working: Working, story: Story, patch: StoryPatch): void => {
   if (patch.analysis) working.storyWithAnalysis = story.id
   if (patch.questions?.length) working.storyWithQuestions = story.id
   if (patch.awaitsYes === true) working.storyAwaitingYes = story.id
@@ -469,10 +526,12 @@ const noteTicket = (working: Working, operation: JsonRecord): void => {
 const parkedByStop = (working: Working, ticket: Ticket): Ticket =>
   appendLogLine(applyTicketPatch(ticket, { status: 'parked' }, working.stamp), working.stamp, `parked by a stop ${turnPhrase(working.turn.words)}`)
 
+const isUnknownStory = (working: Working, storyId: string | undefined): boolean => storyId !== undefined && !working.stories.has(storyId)
+
 const stopPlan = (working: Working, operation: JsonRecord): void => {
   const storyId = textOf(operation, 'story') || undefined
-  if (storyId !== undefined && !working.stories.has(storyId)) {
-    working.problems.push(`no story ${storyId} on this board`)
+  if (isUnknownStory(working, storyId)) {
+    working.problems.push(`no story ${String(storyId)} on this board`)
     return
   }
   const stop = planStopOf([...working.tickets.values()], storyId, working.turn.ticketsThisSessionCreated, Date.parse(working.stamp))

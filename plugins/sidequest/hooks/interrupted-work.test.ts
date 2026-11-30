@@ -68,11 +68,14 @@ const standInForEngine = (on: On, files: StandInFiles, git: (argv: readonly stri
 
     return changedAt === undefined ? { deny: `ENOENT ${e.path}` } : { value: { kind: 'file', size: 0, mtimeMs: changedAt, isLink: false } }
   })
+  const gitAnswerFor = (argv: readonly string[], cwd: string, isLocatingTheBoard: boolean) =>
+    isLocatingTheBoard ? { stdout: `${ROOT}/.git\n${ROOT}/.git\n` } : (git(argv.slice(1), cwd) ?? { stdout: '', exitCode: 1 })
+
   on('process.run', (_, e) => {
     const cwd = portablePath(e.init?.cwd ?? ROOT)
     const isLocatingTheBoard = e.argv.includes('--git-common-dir')
     if (!isLocatingTheBoard) gitCalls.push(e.argv.slice(1).join(' '))
-    const answer = isLocatingTheBoard ? { stdout: `${ROOT}/.git\n${ROOT}/.git\n` } : (git(e.argv.slice(1), cwd) ?? { stdout: '', exitCode: 1 })
+    const answer = gitAnswerFor(e.argv, cwd, isLocatingTheBoard)
 
     return { value: { exitCode: answer.exitCode ?? 0, stdout: answer.stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })

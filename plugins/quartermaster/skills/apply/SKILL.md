@@ -56,4 +56,4 @@ A few lines:
 
 ## 6. Rolling back on failure
 
-`operation: rollback` with `id`. It restores each recorded file that still holds what the change wrote and names the files the change created. Delete those yourself. A file edited since (a fix after `applied` counts) is left alone and named with the difference: say so, undo that part by hand, and the proposal keeps its status. Report the reason.
+`operation: rollback` with `id`. It restores each recorded file that still holds what the change wrote and names the files the change created. Delete those yourself. A file edited since (a fix after `applied` counts) is left alone and named with the difference: say so, undo that part by hand, and the proposal keeps its status. A plugin's uninstall command runs after the rollback: run first, it edits the settings file and the rollback leaves that file alone. Report the reason.

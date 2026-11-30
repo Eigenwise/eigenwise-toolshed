@@ -617,7 +617,7 @@ const seedPileForRound = (files: Map<string, string>): void => {
 }
 
 const seedAppliedChange = (files: Map<string, string>, laterDays: readonly string[] = ['2026-11-11', '2026-11-12', '2026-11-13']): void => {
-  seedProposal(files, { ...SEEDED, status: 'applied', created: '2026-11-01', evidence: [] })
+  seedProposal(files, { ...SEEDED, status: 'applied', created: '2026-11-01', evidence: ['script:npm run build'] })
   files.set(
     `${QUARTERMASTER_FOLDER}/changes/C-0007/change.json`,
     JSON.stringify({ id: 'C-0007', proposal: 'P-0007', created: '2026-11-10T09:00:00.000Z', files: [] }),
@@ -722,7 +722,7 @@ test('a hand-written change record with no creation time, or a number, is left o
     seedCandidate(files)
     seedAppliedChange(files)
     files.set(`${QUARTERMASTER_FOLDER}/changes/C-0007/change.json`, JSON.stringify({ id: 'C-0007', proposal: 'P-0007', files: [] }))
-    seedProposal(files, { ...SEEDED, id: 'P-0008', status: 'loaded', created: '2026-11-01', evidence: [] })
+    seedProposal(files, { ...SEEDED, id: 'P-0008', status: 'loaded', created: '2026-11-01', evidence: ['script:npm run build'] })
     files.set(`${QUARTERMASTER_FOLDER}/changes/C-0008/change.json`, JSON.stringify({ id: 'C-0008', proposal: 'P-0008', created: 1763000000000, files: [] }))
   })
 

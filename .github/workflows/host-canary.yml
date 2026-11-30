@@ -12,6 +12,10 @@ on:
   push:
     paths: ['.github/workflows/host-canary.yml']
 
+env:
+  # The check measures complexity with this compiler's parser and fails without it. Keep equal to check.yml.
+  TYPESCRIPT_VERSION: '5.9.3'
+
 jobs:
   check-on-newest-host:
     runs-on: ubuntu-latest
@@ -21,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install the newest Claude Code
-        run: npm install -g @anthropic-ai/claude-code@latest && claude --version
+      - name: Install the newest Claude Code and the pinned TypeScript
+        run: npm install -g @anthropic-ai/claude-code@latest "typescript@${{ env.TYPESCRIPT_VERSION }}" && claude --version
       - name: Validate and test every plugin
         run: node scripts/check.mjs

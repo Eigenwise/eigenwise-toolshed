@@ -10,13 +10,13 @@
     "drawnBy": "Rendered from Sidequest's own pane code, with made-up tickets. The window and the pane's border are the docs' own, and a field is drawn as its label and its text: the app draws those its own way."
   },
   "03-plan-open-decisions.png": {
-    "alt": "The plan opened in the board pane: its short version, then three decisions, each with its recommended answer and a choice between it and the other answer.",
-    "caption": "Open the plan: the short version first, then each decision with a recommended answer.",
+    "alt": "The plan opened in the board pane: its short version, then three decisions, each with its options lettered A and B, A the recommended answer, a pick per letter and a words field of its own.",
+    "caption": "Open the plan: the short version first, then each decision with its lettered options, A the recommended one.",
     "drawnBy": "Rendered from Sidequest's own pane code, with made-up tickets. The window and the pane's border are the docs' own, and a field is drawn as its label and its text: the app draws those its own way."
   },
   "04-plan-decisions-filled-in.png": {
-    "alt": "The same decisions filled in before Send: the first two on the recommended answer, the third on the other answer, and the person's own words in the field under them.",
-    "caption": "Answer all three in one form. Here the third takes the other answer, with your own words beside it.",
+    "alt": "The same decisions filled in before Send: the first two on A, the recommended answer, the third on B, with the person's own words in its field.",
+    "caption": "Answer all three in one form. Here the third takes B, with your own words on it.",
     "drawnBy": "Rendered from Sidequest's own pane code, with made-up tickets. The window and the pane's border are the docs' own, and a field is drawn as its label and its text: the app draws those its own way."
   },
   "05-plan-decisions-answered.png": {
@@ -85,8 +85,8 @@
     "drawnBy": "Rendered from Sidequest's own pane code, with made-up tickets. The window and the pane's border are the docs' own, and a field is drawn as its label and its text: the app draws those its own way."
   },
   "18-ticket-waits-on-you.png": {
-    "alt": "The ticket that waits on the person: a short summary, the question, why now, the answer buttons with the recommended one named, what else is theirs to tick, Send, and below it what they are saying yes to.",
-    "caption": "The question with its answers, the recommended one named, and what you are saying yes to.",
+    "alt": "The ticket that waits on the person: a short summary, the question, why now, the answer buttons with the recommended one named, what else is theirs to tick, Send, and below it what they are saying yes to and the whole ticket.",
+    "caption": "The question with its answers, the recommended one named, what you are saying yes to, and the whole ticket under it.",
     "drawnBy": "Rendered from Sidequest's own pane code, with made-up tickets. The window and the pane's border are the docs' own, and a field is drawn as its label and its text: the app draws those its own way."
   },
   "19-ticket-answer-picked.png": {

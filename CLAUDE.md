@@ -25,7 +25,11 @@ Read `ARCHITECTURE.md` (the contract) and `SCOPE.md` (the admission bar) before 
 node scripts/check.mjs
 ```
 
-Runs `claude plugin validate` and `claude plugin test` for every plugin plus the repo's structural tests. A change isn't done until that's green. Mods are early access in Claude Code, so trust the types in `.claude-plugin/types/` and the validator over memory.
+Runs `claude plugin validate` for every plugin, and `claude plugin test` for every plugin that has a hooks module and test files. It also runs the type check, the complexity limit, the plugins' script tests and the repo's own tests. A test step fails when any one test file in it has no passing test (all skipped, or none declared), and the failure names the file. The plugin test step is counted per file too, from the heading and the `(pass)` lines `claude plugin test` prints. A change isn't done until that's green.
+
+Mods are early access in Claude Code, so trust the types and the validator over memory. The host's types are `.types/claude-code.d.ts` at the repository root: an untracked file, ignored by git, that you copy from `types/claude-code.d.ts` in Claude Code's plugin-authoring skill. A linked worktree copies the main checkout's file on the first check. Without it the check prints "types not measured" and passes without them. Three plugins (observability, quartermaster, sidequest) also have their own `types/index.d.ts` for their state.
+
+The complexity limit counts 1 for the function plus 1 for each `if`, loop, `case`, `catch`, `?:`, `&&`, `||` and `??`; a nested function counts on its own. It measures `hooks/`, `scripts/` and `workflows/` of every plugin and the repository's own `scripts/` and `tests/`, in `.ts`, `.tsx`, `.mjs` and `.js` files. It does not measure declaration files or `docs/`. It reads the code with the parser of the TypeScript beside the `tsc` on the path, so without TypeScript installed the check fails (`npm install --global typescript`; `check.yml` pins the version). A file that does not parse fails too.
 
 ## Docs
 

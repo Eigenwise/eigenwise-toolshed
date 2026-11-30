@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { findInstalledByHand, findInstalledForAllProjects, foundLine, recordFoundInstalls, runFoundInstalled, undoCommand } from "./found-installed.mjs";
+import { findInstalledForAllProjects, findInstalledHere, foundLine, runFoundInstalled, undoCommand } from "./found-installed.mjs";
 
 const TOOLSHED = "eigenwise-toolshed";
-const TODAY = "2026-11-19";
 
 function writeFile(path, text) {
   mkdirSync(dirname(path), { recursive: true });
@@ -51,50 +50,30 @@ describe("a plugin of this version found already installed by hand", () => {
 
   after(() => rmSync(scratch, { recursive: true, force: true }));
 
-  test("names the installs of this version for this project that no record covers, and leaves the older version, the earlier name and the rest", () => {
-    const found = findInstalledByHand(configDirectory, project).map((entry) => `${entry.name} ${entry.scope}`);
-    assert.deepEqual(found.sort(), ["sidequest local"]);
+  test("names the installs of this version for this project, and leaves the older version, the earlier name and the rest", () => {
+    const found = findInstalledHere(configDirectory, project).map((entry) => `${entry.name} ${entry.scope}`);
+    assert.deepEqual(found.sort(), ["live-rules project", "sidequest local"]);
   });
 
   test("says how to undo each one", () => {
-    const [sidequest] = findInstalledByHand(configDirectory, project).filter((entry) => entry.name === "sidequest");
+    const [sidequest] = findInstalledHere(configDirectory, project).filter((entry) => entry.name === "sidequest");
     assert.equal(undoCommand(sidequest), `claude plugin uninstall sidequest@${TOOLSHED} --scope local`);
-    assert.match(foundLine(sidequest), /no change record\. Undo: claude plugin uninstall/);
+    assert.equal(
+      foundLine(sidequest),
+      `sidequest@${TOOLSHED} is already installed here at local scope. Left alone, no record. Undo: claude plugin uninstall sidequest@${TOOLSHED} --scope local`,
+    );
   });
 
-  test("lists without writing unless asked to record", () => {
-    const lines = runFoundInstalled(["--project", project], environment, project, TODAY);
-    assert.equal(lines.length, 2);
-    assert.match(lines[1], /^codebase-mapper@eigenwise-toolshed is installed for all projects \(user scope\)\. No record made: its undo would remove it from every project$/);
-    assert.throws(() => readFileSync(join(project, ".claude", "quartermaster", "proposals", "P-0005.md")));
-  });
-
-  test("writes a proposal and a change record that say it was found installed and give the undo", () => {
-    const lines = runFoundInstalled(["--project", project, "--record"], environment, project, TODAY);
-    assert.equal(lines.length, 2);
-    assert.match(lines[1], /^codebase-mapper@eigenwise-toolshed is installed for all projects/);
-    assert.deepEqual([lines[0].replace(/^P-\d+ /, "")], [
-      `recorded: sidequest@${TOOLSHED}, installed at local scope. Undo: claude plugin uninstall sidequest@${TOOLSHED} --scope local`,
-    ]);
-    for (const line of lines) assert.doesNotMatch(line, /no change record/);
-    const proposal = readFileSync(join(project, ".claude", "quartermaster", "proposals", "P-0005.md"), "utf8");
-    assert.match(proposal, /^kind: plugin$/m);
-    assert.match(proposal, /found already installed/);
-    assert.match(proposal, /Undo: `claude plugin uninstall \w[\w-]*@eigenwise-toolshed --scope local`/);
-    const change = JSON.parse(readFileSync(join(project, ".claude", "quartermaster", "changes", "C-0005", "change.json"), "utf8"));
-    assert.deepEqual(change.files, []);
-    assert.equal(change.proposal, "P-0005");
-    assert.match(change.undo, /^claude plugin uninstall /);
-    assert.match(readFileSync(join(project, ".claude", "quartermaster", ".gitignore"), "utf8"), /^\*$/m);
+  test("the removed --record flag is ignored: a plugin found already installed leaves no record even when an older outfit passes it", () => {
+    const proposalsFolder = join(project, ".claude", "quartermaster", "proposals");
+    const lines = runFoundInstalled(["--project", project, "--record"], environment, project);
+    assert.equal(lines.length, 3);
+    assert.match(lines[2], /^codebase-mapper@eigenwise-toolshed is installed for all projects \(user scope\)\. Left alone: its undo would remove it from every project$/);
+    assert.deepEqual(readdirSync(proposalsFolder), ["P-0004.md"]);
+    assert.equal(existsSync(join(project, ".claude", "quartermaster", "changes")), false);
   });
 
   test("a plugin installed for all projects is listed and never recorded", () => {
     assert.deepEqual(findInstalledForAllProjects(configDirectory).map((entry) => entry.name), ["codebase-mapper"]);
-    assert.deepEqual(readdirSync(join(project, ".claude", "quartermaster", "proposals")).sort(), ["P-0004.md", "P-0005.md"]);
-  });
-
-  test("once recorded, the same installs are no longer found", () => {
-    assert.deepEqual(findInstalledByHand(configDirectory, project), []);
-    assert.deepEqual(recordFoundInstalls(project, [], TODAY), []);
   });
 });

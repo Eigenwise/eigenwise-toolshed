@@ -333,15 +333,19 @@ function excludeBoardFromGit($: Engine, location: BoardLocation): Promise<string
   return excludeFolderFromGit($, location, BOARD_EXCLUSION)
 }
 
+async function isWorktreesFolderInRootGitignore($: Engine, location: BoardLocation): Promise<boolean> {
+  const gitignore = (await readOptional($, joinPath(location.root, '.gitignore'))) ?? ''
+
+  return hasExcludeEntry(gitignore, WORKTREES_EXCLUSION)
+}
+
 // Git is not asked here, so a start on fresh work still starts no process: the exclude file and the root .gitignore
 // are read as text. A .gitignore that covers the folder some other way costs one spare line in a personal file.
 async function excludeWorktreesByReadingFiles($: Engine, location: BoardLocation): Promise<string | undefined> {
   if (location.gitCommonDir === undefined) return undefined
   const path = joinPath(location.gitCommonDir, 'info', 'exclude')
   const updated = withExcludeEntry((await readOptional($, path)) ?? '', WORKTREES_EXCLUSION)
-  if (updated === undefined) return undefined
-  const gitignore = (await readOptional($, joinPath(location.root, '.gitignore'))) ?? ''
-  if (hasExcludeEntry(gitignore, WORKTREES_EXCLUSION)) return undefined
+  if (updated === undefined || (await isWorktreesFolderInRootGitignore($, location))) return undefined
   await $.fs.write(path, updated)
 
   return WORKTREES_EXCLUSION.notice

@@ -20,7 +20,7 @@ export const EVIDENCE_TOOL = {
 export const PROPOSAL_TOOL = {
   name: 'proposal',
   description:
-    'Write Quartermaster proposals in .claude/quartermaster/proposals/. One operation per call. create drafts a proposal and allocates its id. update edits fields or moves status one rung along the ladder (draft, offered, applied, loaded, exercised, useful), or to expired when it went stale. decide records the human\'s answer: approve (accepted), reject with their reason (declined, never offered again), handled (the human says it is right and already dealt with: closed as handled with their reason, not remembered as never again, so the same evidence may be proposed again once it is still piling up 30 days after the day of that answer), or later. record-change saves every file an accepted proposal will touch, once, before you edit them. rollback puts those files back (rolled-back), but only the ones still holding what the change wrote; a file edited since is left alone and named, and the proposal keeps its status. list shows proposals; with id it returns that one proposal in full, body, expect and baseline included. Subagents may only list. Illegal moves are refused with the moves that are allowed.',
+    'Write Quartermaster proposals in .claude/quartermaster/proposals/. One operation per call. create drafts a proposal and allocates its id. update edits fields or moves status one rung along the ladder (draft, offered, applied, loaded, exercised, useful), or to expired when it went stale. decide records the human\'s answer: approve (accepted), reject with their reason (declined, never offered again), handled (the human says it is right and already dealt with: closed as handled with their reason, not remembered as never again, so the same evidence may be proposed again once it is still piling up 30 days after the day of that answer), or later. record-change saves every file an accepted proposal will touch, once, before you edit them. rollback puts those files back (rolled-back), but only the ones still holding what the change wrote; a file edited since is left alone and named, and the proposal keeps its status. A setup run (outfit) makes one proposal for everything approved in one section, so the installs of a run are one record. Only a proposal whose evidence holds a fingerprint other than found-installed: counts as a round and is offered for review. A plugin found already installed gets no record. list shows proposals; with id it returns that one proposal in full, body, expect and baseline included. Subagents may only list. Illegal moves are refused with the moves that are allowed.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -40,12 +40,12 @@ export const PROPOSAL_TOOL = {
       },
       target: {
         type: 'string',
-        description: 'create or update: the one thing it changes, on one line: a command prefix, a skill name, a file, a setting key.',
+        description: 'create or update: what it changes, on one line: a command prefix, a skill name, a file, a setting key. A setup record names every item of its section.',
       },
       evidence: {
         type: 'array',
         items: { type: 'string' },
-        description: 'create or update: fingerprints of the candidates behind it, copied from the evidence tool (like script:npm run).',
+        description: 'create or update: fingerprints of the candidates behind it, copied from the evidence tool (like script:npm run). An improvement with no candidate behind it gets one of your own naming what it rests on. Empty only for a setup record or a change the person asked for directly: those are never offered for review.',
       },
       expect: {
         type: 'string',
