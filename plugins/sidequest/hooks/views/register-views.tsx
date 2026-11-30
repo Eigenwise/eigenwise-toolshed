@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, RenderElement, ToolCallResult } from 'claude-code'
 
-import type { BoardCard, FinishedAgentDetail, StoryDetail, TicketDetail } from '../../types'
+import type { BoardCard, DecisionAnswer, FinishedAgentDetail, StoryDetail, TicketDetail } from '../../types'
 import {
   NO_PLAN_FORM,
   NO_TICKET_FORM,
@@ -10,11 +10,11 @@ import {
   tickedItems,
   ticketFormFor,
   withAnswerPicked,
+  withDecisionOptionPicked,
+  withDecisionWordsTyped,
   withItemTicked,
-  withOtherAnswerToggled,
   withPlanWordsTyped,
   withTicketWordsTyped,
-  withWholeTicketShown,
 } from './answer-form'
 import { boardLocation, publishSummary, queueBoardWrite, takeChatEnding, takePathToPlace, takeTicketsAfterWrite, takeViewToShow } from '../board-session'
 import type { ViewAfterWrite } from '../board-session'
@@ -88,9 +88,9 @@ const NOTIFICATION_TITLE = 'Sidequest'
 // decline what an earlier version stored, which outlives a reload: change one in every file when its fields change.
 const cardsOnBoard = atom({ plugin: 'sidequest', key: 'cards' } as const, null, { shape: 'cards-11' })
 const openTicket = atom({ plugin: 'sidequest', key: 'openTicket' } as const, null, { shape: 'ticket-detail-8' })
-const openStory = atom({ plugin: 'sidequest', key: 'openStory' } as const, null, { shape: 'story-detail-6' })
-const ticketForm = atom({ plugin: 'sidequest', key: 'ticketForm' } as const, NO_TICKET_FORM, { shape: 'ticket-form-3' })
-const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-3' })
+const openStory = atom({ plugin: 'sidequest', key: 'openStory' } as const, null, { shape: 'story-detail-7' })
+const ticketForm = atom({ plugin: 'sidequest', key: 'ticketForm' } as const, NO_TICKET_FORM, { shape: 'ticket-form-4' })
+const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-4' })
 const storiesToOpen = atom({ plugin: 'sidequest', key: 'storiesToRead' } as const, [], { shape: 'stories-to-read-3' })
 const boardSummary = atom({ plugin: 'sidequest', key: 'summary' } as const, { needsYou: 0, ready: 0, doing: 0, review: 0 })
 const agentRuns = atom({ plugin: 'sidequest', key: 'runs' } as const, {})
@@ -292,8 +292,8 @@ async function remarkOnStory($: EngineInterface, id: string, remarkOf: StoryRema
   await tellSession($, line).catch(() => $.ui.toast('It is on the plan, but the session could not be told. Say it in the chat.'))
 }
 
-const planRemarkOf = (otherAnswers: readonly number[], words: string): StoryRemarkOf => (story, stamp) =>
-  story.questions.length === 0 ? saidAboutStory(story, words, stamp) : planAnsweredByHuman(story, otherAnswers, words, stamp)
+const planRemarkOf = (answers: readonly DecisionAnswer[], words: string): StoryRemarkOf => (story, stamp) =>
+  story.questions.length === 0 ? saidAboutStory(story, words, stamp) : planAnsweredByHuman(story, answers, words, stamp)
 
 // The person's yes on the playback, pressed on the board, reaches the session as their message and the plan's log, as
 // typing yes would; the session's patch on that yes makes the tickets live.
@@ -301,7 +301,7 @@ async function sayYesToPlan($: EngineInterface, id: string): Promise<void> {
   const form = planFormFor(await read($, planForm), id)
   await update($, planForm, () => NO_PLAN_FORM)
   const tickets = await loadTickets($)
-  await remarkOnStory($, id, (story, stamp) => saidYesOnThePlan(story, proposedTicketsOf(story, tickets).length, form.typed, stamp))
+  await remarkOnStory($, id, (story, stamp) => saidYesOnThePlan(story, proposedTicketsOf(story, tickets).length, form.typed, stamp, form.answers))
 }
 
 // One send: the picked answers and any words reach the chat as the person's one message, and the plan's log. Send
@@ -309,7 +309,7 @@ async function sayYesToPlan($: EngineInterface, id: string): Promise<void> {
 async function sendPlanAnswers($: EngineInterface, id: string): Promise<void> {
   const form = planFormFor(await read($, planForm), id)
   await update($, planForm, () => NO_PLAN_FORM)
-  await remarkOnStory($, id, planRemarkOf(form.otherAnswers, form.typed))
+  await remarkOnStory($, id, planRemarkOf(form.answers, form.typed))
 }
 
 // One send: the picked answer, the ticked extras and any words go out as one answer on the ticket and in the chat.
@@ -540,9 +540,6 @@ function paneActions($: EngineInterface): BoardPaneActions {
     tickAlsoYours: async (id, index) => {
       await update($, ticketForm, form => withItemTicked(form, id, index))
     },
-    showWholeTicket: async id => {
-      await update($, ticketForm, form => withWholeTicketShown(form, id))
-    },
     typeTicketWords: async (id, typed) => {
       await update($, ticketForm, form => withTicketWordsTyped(form, id, typed))
     },
@@ -555,8 +552,11 @@ function paneActions($: EngineInterface): BoardPaneActions {
     },
     sendTicketRemark: id => sendTicketRemark($, id),
     sendStoryRemark: id => sendStoryRemark($, id),
-    togglePlanAnswer: async (id, index) => {
-      await update($, planForm, form => withOtherAnswerToggled(form, id, index))
+    pickDecisionOption: async (id, decision, option) => {
+      await update($, planForm, form => withDecisionOptionPicked(form, id, decision, option))
+    },
+    typeDecisionWords: async (id, decision, typed) => {
+      await update($, planForm, form => withDecisionWordsTyped(form, id, decision, typed))
     },
     typePlanWords: async (id, typed) => {
       await update($, planForm, form => withPlanWordsTyped(form, id, typed))
@@ -599,6 +599,11 @@ export async function startBoardViews($: EngineInterface, tickets: readonly Tick
   await showTickets($, tickets)
 }
 
+const linesWhenShown = <Lines,>(isShown: boolean, lines: () => Lines): Lines | null => (isShown ? lines() : null)
+
+const boardReadLineFor = async ($: EngineInterface, toolUseId: string): Promise<string> =>
+  boardReads.linesById[toolUseId] ?? boardReadLine(await read($, boardSummary))
+
 export const registerViews = (on: On): void => {
   for (const tool of BOARD_WRITING_TOOLS) {
     on('tool.call', { tool }, async ($, e, next) => {
@@ -630,9 +635,9 @@ export const registerViews = (on: On): void => {
       read($, ticketForm),
       read($, planForm),
     ])
-    const setAside = isSetAsideShown ? setAsideLines(content.cards) : null
-    const older = isOlderShown ? olderTicketLines(content) : null
-    const moreFinished = isMoreFinishedShown ? moreFinishedLines(content) : null
+    const setAside = linesWhenShown(isSetAsideShown, () => setAsideLines(content.cards))
+    const older = linesWhenShown(isOlderShown, () => olderTicketLines(content))
+    const moreFinished = linesWhenShown(isMoreFinishedShown, () => moreFinishedLines(content))
     const forms = { ticket: ticketFormFor(ticketFormNow, detail?.id ?? ''), plan: planFormFor(planFormNow, story?.id ?? '') }
     const state = { props: e.props, summary, lines: boardPaneLines(content), setAside, older, detail, story, finishedAgent, moreFinished, forms }
 
@@ -678,6 +683,6 @@ export const registerViews = (on: On): void => {
     if (e.props.isExpanded || e.props.isErrored || e.props.tool !== BOARD_READING_TOOL) return next(e)
     if (boardReads.repeatedIds.includes(e.props.tool_use_id)) return drawNothing($.ui.resolve(e))
 
-    return drawBoardReadResult($.ui.resolve(e), boardReads.linesById[e.props.tool_use_id] ?? boardReadLine(await read($, boardSummary)))
+    return drawBoardReadResult($.ui.resolve(e), await boardReadLineFor($, e.props.tool_use_id))
   }).catch(($, e, next) => next(e))
 }

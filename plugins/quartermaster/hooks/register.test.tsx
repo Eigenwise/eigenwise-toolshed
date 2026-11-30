@@ -344,6 +344,44 @@ test('a second record-change is refused, so rollback still restores the original
   expect(files.get('/repo/package.json')).toBe('original')
 })
 
+const LOCAL_SETTINGS_FILE = '/repo/.claude/settings.local.json'
+
+const PLUGINS_OF_ONE_RUN = { operation: 'create', kind: 'plugin', target: 'sidequest, codebase-mapper and live-rules', expect: 'all three are listed as enabled', baseline: 0, body: 'Install the three.' }
+
+const installThreePluginsUnderOneRecord = async (files: Map<string, string>, call: (input: Record<string, unknown>) => Promise<unknown>): Promise<void> => {
+  files.set(LOCAL_SETTINGS_FILE, 'ORIGINAL')
+  await call(PLUGINS_OF_ONE_RUN)
+  await call({ operation: 'decide', id: 'P-0001', decision: 'approve' })
+  await call({ operation: 'record-change', id: 'P-0001', files: ['.claude/settings.local.json'] })
+  for (const plugin of ['sidequest', 'codebase-mapper', 'live-rules']) files.set(LOCAL_SETTINGS_FILE, `${files.get(LOCAL_SETTINGS_FILE)}\n${plugin}`)
+  await call({ operation: 'update', id: 'P-0001', status: 'applied' })
+}
+
+test('the plugins one setup run installs are one record, and its rollback puts the settings file back', async ($, on) => {
+  const files = await startSession($, on)
+  const call = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__quartermaster__proposal', ...input })
+  await installThreePluginsUnderOneRecord(files, call)
+
+  const rolledBack = textOf(await call({ operation: 'rollback', id: 'P-0001' }))
+
+  expect([...files.keys()].filter(path => path.includes('/proposals/P-'))).toHaveLength(1)
+  expect(rolledBack).toBe('P-0001 rolled back, 1 file restored (.claude/settings.local.json).')
+  expect(files.get(LOCAL_SETTINGS_FILE)).toBe('ORIGINAL')
+})
+
+test('a line a person adds to the settings file during the reload stop is kept and shown by the rollback', async ($, on) => {
+  const files = await startSession($, on)
+  const call = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__quartermaster__proposal', ...input })
+  await installThreePluginsUnderOneRecord(files, call)
+  files.set(LOCAL_SETTINGS_FILE, `${files.get(LOCAL_SETTINGS_FILE)}\nan allow rule the person approved`)
+
+  const rolledBack = textOf(await call({ operation: 'rollback', id: 'P-0001' }))
+
+  expect(rolledBack).toContain('P-0001 is only partly rolled back and stays applied')
+  expect(rolledBack).toContain('+ an allow rule the person approved')
+  expect(files.get(LOCAL_SETTINGS_FILE)).toContain('an allow rule the person approved')
+})
+
 test('list with an id reads the whole proposal, body and expect included', async ($, on) => {
   await startSession($, on)
   const call = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__quartermaster__proposal', ...input })

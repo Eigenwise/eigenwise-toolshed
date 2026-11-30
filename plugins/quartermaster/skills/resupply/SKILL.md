@@ -42,7 +42,7 @@ Create each with `mcp__quartermaster__proposal`, `operation: create`:
 
 - `kind`: `skill`, `skill-improvement`, `rule`, `permission`, `setting`, `plugin`, `routing`, `script`, `retire`, `upstream` or `docs`
 - `target`: the one file, setting, plugin or command it changes, on one line
-- `evidence`: the candidate fingerprints behind it
+- `evidence`: the candidate fingerprints behind it. With no candidate behind it (a missing measurement, an area explored from scratch every time, a rule to retire), one fingerprint of your own that names what it rests on, in plain words with no backticks, commas or brackets, like `measure:build time`: a proposal with no fingerprint never counts as a round and is never offered for review
 - `expect`: a countable check on one line, such as "`npm run build:x` typed by hand per 5 sessions" or "`release-notes` skill invocations in the next 5 sessions"
 - `baseline`: that count today, a number
 - `body`: what, why, the exact diff or command, and the one-step rollback

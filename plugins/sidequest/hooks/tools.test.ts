@@ -30,8 +30,11 @@ type Repository = { isRepository: boolean; tracksBoard: boolean; ignoresBoard: b
 
 const FRESH_REPOSITORY: Repository = { isRepository: true, tracksBoard: false, ignoresBoard: false }
 
+const revParseAnswer = (repository: Repository): { exitCode: number; stdout: string } =>
+  repository.isRepository ? { exitCode: 0, stdout: `${ROOT}/.git\n` } : { exitCode: 128, stdout: '' }
+
 const gitAnswer = (subcommand: string, repository: Repository): { exitCode: number; stdout: string } => {
-  if (subcommand === 'rev-parse') return repository.isRepository ? { exitCode: 0, stdout: `${ROOT}/.git\n` } : { exitCode: 128, stdout: '' }
+  if (subcommand === 'rev-parse') return revParseAnswer(repository)
   if (subcommand === 'ls-files') return { exitCode: 0, stdout: repository.tracksBoard ? '.sidequest/board.json\n' : '' }
 
   return { exitCode: repository.ignoresBoard ? 0 : 1, stdout: '' }

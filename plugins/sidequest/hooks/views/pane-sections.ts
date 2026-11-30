@@ -562,12 +562,11 @@ const recentPaneLines = (content: PaneContent, olderCount: number): PaneLine[] =
 
 // Seen in a real run: the line on what gets a ticket sat under a plan and a running build, which the person was already
 // looking at. It explains an empty board and nothing else.
+const hasNothingBesideTickets = (content: PaneContent, olderCount: number): boolean =>
+  interruptedCards(content).length === 0 && olderCount === 0 && content.running.length === 0 && (content.storiesToRead ?? []).length === 0
+
 const isEmptyBoard = (content: PaneContent, ticketSections: readonly PaneLine[][], olderCount: number): boolean =>
-  ticketSections.every(block => block.length === 0) &&
-  interruptedCards(content).length === 0 &&
-  olderCount === 0 &&
-  content.running.length === 0 &&
-  (content.storiesToRead ?? []).length === 0
+  ticketSections.every(block => block.length === 0) && hasNothingBesideTickets(content, olderCount)
 
 const byStatusPaneLines = (content: PaneContent, olderCount: number): PaneLine[] => {
   const waitsOnYou = section(WAITS_ON_YOU, 'waiting', [...planDecisionsRows(content), ...waitingRows(content, false)])
@@ -653,7 +652,7 @@ export const readingScrollCue = (texts: readonly string[], window: ScrollWindow,
 }
 
 const decisionsForYouTexts = (story: StoryDetail): string[] =>
-  story.decisionsForYou.flatMap(decision => [decision.question, ...decision.recommended, decision.otherwise]).filter(text => text !== '')
+  story.decisionsForYou.flatMap(decision => [decision.question, ...decision.options.flatMap(option => option.lines)]).filter(text => text !== '')
 
 // A bordered step is its lines plus two border rows, and the arrow under it one more.
 const pathTexts = (story: StoryDetail): string[] => story.path.map(step => [step.what, step.file, step.note, '', ''].join('\n'))

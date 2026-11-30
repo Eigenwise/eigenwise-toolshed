@@ -54,11 +54,15 @@ function homeClaudePath() {
   return join(homedir(), ".local", "bin", fileName);
 }
 
+function isRealBinary(path) {
+  return Boolean(path) && (path.toLowerCase().endsWith(".exe") || process.platform !== "win32");
+}
+
 export function findClaudeBinary() {
   const fromEnvironment = process.env.CLAUDE_BIN;
   if (isUsableExecutable(fromEnvironment)) return fromEnvironment;
   const onPath = findExecutable("claude");
-  if (onPath?.toLowerCase().endsWith(".exe") || (onPath && process.platform !== "win32")) return onPath;
+  if (isRealBinary(onPath)) return onPath;
   if (isUsableExecutable(homeClaudePath())) return homeClaudePath();
   // An npm install on Windows leaves only a .cmd shim, which is all a CI runner has.
   return onPath;
@@ -72,20 +76,26 @@ function quoteForShell(argument) {
   return /[\s"]/.test(argument) ? `"${argument.replaceAll('"', '\\"')}"` : argument;
 }
 
+function shellSafeInvocation(command, args) {
+  if (!needsShell(command)) return { command, args, shell: false };
+  return { command: quoteForShell(command), args: args.map(quoteForShell), shell: true };
+}
+
+function outputOf(result) {
+  return `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? String(result.error) : ""}`;
+}
+
 export function runChild(command, args, options = {}) {
-  const shell = needsShell(command);
-  const result = spawnSync(shell ? quoteForShell(command) : command, shell ? args.map(quoteForShell) : args, {
+  const invocation = shellSafeInvocation(command, args);
+  const result = spawnSync(invocation.command, invocation.args, {
     cwd: options.cwd ?? repositoryRoot,
     env: options.env,
     encoding: "utf8",
     windowsHide: true,
-    shell,
+    shell: invocation.shell,
     maxBuffer: 64 * 1024 * 1024,
   });
-  return {
-    exitCode: result.status ?? 1,
-    output: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? String(result.error) : ""}`,
-  };
+  return { exitCode: result.status ?? 1, output: outputOf(result) };
 }
 
 export function mainCheckoutRoot() {
@@ -108,6 +118,10 @@ export function hasHooksModule(directory) {
   return (readJson(hooksFile).modules ?? []).length > 0;
 }
 
+export function listModuleTestFiles(directory) {
+  return listFilesRecursively(join(directory, "hooks")).filter((path) => /\.test\.tsx?$/.test(path));
+}
+
 export function hasModuleTests(directory) {
-  return listFilesRecursively(join(directory, "hooks")).some((path) => /\.test\.tsx?$/.test(path));
+  return listModuleTestFiles(directory).length > 0;
 }

@@ -14,12 +14,16 @@ export const pathSection = (path: readonly PathStep[]): string => path.map(stepL
 
 const STEP_LINE = /^\d+\.\s+(.*?)\s+\(([^()]+):(\d+)\)\s*(\[changed\])?\s*(.*)$/
 
-const stepFrom = (line: string): PathStep[] => {
-  const match = STEP_LINE.exec(line.trim())
-  if (match === null) return []
+const stepFromMatch = (match: RegExpExecArray): PathStep => {
   const step = { what: match[1] ?? '', file: match[2] ?? '', line: Number(match[3]), note: match[5] ?? '' }
 
-  return [match[4] === undefined ? step : { ...step, changed: true }]
+  return match[4] === undefined ? step : { ...step, changed: true }
+}
+
+const stepFrom = (line: string): PathStep[] => {
+  const match = STEP_LINE.exec(line.trim())
+
+  return match === null ? [] : [stepFromMatch(match)]
 }
 
 export const pathFrom = (sectionText: string): PathStep[] => sectionText.split('\n').flatMap(stepFrom)

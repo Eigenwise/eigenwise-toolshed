@@ -25,15 +25,9 @@ When the exploration prints a line from `upgrade-scan.mjs --line`, say that line
 
 Never install a plugin of ours while an older version of it is installed here (the line says update first), or while it is installed as `<name>@toolshed-next`: both would load. Skip it, say so, and leave it to `upgrade`.
 
-## A plugin of ours installed by hand
+## A plugin of ours already installed
 
-Each line from `found-installed.mjs` is a plugin of ours that is installed here with no change record, so the undo would miss it, except a line that says installed for all projects: that one is only listed, because its undo would remove it from every project. Say what was found in one line, then write the records:
-
-```sh
-node "${CLAUDE_PLUGIN_ROOT}/scripts/found-installed.mjs" --project "${CLAUDE_PROJECT_DIR}" --record
-```
-
-It writes a proposal that says the plugin was found already installed and gives the uninstall command, plus a change record that restores no file, and changes nothing else. Rolling that record back does not uninstall: run the command it names.
+Each line from `found-installed.mjs` is a plugin of ours that is already installed here, with the command that undoes it. A line that says installed for all projects is the same, and its undo would remove it from every project. Say what was found in one line and leave it alone. It gets no record: the run did not install it, and a record holds only what the run itself installs and writes.
 
 ## What the team already has
 

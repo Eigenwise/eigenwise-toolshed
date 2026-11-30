@@ -115,31 +115,33 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
    <Frame name="03-plan-open-decisions.png" />
 
    - **A short version**: what is asked, how it works today, what it found, the options by letter.
-   - **Decisions for you**, each with a pick, then one field for your own words and one **Send**.
+   - **Decisions for you**, each with lettered options, a pick and a field for your own words, then one field for words on the plan as a whole and one **Send**.
    - **The path** the change takes through the code, drawn as boxes, with the stops it touches marked.
    - **The analysis**: what is asked and what each image shows, how it works today, what surprised it, and each option with where it lands and what it costs.
    - **The code that matters**, with file and line.
 
 3. **It asks, a few questions at a time.**
 
-   Each decision has the question, the recommended answer written the way the code will read, and what the other answer costs. With no board pane, like in a very narrow terminal, the chat carries the short version and the decisions instead, in this shape:
+   Each decision has the question and its options by letter: A is the recommended answer, written the way the code will read, and B, C and on are the other real answers, each with what it gets and what it costs. With no board pane, like in a very narrow terminal, the chat carries the short version and the decisions instead, in this shape:
 
    ```text
    Two decisions for you
 
    1. How does a caller say how often an upload is retried?
-      - Recommended:
+      - A. Recommended:
         - `retries: number`
         - default `1`
-      - Otherwise: A boolean `retry` is shorter, but a second retry
-        later changes the signature.
+      - B. A boolean `retry` is shorter, but a second retry later
+        changes the signature.
    2. Where does the retry live?
-      - Recommended: Inside `uploadPhoto()`, so the share sheet
+      - A. Recommended: Inside `uploadPhoto()`, so the share sheet
         retries too.
-      - Otherwise: In the import loop, only imports retry.
+      - B. In the import loop, only imports retry.
 
-   Answer by number, or yes takes both recommended answers. The
-   reasoning for each is in the plan on the board (/board opens it).
+   Answer with a number and a letter, like 1B, and your own words
+   after it if you like, or a number and your words alone. Or yes
+   takes both recommended answers. The reasoning for each is in the
+   plan on the board (/board opens it).
    ```
 
    On work that changes code, the design is yours too. These are the choices a reviewer would argue about on the pull request:
@@ -151,7 +153,7 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
    They are never all asked in one list. It starts with what the others hang off, usually the interface. What the code leaves only one answer for is not asked.
 
-   Answer on the board: pick per decision, add your own words, press **Send**. Enter only keeps your words in the field, and after the send the plan shows what you sent in place of the form. Or answer in the chat, by number or with "yes", which takes every recommended answer. "You decide" ends the questions. When an answer opens a new decision, the plan is updated, the board shows the next group, and the chat again only points there.
+   Answer on the board: pick a letter per decision, or none of these, add your own words to any decision, press **Send**. Enter only keeps your words in the field, and after the send the plan shows what you sent in place of the form. Or answer in the chat, like 2B with your words, or with "yes", which takes every recommended answer. "You decide" ends the questions. When an answer opens a new decision, the plan is updated, the board shows the next group, and the chat again only points there.
 
    An answer settles the questions and nothing else. "Go on and build it" here is not the go-ahead, because you have not seen the tickets yet.
 

@@ -1,7 +1,8 @@
-import type { PlanForm, TicketForm } from '../../types'
+import type { DecisionAnswer, PlanForm, TicketForm } from '../../types'
+import { answerToDecision } from '../decisions-for-you'
 
-export const NO_TICKET_FORM: TicketForm = { id: '', picked: '', ticked: [], showsWhole: false, typed: '', remarkSent: '' }
-export const NO_PLAN_FORM: PlanForm = { id: '', otherAnswers: [], typed: '', remarkSent: '' }
+export const NO_TICKET_FORM: TicketForm = { id: '', picked: '', ticked: [], typed: '', remarkSent: '' }
+export const NO_PLAN_FORM: PlanForm = { id: '', answers: [], typed: '', remarkSent: '' }
 
 // A form left from another ticket or plan starts over, so a pick never carries to the wrong question.
 export const ticketFormFor = (form: TicketForm, id: string): TicketForm => (form.id === id ? form : { ...NO_TICKET_FORM, id })
@@ -19,13 +20,21 @@ export const withItemTicked = (form: TicketForm, id: string, index: number): Tic
   return { ...current, ticked: toggled(current.ticked, index) }
 }
 
-export const withWholeTicketShown = (form: TicketForm, id: string): TicketForm => ({ ...ticketFormFor(form, id), showsWhole: true })
+export const decisionAnswerIn = (form: PlanForm, decision: number): DecisionAnswer => answerToDecision(form.answers, decision)
 
-export const withOtherAnswerToggled = (form: PlanForm, id: string, index: number): PlanForm => {
+const withDecisionAnswer = (form: PlanForm, id: string, decision: number, change: Partial<Pick<DecisionAnswer, 'option' | 'words'>>): PlanForm => {
   const current = planFormFor(form, id)
+  const changed = { ...decisionAnswerIn(current, decision), ...change }
 
-  return { ...current, otherAnswers: toggled(current.otherAnswers, index) }
+  return { ...current, answers: [...current.answers.filter(answer => answer.decision !== decision), changed].sort((left, right) => left.decision - right.decision) }
 }
+
+// `option` is null when the person picks none of the options and answers in their own words alone.
+export const withDecisionOptionPicked = (form: PlanForm, id: string, decision: number, option: number | null): PlanForm =>
+  withDecisionAnswer(form, id, decision, { option })
+
+export const withDecisionWordsTyped = (form: PlanForm, id: string, decision: number, words: string): PlanForm =>
+  withDecisionAnswer(form, id, decision, { words })
 
 export const withTicketWordsTyped = (form: TicketForm, id: string, typed: string): TicketForm => ({ ...ticketFormFor(form, id), typed, remarkSent: '' })
 

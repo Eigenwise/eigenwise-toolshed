@@ -9,13 +9,16 @@ import { USER_SCOPE, readInstalledProjects, readJsonOrEmpty, readLastUse, readOp
 
 const GATEWAY_LEFT_ON = "left on: model-gateway, the gateway plugin. Uninstalling it while a project is wired to it blocks every prompt there, and switching it off sends prompts to a port nobody listens on once the running gateway stops; the gateway question covers it";
 
+function isPlainRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function readLocalSettings(projectPath) {
   const path = join(projectPath, LOCAL_SETTINGS);
   if (!existsSync(path)) return { state: "missing", settings: {} };
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
-    const isRecord = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
-    return isRecord ? { state: "read", settings: parsed } : { state: "unreadable", settings: {} };
+    return isPlainRecord(parsed) ? { state: "read", settings: parsed } : { state: "unreadable", settings: {} };
   } catch {
     return { state: "unreadable", settings: {} };
   }

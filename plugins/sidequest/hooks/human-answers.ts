@@ -1,7 +1,8 @@
 import { withoutProposedTickets } from './proposed-tickets'
-import { appendLogLine, applyTicketPatch, oneLine, OTHER_PICK, RECOMMENDED_PICK } from './tickets'
+import { appendLogLine, applyTicketPatch, oneLine } from './tickets'
 import type { Section, Story, Ticket } from './tickets'
-import type { OpenQuestion } from './decisions-for-you'
+import { answerToDecision, decisionsForYouLines, isRecommendedAlone, NO_OPTION, NONE_OF_THESE, THE_RECOMMENDED_ANSWER } from './decisions-for-you'
+import type { DecisionAnswer, DecisionForYou } from '../types'
 
 // `sessionLine` is present only when the human decided something the session is waiting for.
 export type HumanWrite = { ticket: Ticket; sessionLine?: string }
@@ -109,21 +110,9 @@ export const paneAnswerText = (answer: PaneAnswer): string =>
   [answer.picked, answer.alsoDo.length === 0 ? '' : `Also do: ${answer.alsoDo.join('; ')}`, oneLine(answer.words)].filter(part => part !== '').join('. ')
 
 // Seen in a real run: each decision went out as "not" plus its whole recommended text, about 150 words of which 25
-// were the person's. The session has every answer's text, so a switched decision says the other answer in its own
-// words and the rest are named by number; the person's words go last, on a line of their own.
+// were the person's. A decision the person changed says the letter and the option in a few words, and their own words
+// on it; the rest are named by number in one clause; their words on the plan as a whole go last, on a line of their own.
 export type PlanAnswer = { decisions: string; words: string }
-
-const LONG_OTHER_ANSWER = 80
-const FIRST_SENTENCE = /^.*?[.!?](?=\s|$)/
-
-const withoutFinalStop = (text: string): string => text.replace(/[.!?]+$/, '')
-
-const otherAnswerWords = (otherCosts: string): string => {
-  const text = oneLine(otherCosts)
-  if (text === '') return 'the other answer'
-
-  return withoutFinalStop(text.length > LONG_OTHER_ANSWER ? (FIRST_SENTENCE.exec(text)?.[0] ?? text) : text)
-}
 
 const COUNT_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 
@@ -136,20 +125,46 @@ const recommendedClause = (recommended: readonly number[], count: number): strin
   if (recommended.length === 0) return ''
   const which = recommended.length === count && count > 1 ? everyOne(count) : numbersSaid(recommended)
 
-  return `${which}: ${recommended.length === 1 ? 'the recommended answer' : 'the recommended answers'}`
+  return `${which}: A, ${recommended.length === 1 ? THE_RECOMMENDED_ANSWER : 'the recommended answers'}`
 }
 
-export const planAnswer = (questions: readonly Pick<OpenQuestion, 'otherCosts'>[], otherAnswers: readonly number[], typed: string): PlanAnswer => {
-  const numbers = questions.map((_, index) => index + 1)
-  const switched = numbers.filter(number => otherAnswers.includes(number - 1)).map(number => `${number}: ${otherAnswerWords(questions[number - 1]?.otherCosts ?? '')}`)
-  const recommended = recommendedClause(numbers.filter(number => !otherAnswers.includes(number - 1)), questions.length)
+// Seen in a review: words like `ask legal first, "really", a, b` inside plain quotes could be read two ways. Quoted as a
+// JSON string, an inner quote is escaped and where the words end is plain.
+const quotedWords = (words: string): string => JSON.stringify(oneLine(words))
 
-  return { decisions: [...switched, recommended].filter(part => part !== '').join('; '), words: oneLine(typed) }
+// Seen in a review: none of these with no words reached the session as a refusal with nothing in its place.
+const NOTHING_INSTEAD = `${NONE_OF_THESE}, and nothing said instead, so ask me what I want`
+
+const pickedWords = (decision: DecisionForYou, answer: DecisionAnswer): string => {
+  const picked = answer.option === null ? undefined : decision.options[answer.option]
+  if (picked !== undefined) return picked.answerWords === '' ? picked.letter : `${picked.letter}, ${picked.answerWords}`
+
+  return oneLine(answer.words) === '' ? NOTHING_INSTEAD : NONE_OF_THESE
 }
 
-const IN_MY_WORDS = 'In my words:'
+const ownWordsPart = (words: string): string => (oneLine(words) === '' ? '' : `, in my words: ${quotedWords(words)}`)
 
-const planAnswerLines = (answer: PlanAnswer): string[] => [`${answer.decisions}.`, answer.words === '' ? '' : `${IN_MY_WORDS} ${answer.words}`]
+type AnsweredDecision = { decision: DecisionForYou; answer: DecisionAnswer }
+
+const changedDecisionPart = ({ decision, answer }: AnsweredDecision): string => `${answer.decision + 1}: ${pickedWords(decision, answer)}${ownWordsPart(answer.words)}`
+
+const answeredDecisions = (decisions: readonly DecisionForYou[], answers: readonly DecisionAnswer[]): AnsweredDecision[] =>
+  decisions.map((decision, index) => ({ decision, answer: answerToDecision(answers, index) }))
+
+// Every decision the person did more with than leave on A: its letter, its option and their words on it.
+const changedDecisionParts = (answered: readonly AnsweredDecision[]): string[] => answered.filter(({ answer }) => !isRecommendedAlone(answer)).map(changedDecisionPart)
+
+export const planAnswer = (decisions: readonly DecisionForYou[], answers: readonly DecisionAnswer[], typed: string): PlanAnswer => {
+  const answered = answeredDecisions(decisions, answers)
+  const changed = changedDecisionParts(answered)
+  const recommended = recommendedClause(answered.filter(({ answer }) => isRecommendedAlone(answer)).map(({ answer }) => answer.decision + 1), decisions.length)
+
+  return { decisions: [...changed, recommended].filter(part => part !== '').join('; '), words: oneLine(typed) }
+}
+
+const ABOUT_THE_PLAN = 'About the plan as a whole:'
+
+const planAnswerLines = (answer: PlanAnswer): string[] => [`${answer.decisions}.`, answer.words === '' ? '' : `${ABOUT_THE_PLAN} ${answer.words}`]
 
 const planAnswerOnOneLine = (answer: PlanAnswer): string => planAnswerLines(answer).filter(part => part !== '').join(' ')
 
@@ -183,28 +198,52 @@ export const saidAboutStory = (story: Story, typed: string, stamp: string): Stor
 
 const proposedCount = (count: number): string => (count === 1 ? 'its proposed ticket' : `its ${count} proposed tickets`)
 
-const wordsBeside = (typed: string): string => (oneLine(typed) === '' ? '' : ` And: "${oneLine(typed)}"`)
+const wordsBeside = (typed: string): string => (oneLine(typed) === '' ? '' : ` And: ${quotedWords(typed)}`)
+
+const decisionsBeside = (changed: readonly string[]): string => (changed.length === 0 ? '' : ` My answers on the decisions: ${changed.join('; ')}.`)
+
+const afterAFullStop = (beside: string): string => (beside === '' ? '' : `.${beside}`)
 
 // Pressed on the board, the yes is the person's own message: the session publishes on it as on a typed yes.
 export const YES_BUILD_IT = 'Yes, build it'
 
-export const saidYesOnThePlan = (story: Story, count: number, typed: string, stamp: string): StoryRemark => ({
-  story: { ...story, playbackAnswerSent: `${YES_BUILD_IT}.${wordsBeside(typed)}`, otherSections: withLogLine(story.otherSections, `${stamp} yes, build it, said by human in the board${wordsBeside(typed)}`), updated: stamp.slice(0, 10) },
-  sessionLine: `Yes, build it: my yes on ${story.id} (${story.title}) and ${proposedCount(count)}, from the board.${wordsBeside(typed)}`,
-})
+// Seen in a review: with decisions still open at the playback, the yes dropped the picks and the words typed on them.
+// It carries every decision the person changed, as Send would, and keeps them on the story the same way.
+export const saidYesOnThePlan = (story: Story, count: number, typed: string, stamp: string, answers: readonly DecisionAnswer[] = []): StoryRemark => {
+  const answered = answeredDecisions(decisionsForYouLines(story.questions), answers)
+  const changed = changedDecisionParts(answered)
+  const beside = `${decisionsBeside(changed)}${wordsBeside(typed)}`
+  const sent = changed.length === 0 ? story : withDecisionsSent(story, answered, '', stamp)
+
+  return {
+    story: { ...sent, playbackAnswerSent: `${YES_BUILD_IT}.${beside}`, otherSections: withLogLine(story.otherSections, `${stamp} yes, build it, said by human in the board${afterAFullStop(beside)}`), updated: stamp.slice(0, 10) },
+    sessionLine: `Yes, build it: my yes on ${story.id} (${story.title}) and ${proposedCount(count)}, from the board.${beside}`,
+  }
+}
+
+const pickSent = ({ decision, answer }: AnsweredDecision): string =>
+  answer.option === null ? NO_OPTION : (decision.options[answer.option]?.letter ?? NO_OPTION)
+
+const wordsPerDecisionOf = (answered: readonly AnsweredDecision[]): Pick<Story, 'wordsPerDecisionSent'> => {
+  const words = answered.map(({ answer }) => oneLine(answer.words))
+
+  return words.every(said => said === '') ? {} : { wordsPerDecisionSent: words }
+}
 
 // Kept on the story as sent, with the day and the words as typed, so the plan view draws them in place of the form
 // until the session records them or asks again. A decision line cuts the words, not this.
-const withDecisionsSent = (story: Story, otherAnswers: readonly number[], answer: PlanAnswer, stamp: string): Story => ({
+const withDecisionsSent = (story: Story, answered: readonly AnsweredDecision[], planWords: string, stamp: string): Story => ({
   ...story,
-  decisionPicksSent: story.questions.map((_, index) => (otherAnswers.includes(index) ? OTHER_PICK : RECOMMENDED_PICK)),
+  decisionPicksSent: answered.map(pickSent),
+  ...wordsPerDecisionOf(answered),
   decisionDaySent: stamp.slice(0, 10),
-  ...(answer.words === '' ? {} : { decisionWordsSent: answer.words }),
+  ...(planWords === '' ? {} : { decisionWordsSent: planWords }),
 })
 
-export const planAnsweredByHuman = (story: Story, otherAnswers: readonly number[], typed: string, stamp: string): StoryRemark => {
-  const answer = planAnswer(story.questions, otherAnswers, typed)
-  const sent = withDecisionsSent(story, otherAnswers, answer, stamp)
+export const planAnsweredByHuman = (story: Story, answers: readonly DecisionAnswer[], typed: string, stamp: string): StoryRemark => {
+  const decisions = decisionsForYouLines(story.questions)
+  const answer = planAnswer(decisions, answers, typed)
+  const sent = withDecisionsSent(story, answeredDecisions(decisions, answers), answer.words, stamp)
 
   return {
     story: { ...sent, otherSections: withLogLine(story.otherSections, `${stamp} answered by human in the board: ${planAnswerOnOneLine(answer)}`), updated: stamp.slice(0, 10) },

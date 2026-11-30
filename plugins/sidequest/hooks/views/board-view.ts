@@ -428,6 +428,7 @@ export const storyDetail = (story: Story, tickets: readonly Ticket[] = [], chang
   takenByDefault: takenByDefaultRows(story.decisions),
   proposedTickets: inIdOrder(proposedTicketsOf(story, tickets)).map(ticket => proposedTicketOf(ticket, changed)),
   decisionPicksSent: story.decisionPicksSent ?? [],
+  wordsPerDecisionSent: story.wordsPerDecisionSent ?? [],
   decisionWordsSent: story.decisionWordsSent ?? '',
   playbackAnswerSent: story.playbackAnswerSent ?? '',
 })

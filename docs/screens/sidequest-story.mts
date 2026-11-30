@@ -151,7 +151,7 @@ const fileThePlan = (session: Session): void => {
 
 // What the plan's Send writes, as the pane's press would; its session line is the person's one message.
 const answerTheDecisions = (session: Session): void => {
-  const sent = planAnsweredByHuman(theStory(session), madeUp.OTHER_ANSWERS_PICKED, madeUp.PERSONS_OWN_WORDS, nextStamp(session))
+  const sent = planAnsweredByHuman(theStory(session), madeUp.DECISION_ANSWERS, '', nextStamp(session))
   withChange(session, { tickets: [], stories: [sent.story] })
   personSays(session, sent.sessionLine)
 }

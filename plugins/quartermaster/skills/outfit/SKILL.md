@@ -75,14 +75,20 @@ When nothing passes, say so.
 
 **Codebase map.** For a real codebase with codebase-mapper installed, offer to build the map with its skill.
 
-## 4. Write, one approved item at a time
+## 4. Write, one record for each section's approved items
 
-For each approved item, through `mcp__quartermaster__proposal`:
+Everything the human approved in one section is one proposal, never one per item: the plugins they said yes to are one record, the rules another. Through `mcp__quartermaster__proposal`:
 
-1. `operation: create` with `kind` (`plugin`, `routing`, `rule`, `permission` or `docs`), `target`, `evidence` (fingerprints), `expect`, `baseline` and a `body` holding the exact diff or command and the rollback.
+1. `operation: create` with the section's `kind` (`plugin`, `routing`, `rule`, `permission` or `docs`), a `target` naming every item (`sidequest, codebase-mapper and live-rules`), `evidence` left empty, `expect`, `baseline` and a `body` holding each item's exact diff or command and its undo (for a plugin, `claude plugin uninstall <name>@eigenwise-toolshed --scope <scope>`), ending with the undo order below.
 2. `operation: decide`, `decision: approve`, because the human just said yes to it here.
-3. `operation: record-change` with `id` and `files`, every file the change touches, BEFORE writing. A plugin install touches `.claude/settings.json`, or `settings.local.json` at local scope.
-4. Make exactly that change, then `operation: update` with `status: applied`, and run its check.
+3. `operation: record-change` with `id` and `files`, every file any of its items touches, once, BEFORE the first write. A plugin install touches `.claude/settings.json`, or `settings.local.json` at local scope.
+4. Make exactly those changes, one after the other, then `operation: update` with `status: applied` in the same turn, and run its check. For the plugins that is before you ask for the reload: what the files hold at `applied` is taken as what the change wrote, so nothing a person does during the stop is taken for the run's.
+
+An item approved after its section's proposal is applied gets a new proposal: an applied one takes no more files. When an install is turned down at its permission prompt, take that plugin out of the `target` and the `body` with `operation: update` before `applied`.
+
+A plugin found already installed is not the run's: it gets no record. A record with no evidence never counts as an improvement and is never offered for review.
+
+**Undo order:** `operation: rollback` first, then the uninstall commands. The rollback restores every recorded file that still holds what the change wrote; an uninstall run first edits the settings file, and the rollback then leaves that file alone.
 
 If the tool is missing (mod not loaded), keep the same records by hand in the layout the `apply` skill describes.
 
