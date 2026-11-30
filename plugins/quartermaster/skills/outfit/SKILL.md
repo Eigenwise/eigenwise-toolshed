@@ -46,17 +46,19 @@ Follow `references/grilling.md`. Skip what exploration settled.
 
 **Toolshed plugins.** Recommend only what fits; leave installed ones alone.
 
-- `sidequest`: the work board, the planning with the person and the model routing the rest of the flow runs on. If it is missing, say you will install it, unless they decline. Its routing defaults work; `/sidequest:setup` changes them.
+- `sidequest`: the work board, planning and model routing. If missing, say you will install it, unless they decline.
 - `codebase-mapper`: a codebase map as path-scoped rules. Fits any real codebase.
 - `live-rules`: write and audit `.claude/rules/`. Fits conventions people keep repeating.
 
-Install with `claude plugin install <name>@eigenwise-toolshed --scope local` in a team project until the human says the team adopts it, `--scope project` in a solo one. Never shorten the command: `@eigenwise-toolshed` is part of the name, and a bare name or another marketplace installs a different plugin. The permission prompt is the human's approval. For a same-named plugin already installed from elsewhere, and for a team's own map, rules and workflow, follow `references/existing-project.md`.
+Install with `claude plugin install <name>@eigenwise-toolshed --scope local` in a team project until the human says the team adopts it, `--scope project` in a solo one. Never shorten the command: `@eigenwise-toolshed` is part of the name, and a bare name or another marketplace installs a different plugin. The permission prompt is the human's approval. For a same-named plugin from elsewhere, and a team's own map, rules and workflow, follow `references/existing-project.md`.
 
 If you installed anything, ask the human to run `/reload-plugins` and to say when it is done (after a `git init` here, a restart instead: `references/new-folder.md`). That is the one stop; the next sections use those plugins.
 
+**Routing.** After the reload stop, before rules, and only when `mcp__sidequest__board` is there (else say nothing of routing). Show its `routing` view, then ask the one preset question in `references/routing-presets.md`, balanced recommended. Nothing is written before the answer; balanced writes and records nothing. Any other answer is this section's one `routing` item: record `.sidequest/board.json`, then write it as the presets reference says.
+
 **Rules.** Propose a rule in `.claude/rules/` only for a convention the code or history shows. Give it `paths:` frontmatter so it loads only where it applies. Derive it from this project, never from a template. With live-rules installed, hand the writing to its skill.
 
-Written guidelines found: say so in one line and offer nothing. None found: offer one item, writing them down from what the code already does (naming, error handling, test layout, comments) as short checkable sentences, nothing the code does not do. Show the draft; on a yes store them as rules files with `paths`. They load with no plugin: when `live-rules` is not installed, say once in one line what it would add (an audit of the rules, and new rules written from a "from now on" remark) and never require it. Quartermaster only sets this up, the review checks. In a team repository follow `references/existing-project.md`.
+Written guidelines found: say so in one line and offer nothing. None found: offer one item, writing them down from what the code already does (naming, error handling, test layout, comments) as short checkable sentences, nothing the code does not do. Show the draft; on a yes store them as rules files with `paths`. They load with no plugin: without `live-rules`, say once in one line what it would add (an audit, and rules written from a "from now on" remark) and never require it. In a team repository follow `references/existing-project.md`.
 
 **Permission allow rules.** Only for a command the history shows approved by hand again and again and never denied. Approvals under an auto or bypass mode prove nothing. Personal rules go in `.claude/settings.local.json`, team rules in `.claude/settings.json`. Never propose a rule that:
 
@@ -82,11 +84,11 @@ Everything the human approved in one section is one proposal, never one per item
 1. `operation: create` with the section's `kind` (`plugin`, `routing`, `rule`, `permission` or `docs`), a `target` naming every item (`sidequest, codebase-mapper and live-rules`), `evidence` left empty, `expect`, `baseline` and a `body` holding each item's exact diff or command and its undo (for a plugin, `claude plugin uninstall <name>@eigenwise-toolshed --scope <scope>`), ending with the undo order below.
 2. `operation: decide`, `decision: approve`, because the human just said yes to it here.
 3. `operation: record-change` with `id` and `files`, every file any of its items touches, once, BEFORE the first write. A plugin install touches `.claude/settings.json`, or `settings.local.json` at local scope.
-4. Make exactly those changes, one after the other, then `operation: update` with `status: applied` in the same turn, and run its check. For the plugins that is before you ask for the reload: what the files hold at `applied` is taken as what the change wrote, so nothing a person does during the stop is taken for the run's.
+4. Make exactly those changes, one after the other, then `operation: update` with `status: applied` in the same turn, and run its check. For the plugins that is before you ask for the reload: the files at `applied` are taken as what the change wrote.
 
 An item approved after its section's proposal is applied gets a new proposal: an applied one takes no more files. When an install is turned down at its permission prompt, take that plugin out of the `target` and the `body` with `operation: update` before `applied`.
 
-A plugin found already installed is not the run's: it gets no record. A record with no evidence never counts as an improvement and is never offered for review.
+A plugin found already installed gets no record. A record with no evidence is no improvement, and review never judges it.
 
 **Undo order:** `operation: rollback` first, then the uninstall commands. The rollback restores every recorded file that still holds what the change wrote; an uninstall run first edits the settings file, and the rollback then leaves that file alone.
 

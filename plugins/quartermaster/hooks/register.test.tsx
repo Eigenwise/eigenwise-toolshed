@@ -22,6 +22,8 @@ const statuses: (string | undefined)[] = []
 
 let refusedWritePrefix: string | undefined
 
+let installedUserSkills: string[] = []
+
 /** An in-memory disk beneath the plugin, standing in for the engine's `$.fs`. */
 const fakeDisk = (on: On): Map<string, string> => {
   const files = new Map<string, string>()
@@ -40,15 +42,21 @@ const fakeDisk = (on: On): Map<string, string> => {
 
 const textOf = (answer: ToolCallResult): string => (typeof answer.result === 'string' ? answer.result : '')
 
-const startSession = async ($: Engine, on: On, beneath: (on: On) => void = () => {}): Promise<Map<string, string>> => {
+const startSession = async (
+  $: Engine,
+  on: On,
+  beneath: (on: On) => void = () => {},
+  seed: (files: Map<string, string>) => void = () => {},
+): Promise<Map<string, string>> => {
   refusedWritePrefix = undefined
   statuses.length = 0
   const files = fakeDisk(on)
+  seed(files)
   beneath(on)
   mock.clock(on, { now: NOW })
   mock.env(on, { HOME: '/home' })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__quartermaster__${e.name}` } }))
-  on('command.list', () => ({ value: [] }))
+  on('command.list', () => ({ value: installedUserSkills.map(name => ({ name, description: name, source: 'user' as const })) }))
   on('session.cwd', () => ({ value: '/repo' }))
   on('agent.list', () => ({ value: [] }))
   on('command.register', () => ({ value: { command: 'quartermaster' } }))
@@ -97,6 +105,100 @@ test('every sensing hook hands the result back unchanged', async ($, on) => {
   expect(await $.classic.PermissionDenied({ tool_name: 'Bash', tool_input: {}, tool_use_id: 'u1', reason: 'no' })).toEqual({})
   expect(await $.session.compact({ trigger: 'manual', messages: [] })).toEqual({ skip: 'nothing to compact' })
   expect(await endTurn($)).toEqual({ text: '' })
+})
+
+const FIRST_PROPOSAL = '/repo/.claude/quartermaster/proposals/P-0001.md'
+
+const skillRunOn = (day: string, skill: string): string => `${JSON.stringify({ kind: 'skill', at: `${day}T09:00:00.000Z`, skill })}\n`
+
+const FIRST_SEEN = `${HOME_EVENTS}/skills-first-seen.json`
+
+const firstSeenOn = (day: string): string => JSON.stringify({ 'deploy-notes': day, commit: '2026-10-01' })
+
+/**
+ * Ten sessions in the window that ran `commit` and never `deploy-notes`, a day file from before the window, and both
+ * skills first seen before it.
+ */
+const seedQuietSkill = (files: Map<string, string>): void => {
+  files.set(FIRST_SEEN, firstSeenOn('2026-10-01'))
+  files.set(`${HOME_EVENTS}/2026-10-01.before.jsonl`, skillRunOn('2026-10-01', 'deploy-notes'))
+  for (let session = 0; session < 10; session += 1) {
+    const day = `2026-11-${String(session + 1).padStart(2, '0')}`
+    files.set(`${HOME_EVENTS}/${day}.s${session}.jsonl`, skillRunOn(day, 'commit'))
+  }
+}
+
+test('a skill nobody used is drafted at session start by code, as a skillOverrides entry with its undo, with no skill run', async ($, on) => {
+  const ran: string[] = []
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession(
+    $,
+    on,
+    beneath =>
+      beneath('command.run', (_, e) => {
+        ran.push(e.command)
+
+        return {}
+      }),
+    seedQuietSkill,
+  )
+  installedUserSkills = []
+
+  const drafted = files.get(FIRST_PROPOSAL) ?? ''
+  expect(drafted).toContain('kind: retire\ntarget: deploy-notes\nstatus: draft\nauthority: ask\nevidence: [retire:deploy-notes]')
+  expect(drafted).toContain('baseline: 0\ncreated: 2026-11-16')
+  expect(drafted).toContain('\n    "deploy-notes": "user-invocable-only"\n')
+  expect(drafted).toContain('## Undo')
+  expect(files.has('/repo/.claude/settings.local.json')).toBe(false)
+  expect(ran).toEqual([])
+  expect(statuses[statuses.length - 1]).toBe('Quartermaster: 1 to review: Retire unused: deploy-notes (/quartermaster)')
+})
+
+test('a skill unused over fewer than ten sessions is not judged, so nothing is drafted', async ($, on) => {
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession($, on, () => {}, seeded => {
+    seedQuietSkill(seeded)
+    seeded.delete(`${HOME_EVENTS}/2026-11-10.s9.jsonl`)
+  })
+  installedUserSkills = []
+
+  expect([...files.keys()].some(path => path.includes('/proposals/'))).toBe(false)
+})
+
+test('a skill first seen yesterday is not judged for the 30 days it was not there, so nothing is drafted', async ($, on) => {
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession($, on, () => {}, seeded => {
+    seedQuietSkill(seeded)
+    seeded.set(FIRST_SEEN, firstSeenOn('2026-11-15'))
+  })
+  installedUserSkills = []
+
+  expect([...files.keys()].some(path => path.includes('/proposals/'))).toBe(false)
+})
+
+test('a skill Quartermaster has no record of is recorded as first seen today and not drafted', async ($, on) => {
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession($, on, () => {}, seeded => {
+    seedQuietSkill(seeded)
+    seeded.delete(FIRST_SEEN)
+  })
+  installedUserSkills = []
+
+  expect(JSON.parse(files.get(FIRST_SEEN) ?? '{}')).toEqual({ 'deploy-notes': '2026-11-16', commit: '2026-11-16' })
+  expect([...files.keys()].some(path => path.includes('/proposals/'))).toBe(false)
+})
+
+test('a blocked command and a hand-typed command stay candidates, never drafts', async ($, on) => {
+  const files = await startSession($, on, () => {}, seeded => {
+    seeded.set(`${HOME_EVENTS}/2026-11-15.denied.jsonl`, Array.from({ length: 4 }, () => `${JSON.stringify({ kind: 'denial', at: '2026-11-15T09:00:00.000Z', tool: 'Bash', target: 'gh pr' })}\n`).join(''))
+    seeded.set(`${HOME_EVENTS}/2026-11-15.typed.jsonl`, eventLinesOf('typed', '2026-11-15', 8))
+    seeded.set(`${HOME_EVENTS}/2026-11-14.typed.jsonl`, eventLinesOf('typed', '2026-11-14', 1))
+  })
+
+  const evidence = textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence' }))
+
+  expect(evidence).toContain('2 candidates')
+  expect([...files.keys()].some(path => path.includes('/proposals/'))).toBe(false)
 })
 
 test('denied calls become a permission candidate without their arguments', async ($, on) => {

@@ -99,6 +99,12 @@ const PATH_STEP_ITEM = {
     line: { type: 'integer', description: 'The line in that file.' },
     note: { type: 'string', description: 'Optional: what changes here, in a few words.' },
     changed: { type: 'boolean', description: 'Optional: true when the change touches this stop; the diagram marks it.' },
+    from: {
+      type: 'array',
+      items: { type: 'integer' },
+      description:
+        'Optional: the numbers of the stops that lead to this one, 1 being the first, each above this stop. Give it to the first stop of each branch after the first (the stop it splits from), to a stop where branches join (each stop that leads to it), and as an empty list to another start, like a second caller. Left out, the stop above leads to it.',
+    },
   },
   required: ['what', 'file', 'line'],
 }
@@ -292,7 +298,7 @@ export const TICKET_TOOL: ToolSpec = {
               type: 'array',
               items: PATH_STEP_ITEM,
               description:
-                'For story and patch on a story: the path the change runs through, as data, a short list of stops in order. The board draws each as a box with an arrow to the next, and places it once in the transcript when a story first gets one. Never draw it yourself with typed characters. Replaces the list on patch; an empty list removes it.',
+                'For story and patch on a story: the path the change runs through, as data, a short list of stops in reading order. A stop follows the one above it. Where the code splits, write each branch whole before the next one, and give the first stop of each later branch from: the number of the stop it splits from, 1 being the first. A stop where branches join, or a function with two callers, gets from with the number of each stop that leads to it, and the second caller gets an empty list. Leave from out everywhere else. The board draws each stop as a box with an arrow from the stops that lead to it, branches side by side where the pane is wide enough, else in one column where each stop that does not follow the one above says where it comes from, and places it once in the transcript when a story first gets one. Never draw it yourself with typed characters. Replaces the list on patch; an empty list removes it.',
             },
             excerpts: {
               type: 'array',

@@ -5,10 +5,8 @@ import type { On } from 'claude-code'
 import { serializeProposal } from '../proposals'
 import type { Proposal } from '../proposals'
 import { REASON_HINT, REASON_LABEL, inboxText, noticedCandidates, projectNameOf, UNNAMED_PROJECT } from './inbox'
-import { candidateToOffer, isRealPause } from './offer'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
-const DAY_MS = 24 * 60 * 60 * 1000
 const QUARTERMASTER_FOLDER = '/repo/.claude/quartermaster'
 const FINGERPRINT = 'script:npm run'
 const SENTENCE = 'ran `npm run` by hand 14 times over 2 days'
@@ -183,6 +181,33 @@ test('the inbox lists a seeded proposal and a noticed candidate on every surface
     expect(await ui.find({ key: 'P-0007' })).toBeDefined()
     await ui.unmount()
   }
+})
+
+const NARROW_PANE = { ...PANE, props: { ...PANE.props, bodyColumns: 46 } } as const
+
+test('at 46 columns the answer buttons wrap onto further rows and none holds a line break', async ($, on) => {
+  await startSession($, on, seedProposal)
+  const ui = await $.ui.mount({ ...NARROW_PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'P-0007' })
+  const row = await ui.find({ key: 'proposal-answers' })
+  const buttons = await ui.findAll({ type: 'Button' })
+  const labels = buttons.filter(button => ['approve', 'reject', 'handled', 'later', 'back'].includes(button.key ?? ''))
+
+  expect(row?.props.flexWrap).toBe('wrap')
+  expect(labels.map(button => button.key)).toEqual(['approve', 'reject', 'handled', 'later', 'back'])
+  for (const button of labels) expect({ key: button.key, hasLineBreak: (button.text ?? '').includes('\n') }).toEqual({ key: button.key, hasLineBreak: false })
+  await ui.unmount()
+})
+
+test('at 46 columns the buttons under a noticed candidate wrap onto further rows too', async ($, on) => {
+  await startSession($, on, seedCandidate)
+  const ui = await $.ui.mount({ ...NARROW_PANE, surface: 'terminal' })
+
+  await ui.press({ key: FINGERPRINT })
+
+  expect((await ui.find({ key: 'candidate-answers' }))?.props.flexWrap).toBe('wrap')
+  await ui.unmount()
 })
 
 test('Approve marks the proposal accepted and queues the apply skill', async ($, on) => {
@@ -478,7 +503,7 @@ test('Ignore in this project records a rejection and the noticed line leaves the
   await ui.unmount()
 })
 
-test('Later on a noticed line starts the backoff, so the next offer waits', async ($, on) => {
+test('Later on a noticed line takes it off the list until its wait is over', async ($, on) => {
   const world = await startSession($, on, seedCandidate)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
@@ -503,60 +528,6 @@ test('Draft a fix queues resupply for that noticed line', async ($, on) => {
   await ui.unmount()
 })
 
-test('the offer fires once per session, is reviewed by /quartermaster, and adds nothing to the transcript', async ($, on) => {
-  const world = await startSession($, on, seedCandidate)
-
-  expect(await endTurn($)).toEqual({ text: '' })
-  await endTurn($)
-
-  expect(world.toasts).toEqual([`Quartermaster: ${SENTENCE}. Type /quartermaster to see a fix.`])
-  expect(await runQuartermasterCommand($)).toEqual({})
-  await endSession($)
-  expect(impressionKinds(world)).toEqual(['shown', 'review'])
-})
-
-test('an offer nobody reviews is logged as ignored when the session ends', async ($, on) => {
-  const world = await startSession($, on, seedCandidate)
-
-  await endTurn($)
-  await endSession($)
-
-  expect(impressionKinds(world)).toEqual(['shown', 'ignored'])
-})
-
-test('the offer respects the backoff after an ignored offer', async ($, on) => {
-  const yesterday = new Date(NOW - DAY_MS).toISOString()
-  const world = await startSession($, on, files => {
-    seedCandidate(files)
-    files.set(IMPRESSIONS, `${JSON.stringify({ at: yesterday, fingerprint: FINGERPRINT, kind: 'ignored' })}\n`)
-  })
-
-  await endTurn($)
-
-  expect(world.toasts).toEqual([])
-})
-
-test('no offer when the candidate was rejected', async ($, on) => {
-  const world = await startSession($, on, files => {
-    seedCandidate(files)
-    files.set(`${QUARTERMASTER_FOLDER}/rejected.md`, `# Rejected\n\n- \`${FINGERPRINT}\` 2026-11-10: not here\n`)
-  })
-
-  await endTurn($)
-
-  expect(world.toasts).toEqual([])
-})
-
-test('no offer mid-work: an aborted turn or a running agent', async ($, on) => {
-  const world = await startSession($, on, seedCandidate)
-
-  await $.turn.complete({ answer: '', durationMs: 10, isAborted: true, turnId: 't2', reason: 'aborted' })
-
-  expect(world.toasts).toEqual([])
-  expect(isRealPause({ reason: 'answer' }, ['running'])).toBe(false)
-  expect(isRealPause({ reason: 'answer' }, ['completed', 'idle'])).toBe(true)
-})
-
 test('/quartermaster answers in text where nothing draws a pane', async ($, on) => {
   const world = await startSession($, on, files => {
     seedCandidate(files)
@@ -579,7 +550,7 @@ test('/quartermaster answers in text where nothing draws a pane', async ($, on) 
   )
 })
 
-test('a candidate already proposed or rejected is not noticed, and backoff picks the next one', async () => {
+test('a candidate already proposed or rejected is not noticed', async () => {
   const candidate = (fingerprint: string) => ({
     fingerprint,
     kind: 'script' as const,
@@ -596,9 +567,6 @@ test('a candidate already proposed or rejected is not noticed, and backoff picks
   const noticed = noticedCandidates([candidate('script:a'), candidate('script:b'), candidate('script:c')], records)
   expect(noticed.map(each => each.fingerprint)).toEqual(['script:c'])
 
-  const pushedBack = [{ at: new Date(NOW).toISOString(), fingerprint: 'script:c', kind: 'not-now' as const }]
-  expect(candidateToOffer(noticed, pushedBack, NOW)).toBe(undefined)
-  expect(candidateToOffer(noticed, pushedBack, NOW + 4 * DAY_MS)?.fingerprint).toBe('script:c')
   expect(inboxText({ proposals: [], rejected: [] }, [], 'repo')).toBe('Quartermaster has nothing for you in repo.')
 })
 
@@ -608,7 +576,7 @@ const sessionFile = (files: Map<string, string>, day: string, session: string, t
   files.set(`${EVENTS_FOLDER}/${day}.${session}.jsonl`, text)
 }
 
-/** Sixteen sessions over seven days holding thirty-two hand-typed commands: past every threshold for a round. */
+/** Sixteen sessions over seven days holding thirty-two hand-typed commands: what once made a resupply round due. */
 const seedPileForRound = (files: Map<string, string>): void => {
   for (let session = 0; session < 16; session++) {
     const day = `2026-11-${String(4 + (session % 7)).padStart(2, '0')}`
@@ -625,110 +593,20 @@ const seedAppliedChange = (files: Map<string, string>, laterDays: readonly strin
   laterDays.forEach((day, index) => sessionFile(files, day, `r${index}`))
 }
 
-const ROUND_TOAST =
-  'Quartermaster: 16 sessions and 32 snags in the last 30 days. Type /quartermaster:resupply to see what would make this easier.'
-const REVIEW_TOAST =
-  'Quartermaster: change C-0007 (Add a script for: npm run build) has had 3 sessions to show whether it helps. Type /quartermaster:review to judge it.'
-
-const offeredRound = (world: World): boolean => world.toasts.some(toast => toast.includes('/quartermaster:resupply'))
-
-test('evidence past the threshold with no round since is one offer of a resupply round, and it starts nothing', async ($, on) => {
-  const world = await startSession($, on, seedPileForRound)
-
-  await endTurn($)
-  await endTurn($)
-
-  expect(world.toasts).toEqual([ROUND_TOAST])
-  expect(world.ran).toEqual([])
-  expect([...world.files.keys()].some(path => path.includes('/proposals/'))).toBe(false)
-})
-
-test('an applied change whose check window has passed is one offer of the review, naming the change', async ($, on) => {
-  const world = await startSession($, on, files => seedAppliedChange(files))
-
-  await endTurn($)
-  await endTurn($)
-
-  expect(world.toasts).toEqual([REVIEW_TOAST])
-  expect(world.ran).toEqual([])
-})
-
-test('inside the window, nothing is offered for the change', async ($, on) => {
-  const world = await startSession($, on, files => seedAppliedChange(files, ['2026-11-11', '2026-11-12']))
-
-  await endTurn($)
-
-  expect(world.toasts).toEqual([])
-})
-
-test('below the threshold nothing is offered for a round', async ($, on) => {
-  const world = await startSession($, on, files => {
-    seedPileForRound(files)
-    files.delete(`${EVENTS_FOLDER}/2026-11-04.s0.jsonl`)
-    files.delete(`${EVENTS_FOLDER}/2026-11-05.s1.jsonl`)
-  })
-
-  await endTurn($)
-
-  expect(offeredRound(world)).toBe(false)
-})
-
-test('when both are due one is shown, and the other is not shown in the same session', async ($, on) => {
-  const world = await startSession($, on, files => {
-    seedPileForRound(files)
-    seedAppliedChange(files)
-  })
-
-  await endTurn($)
-  await endTurn($)
-
-  expect(world.toasts).toHaveLength(1)
-  expect(world.toasts[0]).toContain('/quartermaster:review')
-})
-
-test('an ignored offer of a round is not shown again until its back-off has passed', async ($, on) => {
-  const yesterday = new Date(NOW - DAY_MS).toISOString()
-  const world = await startSession($, on, files => {
-    seedPileForRound(files)
-    files.set(IMPRESSIONS, `${JSON.stringify({ at: yesterday, fingerprint: 'offer:resupply', kind: 'ignored' })}\n`)
-  })
-
-  await endTurn($)
-
-  expect(offeredRound(world)).toBe(false)
-})
-
-test('an offer nobody answers is logged as ignored when the session ends', async ($, on) => {
-  const world = await startSession($, on, seedPileForRound)
-
-  await endTurn($)
-  await endSession($)
-
-  expect(impressionKinds(world)).toEqual(['shown', 'ignored'])
-})
-
-test('running the offered skill is the answer, so it is not logged as ignored', async ($, on) => {
-  const world = await startSession($, on, seedPileForRound)
-
-  await endTurn($)
-  await $.skill.prompt({ skill: 'quartermaster:resupply', text: '' })
-  await endSession($)
-
-  expect(impressionKinds(world)).toEqual(['shown', 'review'])
-})
-
-test('a hand-written change record with no creation time, or a number, is left out and nothing else stops', async ($, on) => {
+test('no toast at a pause: not for a candidate, not for a pile of sessions, not for an applied change', async ($, on) => {
   const world = await startSession($, on, files => {
     seedCandidate(files)
+    seedPileForRound(files)
     seedAppliedChange(files)
-    files.set(`${QUARTERMASTER_FOLDER}/changes/C-0007/change.json`, JSON.stringify({ id: 'C-0007', proposal: 'P-0007', files: [] }))
-    seedProposal(files, { ...SEEDED, id: 'P-0008', status: 'loaded', created: '2026-11-01', evidence: ['script:npm run build'] })
-    files.set(`${QUARTERMASTER_FOLDER}/changes/C-0008/change.json`, JSON.stringify({ id: 'C-0008', proposal: 'P-0008', created: 1763000000000, files: [] }))
   })
 
   await endTurn($)
+  await endTurn($)
+  await endSession($)
 
-  expect(world.toasts).toEqual([`Quartermaster: ${SENTENCE}. Type /quartermaster to see a fix.`])
+  expect(world.toasts).toEqual([])
+  expect(world.ran).toEqual([])
+  expect(impressionKinds(world)).toEqual([])
 })
 
 test('the inbox names the project from the checkout that holds a session worktree, and never by a slash', () => {

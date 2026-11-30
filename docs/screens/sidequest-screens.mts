@@ -4,6 +4,7 @@ import type { RenderPropsOf } from 'claude-code'
 
 import { boardIdsOf } from '../../plugins/sidequest/hooks/board-ids.ts'
 import { NO_INTERRUPTED_WORK } from '../../plugins/sidequest/hooks/interrupted-work.ts'
+import { NO_PROVIDERS, routedKindsOf } from '../../plugins/sidequest/hooks/routing.ts'
 import { withoutProposedTickets } from '../../plugins/sidequest/hooks/proposed-tickets.ts'
 import { summarize } from '../../plugins/sidequest/hooks/summary.ts'
 import type { Story, Ticket } from '../../plugins/sidequest/hooks/tickets.ts'
@@ -86,6 +87,8 @@ const cardsOf = (moment: BoardMoment) =>
     touched: touchedOf(moment),
   })
 
+const routingOf = (moment: BoardMoment) => routedKindsOf(moment.files.config, NO_PROVIDERS, openWorkOf(moment).map(ticket => ticket.category))
+
 const paneContentOf = (moment: BoardMoment, columns: number) => ({
   cards: cardsOf(moment),
   running: runningAgentRows([], moment.agents, moment.runs),
@@ -95,6 +98,7 @@ const paneContentOf = (moment: BoardMoment, columns: number) => ({
   showsIntro: false,
   whatYouCouldDo: whatThePersonCouldDo(openWorkOf(moment)),
   storiesToRead: storiesToRead(moment.files.stories, moment.files.tickets, moment.now),
+  routing: routingOf(moment),
   touchedHere: touchedOf(moment),
   columns,
   now: moment.now,
@@ -117,7 +121,7 @@ const storyOf = (moment: BoardMoment, ticket: Ticket): Story | undefined => mome
 
 const openedTicket = (moment: BoardMoment, id: string | undefined) => {
   const ticket = moment.files.tickets.find(one => one.id === id)
-  return ticket === undefined ? null : ticketDetail(ticket, storyOf(moment, ticket))
+  return ticket === undefined ? null : ticketDetail(ticket, storyOf(moment, ticket), routingOf(moment))
 }
 
 const openedStory = (moment: BoardMoment, id: string | undefined) => {

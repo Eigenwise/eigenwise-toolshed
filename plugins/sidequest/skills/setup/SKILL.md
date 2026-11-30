@@ -22,27 +22,14 @@ Find out, without asking:
 
 ## 2. Show what you found
 
-State every settled fact in a few lines: verify command (or none found), remote, current board file. Then the default table:
-
-| Tier | Model | Effort | Categories |
-| --- | --- | --- | --- |
-| light | sonnet | low | explore, quick |
-| standard | sonnet | medium | build |
-| deep | opus | high | research, hard, debug, review, outside-code |
-| top | fable | high | (none by default) |
-
-`scout` categories (explore, research, review) never write files. `worker` categories (quick, build, hard, debug) do. `outside-code` reads only, with no shell.
-
-Tier models are `haiku`, `sonnet`, `opus` or `fable`.
+State every settled fact in a few lines: verify command (or none found), remote, current board file. Then the routing table from `references/routing-presets.md`.
 
 ## 3. Ask, in one question round
 
 Use the question tool once, with every option recommended first:
 
 1. **Routing preset.**
-   - Balanced (Recommended): the table above.
-   - Thrifty: light on haiku/low, deep on opus/high, top on opus/high, the rest as above.
-   - Max quality: standard on opus/medium, deep and top on fable/high, the rest as above.
+   The three presets are in `references/routing-presets.md`.
 2. **Verify command**, only when exploration found none. Offer the closest candidate, or "none for now".
 3. **Worktree settings**, as a change to `.claude/settings.local.json` (unpushed commits belong to one person; the committed `.claude/settings.json` only if the team adopts it):
    - `worktree.baseRef: "head"`, when commits are on no remote. Without it a worker's worktree starts from the remote branch and lacks them. Name them.
@@ -54,32 +41,7 @@ Tell the human "Other" changes a tier, moves a category or adds one (name, tier,
 
 ## 4. Write
 
-Write `.sidequest/board.json` in this shape, with the chosen tiers and any edits:
-
-```json
-{
-  "version": 1,
-  "nextTicket": 1,
-  "nextStory": 1,
-  "tiers": {
-    "light":    { "model": "sonnet", "effort": "low" },
-    "standard": { "model": "sonnet", "effort": "medium" },
-    "deep":     { "model": "opus",   "effort": "high" },
-    "top":      { "model": "fable",  "effort": "high" }
-  },
-  "categories": {
-    "explore":  { "tier": "light",    "role": "scout",  "description": "Find and explain how existing code works." },
-    "research": { "tier": "deep",     "role": "scout",  "description": "Real digging: a reproduction, a measurement, or research outside the code." },
-    "quick":    { "tier": "light",    "role": "worker", "description": "Small change at a known location." },
-    "build":    { "tier": "standard", "role": "worker", "description": "Ordinary feature or fix. The default." },
-    "hard":     { "tier": "deep",     "role": "worker", "description": "Design-heavy or cross-cutting change." },
-    "debug":    { "tier": "deep",     "role": "worker", "description": "Find the root cause of a failure, then fix it." },
-    "review":   { "tier": "deep",     "role": "scout",  "description": "Independent review of finished work." },
-    "outside-code": { "tier": "deep", "role": "outside-code-reviewer", "description": "Security pass before code runs that comes from outside the team, or touches dependencies, build, install or CI." }
-  },
-  "settings": { "verify": "", "planReviewPasses": 1, "worktrees": true, "unrouted": "build" }
-}
-```
+Write `.sidequest/board.json` in the full shape from `references/routing-presets.md`, with the chosen tiers and any edits.
 
 - Add `.sidequest/` to `.git/info/exclude` if it is not there yet and git does not track it. (The first ticket does this on its own when nothing here did.) The board is personal; a team shares work through its tracker.
 - On a yes to question 4, add `settings.shared`: an object of name to `{ "what": "one plain line", "refresh": "auto" | "ask" | "<restart command>" }`, for example `"app": { "what": "the running app on port 3000", "refresh": "ask" }`. A refresh that takes several commands is one line joined with `&&`; name in `what` everything the thing is made of (a dev server, a worker, a generated file), so a start can say what is down. Only on a yes; no answer, no `shared` key.

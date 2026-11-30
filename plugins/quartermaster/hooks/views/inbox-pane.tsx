@@ -113,7 +113,7 @@ const reasonField = ({ Box, Text, Input }: InboxElements, reason: string | undef
 )
 
 const answerButtons = ({ Box, Button }: InboxElements, card: ProposalCard, actions: InboxActions) => (
-  <Box flexDirection="row" gap={1} marginTop={1}>
+  <Box key="proposal-answers" flexDirection="row" flexWrap="wrap" columnGap={1} marginTop={1}>
     <Button key="approve" hotkey="a" variant="primary" onPress={() => actions.approve(card.id)}>Approve</Button>
     <Button key="reject" hotkey="r" onPress={() => actions.reject(card.id)}>Reject</Button>
     <Button key="handled" hotkey="h" onPress={() => actions.alreadyHandled(card.id)}>Already handled</Button>
@@ -182,7 +182,7 @@ export const candidateDetail = (elements: InboxElements, candidate: Candidate, a
     <Box flexDirection="column">
       <Text bold>{candidate.sentence}</Text>
       <Text dimColor>{seenBetween(candidate)}</Text>
-      <Box flexDirection="row" gap={1} marginTop={1}>
+      <Box key="candidate-answers" flexDirection="row" flexWrap="wrap" columnGap={1} marginTop={1}>
         <Button key="draft" hotkey="d" variant="primary" onPress={() => actions.draft(candidate.fingerprint)}>
           Draft a fix
         </Button>

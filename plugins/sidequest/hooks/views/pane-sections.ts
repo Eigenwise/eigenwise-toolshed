@@ -1,4 +1,4 @@
-import type { BoardCard, FinishedAgent, SessionWork, StoryDetail, StoryToRead } from '../../types'
+import type { BoardCard, FinishedAgent, RoutedKind, SessionWork, StoryDetail, StoryToRead } from '../../types'
 import { A_WEEK, daysWords } from '../ages'
 import { spokenDuration } from '../agent-returns'
 import { finishedAgentAside, isJustFinished, newestReturnFirst } from './finished-agents'
@@ -10,6 +10,9 @@ import { idNumber, spokenMinutes } from '../tickets'
 import { statusWords } from '../status-words'
 import { withTicketRef } from './running-agents'
 import type { RunningAgentRow } from './running-agents'
+import { pathRows } from './path-rows'
+import { effortAfterModel, HOW_TO_CHANGE_ROUTING, modelAndEffort, modelsAndTheirWork, ROUTING_LABEL } from './routing-section'
+import type { ModelAndItsWork } from './routing-section'
 
 // What the pane says, top to bottom, one entry per row on screen, so the drawing and the scroll cue agree on the
 // height. The order is what a person wants to know at a glance: what waits on them, what runs, what is next, what got
@@ -47,6 +50,9 @@ export type PaneLine =
   | { kind: 'older'; text: string }
   | { kind: 'older-ticket'; id: string; text: string; aside: string }
   | { kind: 'scroll-cue'; text: string }
+  // One row of the routing section: a model and effort in a column `modelWidth` wide, and work it runs. A model's
+  // work that runs past the row goes on under it, with no model.
+  | { kind: 'route'; model: string; modelWidth: number; categories: string }
 
 export type PaneContent = {
   cards: readonly BoardCard[]
@@ -65,6 +71,7 @@ export type PaneContent = {
   // Whether this surface has a main view an agent's transcript can be put in. Only the terminal is known to.
   hasMainView?: boolean
   storiesToRead?: readonly StoryToRead[]
+  routing?: readonly RoutedKind[]
 }
 
 export const NOTHING_IS_RUNNING = 'Nothing is running.'
@@ -429,6 +436,49 @@ const olderBlock = (count: number): PaneLine[] => {
 const leftoverWorktreeBlock = (content: PaneContent): PaneLine[] =>
   content.leftoverWorktreeLines.flatMap(line => sentenceLines(line, content.columns, true))
 
+export const RAIL = '┃ '
+
+// `widestModel` caps the model column; a model past it gets a line of its own, cut to `rowWidth`.
+type RouteColumns = { modelWidth: number; workWidth: number; widestModel: number; rowWidth: number }
+
+const routeColumnsOf = (models: readonly ModelAndItsWork[], columns: number): RouteColumns => {
+  const widestModel = Math.floor(columns / 2)
+  const fittingWidths = models.map(model => modelAndEffort(model).length + ASIDE_GAP.length).filter(width => width <= widestModel)
+  const modelWidth = Math.max(ASIDE_GAP.length, ...fittingWidths)
+  const rowWidth = columns - RAIL.length
+
+  return { modelWidth, workWidth: Math.max(SHORTEST_TEXT, rowWidth - modelWidth), widestModel, rowWidth }
+}
+
+type RouteLine = Extract<PaneLine, { kind: 'route' }>
+
+const workLines = (model: ModelAndItsWork, { modelWidth, workWidth }: RouteColumns): RouteLine[] =>
+  wrappedWords(model.categories.join(', '), workWidth).map((categories): RouteLine => ({ kind: 'route', model: '', modelWidth, categories }))
+
+// A long provider model id beside its work would push every route line past a narrow pane, so it sits above its work.
+// Only the model name is cut, so the effort always shows.
+const longModelLines = (model: ModelAndItsWork, columns: RouteColumns): PaneLine[] => {
+  const effort = effortAfterModel(model.effort)
+  const shown = `${cutToColumns(model.model, columns.rowWidth - effort.length)}${effort}`
+
+  return [{ kind: 'route', model: shown, modelWidth: shown.length, categories: '' }, ...workLines(model, columns)]
+}
+
+const routeLines = (model: ModelAndItsWork, columns: RouteColumns): PaneLine[] => {
+  if (modelAndEffort(model).length + ASIDE_GAP.length > columns.widestModel) return longModelLines(model, columns)
+  const [first, ...rest] = workLines(model, columns)
+
+  return first === undefined ? [] : [{ ...first, model: modelAndEffort(model) }, ...rest]
+}
+
+const routingBlock = (content: PaneContent): PaneLine[] => {
+  const models = modelsAndTheirWork(content.routing ?? [])
+  if (models.length === 0) return []
+  const routeColumns = routeColumnsOf(models, content.columns)
+
+  return [label(ROUTING_LABEL, 'dim'), ...models.flatMap(model => routeLines(model, routeColumns)), ...sentenceLines(HOW_TO_CHANGE_ROUTING, content.columns, true)]
+}
+
 const introBlock = (content: PaneContent): PaneLine[] =>
   content.showsIntro ? INTRO.flatMap(sentence => sentenceLines(sentence, content.columns, false)) : []
 
@@ -588,6 +638,7 @@ const byPiecePaneLines = (content: PaneContent, entries: readonly WhatACardIs[],
     section(FINISHED_LABEL, 'dim', finishedRows(content)),
     setAsideBlock(content.cards),
     olderBlock(olderCount),
+    routingBlock(content),
     leftoverWorktreeBlock(content),
   ])
 
@@ -629,6 +680,7 @@ const byStatusPaneLines = (content: PaneContent, olderCount: number): PaneLine[]
     finished,
     setAsideBlock(content.cards),
     olderBlock(olderCount),
+    routingBlock(content),
     leftoverWorktreeBlock(content),
   ])
 }
@@ -682,28 +734,28 @@ const rowsOf = (text: string, columns: number): number =>
 
 const READING_VIEW_OWN_ROWS = 5
 
-// The host draws the Markdown, so the height is counted from the text: near enough to say more is below.
-export const readingScrollCue = (texts: readonly string[], window: ScrollWindow, columns: number): string | undefined => {
-  const rows = texts.reduce((total, text) => total + rowsOf(text, columns), READING_VIEW_OWN_ROWS)
+const textRows = (texts: readonly string[], columns: number): number => texts.reduce((total, text) => total + rowsOf(text, columns), READING_VIEW_OWN_ROWS)
 
-  return rows > window.offset + window.bodyRows ? `More below: ${scrollHint(window.isFocused)}` : undefined
-}
+const cueWhenPastTheWindow = (rows: number, window: ScrollWindow): string | undefined =>
+  rows > window.offset + window.bodyRows ? `More below: ${scrollHint(window.isFocused)}` : undefined
+
+// The host draws the Markdown, so the height is counted from the text: near enough to say more is below.
+export const readingScrollCue = (texts: readonly string[], window: ScrollWindow, columns: number): string | undefined =>
+  cueWhenPastTheWindow(textRows(texts, columns), window)
 
 const decisionsForYouTexts = (story: StoryDetail): string[] =>
   story.decisionsForYou.flatMap(decision => [decision.question, ...decision.options.flatMap(option => option.lines)]).filter(text => text !== '')
-
-// A bordered step is its lines plus two border rows, and the arrow under it one more.
-const pathTexts = (story: StoryDetail): string[] => story.path.map(step => [step.what, step.file, step.note, '', ''].join('\n'))
 
 const excerptTexts = (story: StoryDetail): string[] => story.excerpts.map(excerpt => `${excerpt.file}\n${excerpt.lines}`)
 
 const proposedTicketTexts = (story: StoryDetail): string[] => story.proposedTickets.flatMap(ticket => [ticket.title, ticket.what, ticket.doneWhen])
 
+// The path's rows come from the layout the drawing uses, so a tag line or a file line broken in two is counted.
 export const storyScrollCue = (story: StoryDetail, window: ScrollWindow, columns: number): string | undefined =>
-  readingScrollCue(
-    [story.inShort, story.destination, story.analysis, ...pathTexts(story), ...excerptTexts(story), ...decisionsForYouTexts(story), story.decided, ...proposedTicketTexts(story)],
+  cueWhenPastTheWindow(
+    textRows([story.inShort, story.destination, story.analysis, ...excerptTexts(story), ...decisionsForYouTexts(story), story.decided, ...proposedTicketTexts(story)], columns) +
+      pathRows(story.path, columns),
     window,
-    columns,
   )
 
 export const MOST_ROWS_ASKED = 20
@@ -737,7 +789,7 @@ export const fittedRow = (row: SectionRow, room: number): { text: string; aside:
 
 const lineText = (line: PaneLine): string => {
   if (line.kind === 'gap') return ''
-  if (line.kind === 'label') return line.text
+  if (line.kind === 'route') return `  ${line.model.padEnd(line.modelWidth)}${line.categories}`
   if (line.kind === 'row' || line.kind === 'older-ticket') return `  ${line.text}  ${line.aside}`.trimEnd()
 
   return line.text

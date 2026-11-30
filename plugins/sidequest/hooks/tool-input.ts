@@ -62,7 +62,7 @@ const FIELD_KIND_WORDS: Record<FieldKind, string> = {
   yesNo: 'true or false',
   decisions: 'an array of { question, answer, decidedBy, words }',
   questions: 'an array of { question, recommended, otherCosts, options }, each a string, recommended also a list of strings, options a list of { label, gets, costs } or "Label: what it gets"',
-  path: 'an array of { what, file, line, note }, line a whole number',
+  path: 'an array of { what, file, line, note, from }, line a whole number, from a list of stop numbers',
   excerpts: 'an array of { file, firstLine, lines }, firstLine a whole number',
   forYou: 'an object { question, whyNow, options: [{ label, gets, costs } or "Label: what it gets"], recommended, ifUnanswered, steps, alsoYours: [{ what, doneByDefault }], sayingYesTo: { changed, checked, hunks, reviewFound, commitMessage, pullRequestTitle, pullRequestDescription } }',
 }

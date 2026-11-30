@@ -1,4 +1,4 @@
-import { EVIDENCE_WINDOW_DAYS } from './detectors'
+import { EVIDENCE_WINDOW_DAYS, fingerprintOf } from './detectors'
 
 export const PROPOSAL_KINDS = [
   'skill',
@@ -78,6 +78,14 @@ const DAY_MS = 24 * 60 * 60 * 1000
  */
 export const isHandledPastItsWindow = (proposal: Pick<Proposal, 'answered' | 'created'> & { status: string }, now: number): boolean =>
   proposal.status === 'handled' && Date.parse(proposal.answered ?? proposal.created) <= now - EVIDENCE_WINDOW_DAYS * DAY_MS
+
+/** Every fingerprint a proposal on file already answers; one closed as already handled stops answering after its window. */
+export const settledFingerprints = (proposals: readonly Proposal[], now: number): Set<string> =>
+  new Set(
+    proposals
+      .filter(proposal => !isHandledPastItsWindow(proposal, now))
+      .flatMap(proposal => [fingerprintOf(proposal.kind, proposal.target), ...proposal.evidence]),
+  )
 
 const FOUND_INSTALLED_EVIDENCE = 'found-installed:'
 

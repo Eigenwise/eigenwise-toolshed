@@ -13,6 +13,7 @@ import {
   repeatedDenials,
   repeatedFailures,
   unusedSkills,
+  UNUSED_SKILL_MIN_SESSIONS,
   withPlainToolName,
   withoutRejected,
 } from './detectors'
@@ -120,19 +121,30 @@ const skillUse = (daysAgoUsed: number): SensedEvent[] => [
   { kind: 'skill', at: daysAgo(1), skill: 'commit' },
 ]
 
+const sessionFiles = (count: number): string[] => Array.from({ length: count }, (_, index) => `2026-11-10.s${index}.jsonl`)
+
+const ENOUGH_SESSIONS = sessionFiles(UNUSED_SKILL_MIN_SESSIONS)
+
 test('a skill unused for the whole window is a retire candidate', async () => {
-  const history = { events: skillUse(UNUSED_SKILL_DAYS + 1), reachesBeforeWindow: true }
+  const history = { events: skillUse(UNUSED_SKILL_DAYS + 1), reachesBeforeWindow: true, sessionFiles: ENOUGH_SESSIONS }
 
   expect(unusedSkills(history, ['deploy', 'commit'], NOW).map(candidate => candidate.fingerprint)).toEqual(['retire:deploy'])
 })
 
 test('a skill used inside the window, or a history too short to judge, is not', async () => {
-  expect(unusedSkills({ events: skillUse(UNUSED_SKILL_DAYS - 1), reachesBeforeWindow: true }, ['deploy'], NOW)).toEqual([])
-  expect(unusedSkills({ events: skillUse(1), reachesBeforeWindow: false }, ['release'], NOW)).toEqual([])
+  expect(unusedSkills({ events: skillUse(UNUSED_SKILL_DAYS - 1), reachesBeforeWindow: true, sessionFiles: ENOUGH_SESSIONS }, ['deploy'], NOW)).toEqual([])
+  expect(unusedSkills({ events: skillUse(1), reachesBeforeWindow: false, sessionFiles: ENOUGH_SESSIONS }, ['release'], NOW)).toEqual([])
+})
+
+test('thirty quiet days with fewer than ten sessions in them judge nothing', async () => {
+  const fewSessions = { events: skillUse(UNUSED_SKILL_DAYS + 1), reachesBeforeWindow: true, sessionFiles: sessionFiles(UNUSED_SKILL_MIN_SESSIONS - 1) }
+
+  expect(unusedSkills(fewSessions, ['deploy', 'commit'], NOW)).toEqual([])
+  expect(unusedSkills({ ...fewSessions, sessionFiles: undefined }, ['deploy', 'commit'], NOW)).toEqual([])
 })
 
 test('a window with no skill use at all judges nothing, since skill sensing may be off', async () => {
-  const quiet = { events: commandRuns(3, 3), reachesBeforeWindow: true }
+  const quiet = { events: commandRuns(3, 3), reachesBeforeWindow: true, sessionFiles: ENOUGH_SESSIONS }
 
   expect(unusedSkills(quiet, ['deploy', 'commit'], NOW)).toEqual([])
 })
@@ -163,7 +175,7 @@ test('history older than the window, read from the day files, lets the retire de
   const files = memoryDisk(
     Object.fromEntries([
       dayFile(45, { kind: 'turn', at: daysAgo(45), durationMs: 1, toolCount: 0 }),
-      dayFile(10, { kind: 'skill', at: daysAgo(10), skill: 'commit' }),
+      ...Array.from({ length: UNUSED_SKILL_MIN_SESSIONS }, (_, index) => dayFile(index + 1, { kind: 'skill', at: daysAgo(index + 1), skill: 'commit' })),
     ]),
   )
   const sources = { files, cwd: '/repo', eventsDirectory: '/events', pending: [], installedSkills: ['deploy', 'commit'], now: NOW }

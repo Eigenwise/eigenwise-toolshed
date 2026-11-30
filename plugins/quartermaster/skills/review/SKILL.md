@@ -7,11 +7,11 @@ description: Judge Quartermaster changes already applied, from the evidence sinc
 
 For each applied change, read whether anything used it since, then put a verdict to the human only where the evidence says something. A change nobody used is a failed trial. Retiring it is a normal outcome.
 
-Quartermaster offers this review in one toast for every change that has had three sessions since it landed, the same window as step 2. The offer only names this skill and starts nothing.
+Nothing offers this review: a person asks for it. A change is ready for it once three sessions have passed since it landed, the same window as step 2.
 
 ## 1. Gather
 
-Call `mcp__quartermaster__proposal` with `operation: list` and keep the proposals in status `applied`, `loaded` or `exercised`. Read each one in full with `operation: list` and its `id` for `evidence`, `expect` and `baseline`. Leave out every proposal with no fingerprint in its evidence (none, or only `found-installed:`), whatever its kind: those are setup's records and changes asked for directly, which Quartermaster never offers for review. When the person named one of them, review it all the same. For each one kept or named, read the change record in `.claude/quartermaster/changes/C-<n>/change.json` (the `created` time is when it landed).
+Call `mcp__quartermaster__proposal` with `operation: list` and keep the proposals in status `applied`, `loaded` or `exercised`. Read each one in full with `operation: list` and its `id` for `evidence`, `expect` and `baseline`. Leave out every proposal with no fingerprint in its evidence (none, or only `found-installed:`), whatever its kind: those are setup's records and changes asked for directly, which are never judged here. When the person named one of them, review it all the same. For each one kept or named, read the change record in `.claude/quartermaster/changes/C-<n>/change.json` (the `created` time is when it landed).
 
 Call `mcp__quartermaster__evidence` with `since` set to that `created` time for the counts after it landed: skills exercised, command prefixes typed by hand, failures, denials.
 

@@ -1,4 +1,4 @@
-import type { AnswerOption, BoardCard, LiveAgents, ProposedTicket, SayingYesToShown, SidequestRun, StoryDetail, StoryToRead, TicketDetail } from '../../types'
+import type { AnswerOption, BoardCard, LiveAgents, ProposedTicket, RoutedKind, SayingYesToShown, SidequestRun, StoryDetail, StoryToRead, TicketDetail } from '../../types'
 import { A_WEEK, daysWords, lastTouchedOf, oldestAge } from '../ages'
 import { isReturnedNotRecorded } from '../agent-returns'
 import type { BoardConfig } from '../board-config'
@@ -28,6 +28,7 @@ import { REVIEW_WORDS_IN_A_COUNT, statusWords } from '../status-words'
 import { inIdOrder, lastStartStamp, oneLine } from '../tickets'
 import type { Story, Ticket } from '../tickets'
 import { forYouLines, recommendedAnswer } from '../waiting-view'
+import { routedModelWords } from './routing-section'
 import { permissionWaitText, runningTicketCount } from './running-agents'
 import type { BoardActivity } from './running-agents'
 import { tablesAsLines } from './tables-as-lines'
@@ -355,9 +356,10 @@ const nameOnBranch = (ticket: Ticket): string => {
 
 const statusFact = (ticket: Ticket): string => (isAnswerWithSession(ticket) ? 'answered, with the session to act on' : statusWords(ticket.status))
 
-// Kind, mode and category are routing words for the model: a person reading the ticket has no use for them.
-const factsLine = (ticket: Ticket): string =>
-  [nameOnBranch(ticket), ...handleDetails(ticket, ticket.branch), statusFact(ticket), ...optionalFacts(ticket), `updated ${ticket.updated}`]
+// Kind and mode are words for the model: a person reading the ticket has no use for them. The category is said beside
+// the model it routes to, since the pane's routing section names the work by it.
+const factsLine = (ticket: Ticket, routing: readonly RoutedKind[]): string =>
+  [nameOnBranch(ticket), ...handleDetails(ticket, ticket.branch), statusFact(ticket), routedModelWords(ticket, routing), ...optionalFacts(ticket), `updated ${ticket.updated}`]
     .filter(fact => fact !== '')
     .join(', ')
 
@@ -417,7 +419,9 @@ const sentAnswerOf = (ticket: Ticket): Pick<TicketDetail, 'answerSent' | 'answer
   answerSentAt: ticket.answerSentAt ?? '',
 })
 
-export const ticketDetail = (ticket: Ticket, story?: Story): TicketDetail => {
+const NO_ROUTING: readonly RoutedKind[] = []
+
+export const ticketDetail = (ticket: Ticket, story?: Story, routing: readonly RoutedKind[] = NO_ROUTING): TicketDetail => {
   const { diff, withoutDiff } = fencedDiffOf(ticket.forYou)
   const forYou = parseForYou(withoutDiff)
   const takesAnswer = awaitsHumanAnswer(ticket)
@@ -431,7 +435,7 @@ export const ticketDetail = (ticket: Ticket, story?: Story): TicketDetail => {
     title: ticket.title,
     status: ticket.status,
     canBeApproved: canBeApproved(ticket),
-    facts: factsLine(ticket),
+    facts: factsLine(ticket, routing),
     question: oneLine(forYou.question),
     forYouLines: forYouLines({ ...forYou, question: '', alsoYours: [] }),
     alsoYours: forYou.alsoYours.map(alsoYoursText),

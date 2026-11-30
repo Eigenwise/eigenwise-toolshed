@@ -15,6 +15,10 @@ export type SidequestRun = {
 // `asked` is the opening of its prompt, kept so a lookup that has no ticket can still say what it was asked.
 export type LiveAgent = { model: string; description: string; permissionMode?: string; asked?: string }
 
+// A category of work with the short name of the model it runs on now (the fallback when the tier's own cannot run)
+// and the effort its tier sets. `runsAs` names the category it runs as when its own has no route.
+export type RoutedKind = { category: string; model: string; effort: string; runsAs?: string }
+
 // Every spawn still running, routed or not, by agent id.
 export type LiveAgents = Record<string, LiveAgent>
 
@@ -155,8 +159,9 @@ export type ProposedTicketAnswer = { ticket: string; isDropped: boolean; words: 
 // `typed` is what the person says about the plan as a whole, beside the decisions, or their correction at the playback.
 export type PlanForm = { id: string; answers: DecisionAnswer[]; ticketAnswers: ProposedTicketAnswer[]; typed: string; remarkSent: string }
 
-// One stop on the path a change runs through. `note` may be empty; `changed` marks a stop the change touches.
-export type PathStep = { what: string; file: string; line: number; note: string; changed?: true }
+// One stop on the path a change runs through. `note` may be empty; `changed` marks a stop the change touches. `from`
+// is the numbers of the stops that lead to it, 1 being the first: absent, the stop above; empty, another start.
+export type PathStep = { what: string; file: string; line: number; note: string; changed?: true; from?: number[] }
 
 // Lines of one file as they read today, `firstLine` the number of the first of them.
 export type Excerpt = { file: string; firstLine: number; lines: string }
@@ -210,6 +215,8 @@ declare module 'claude-code' {
       planForm: Shaped<PlanForm>
       openStory: Shaped<StoryDetail | null>
       storiesToRead: Shaped<StoryToRead[]>
+      // The board's categories in its order, read with the cards, for the pane's routing section and the ticket view.
+      routing: Shaped<RoutedKind[]>
       boardWasOpened: boolean
       // The main loop's turn in progress, if any, and how many model requests it made so far.
       sessionWork: SessionWork

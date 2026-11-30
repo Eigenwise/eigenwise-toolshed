@@ -4,7 +4,8 @@ import type { AgentSpawnInput, On, RenderSurface } from 'claude-code'
 
 import type { BoardCard, FinishedAgent } from '../../types'
 import { DEFAULT_BOARD_CONFIG, mergeBoardConfig } from '../board-config'
-import { newStory, newTicket } from '../tickets'
+import { newStory, newTicket, parseStory } from '../tickets'
+import { stopsLeadingTo } from '../path-links'
 import { whatThePersonCouldDo } from '../what-can-move'
 import { approvedByHuman } from '../human-answers'
 import { heldThingsFor, waitsForWords } from '../shared-things'
@@ -12,6 +13,7 @@ import { bandCounts, bandLine, boardCards, ticketDetail } from './board-view'
 import { clockTime } from '../session-activity'
 import { NOTHING_IS_RUNNING, YES_ON_THE_PLAN, boardPaneLines, fittedRow, moreFinishedLines, paneLinesAsText, withScrollCue } from './pane-sections'
 import type { PaneContent, PaneLine } from './pane-sections'
+import { HOW_TO_CHANGE_ROUTING } from './routing-section'
 
 const ROOT = '/repo'
 const TICKETS = `${ROOT}/.sidequest/tickets`
@@ -441,7 +443,8 @@ test('a board with one parked ticket and six worktrees says nothing runs, what s
   ])
   expect(texts).toContain('Also on the board: 1 set aside')
   expect(texts.filter(text => /^(NOW|WAITS ON YOU|NEXT|DONE)$/.test(text))).toEqual([])
-  expect(texts.at(-1)).toBe('Also on the board: 1 set aside')
+  expect(texts[texts.indexOf('ROUTING') - 2]).toBe('Also on the board: 1 set aside')
+  expect(texts.at(-1)).toBe(HOW_TO_CHANGE_ROUTING)
   await ui.unmount()
 })
 
@@ -1183,6 +1186,192 @@ test('with no board placed the first path is placed in the transcript once', asy
   expect(standIn.placedRows).toEqual(['path-ST-1'])
 })
 
+const placedPathAt = ($: Engine, columns: number | undefined) =>
+  $.ui.mount({
+    plugin: 'sidequest',
+    component: 'Placed',
+    props: { id: 'path-ST-1', plugin: 'sidequest' },
+    surface: 'terminal',
+    ...(columns === undefined ? {} : { viewport: { columns, rows: 40 } }),
+  })
+
+const drawnBox = (key: string, props: Record<string, unknown>, children: object[]) => ({ type: 'Box', props: { key, ...props }, children })
+const drawnText = (text: string, props?: Record<string, unknown>) => ({ type: 'Text', ...(props === undefined ? {} : { props }), children: [text] })
+const drawnArrow = (index: number) => drawnBox(`path-arrow-${index}`, { paddingLeft: 2 }, [drawnText('↓', { dimColor: true })])
+const drawnStop = (index: number, words: string[], changed = false) =>
+  drawnBox(`path-step-${index}`, { borderStyle: 'round', ...(changed ? { borderColor: 'claude' } : {}), paddingX: 1, flexDirection: 'column' }, [
+    drawnText(words[0] ?? '', { bold: true }),
+    drawnText(words[1] ?? '', { dimColor: true }),
+    ...words.slice(2).map(word => drawnText(word)),
+  ])
+
+// The tree the drawing gave a chain before a stop could fork, read from a run of that version at 46 columns.
+const CHAIN_AS_BEFORE = {
+  ...drawnBox('path', { flexDirection: 'column', alignSelf: 'flex-start', alignItems: 'stretch' }, [
+    drawnStop(0, ['The upload is sent', 'src/upload.ts:12']),
+    drawnArrow(1),
+    drawnStop(1, ['A failure is reported (changed)', 'src/report.ts:40', 'retry goes here'], true),
+    drawnArrow(2),
+    drawnStop(2, ['The person sees it', 'src/toast.ts:7']),
+  ]),
+  part: { plugin: 'sidequest' },
+}
+
+test('a path written as a chain draws exactly as before, at every width and with none measured', async ($, on) => {
+  standInForEngine(on, seededBoard(), false)
+  await startSession($)
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', path: [PATH[0], { ...PATH[1], changed: true }, PATH[2]] }] })
+
+  for (const columns of [46, 120, undefined]) {
+    const placed = await placedPathAt($, columns)
+    expect(await placed.drawn()).toEqual(CHAIN_AS_BEFORE)
+    await placed.unmount()
+  }
+})
+
+const UPLOAD_JOB = { what: 'The upload job', file: 'src/upload.ts', line: 10 }
+const EXTRACTION = { what: 'The extraction', file: 'src/extract.ts', line: 30 }
+const INSTRUCTIONS = { what: 'The instructions', file: 'src/rules.ts', line: 40 }
+
+const FORKED_PATH = [
+  UPLOAD_JOB,
+  EXTRACTION,
+  INSTRUCTIONS,
+  { what: 'The answer format', file: 'src/format.ts', line: 50, changed: true, from: [2] },
+  { what: 'The suggestions', file: 'src/suggest.ts', line: 60, from: [3, 4] },
+]
+
+const edgeOfDiagramLine = (line: string): string[] => {
+  const edge = /^ {2}step(\d+) --> step(\d+)$/.exec(line)
+
+  return edge === null ? [] : [`${edge[1]}->${edge[2]}`]
+}
+
+const edgesInDiagram = (diagram: string): string[] => diagram.split('\n').flatMap(edgeOfDiagramLine)
+
+const edgesInStoryFile = (text: string): string[] => {
+  const path = parseStory(text, 'ST-1').path
+
+  return path.flatMap((_, index) => stopsLeadingTo(path, index).map(leading => `${leading + 1}->${index + 1}`))
+}
+
+test('a path with a fork and a join draws both branches side by side, and the diagram and the story file carry the same edges', async ($, on) => {
+  const files = seededBoard()
+  standInForEngine(on, files, false)
+  await startSession($)
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', path: FORKED_PATH }] })
+
+  const placed = await placedPathAt($, 120)
+  const columns = (await placed.findAll({ type: 'Box' })).filter(box => /^path-branch-/.test(box.key ?? '')).map(box => box.key)
+  expect(columns).toEqual(['path-branch-2', 'path-branch-3'])
+  expect((await placed.find({ key: 'path-branch-2' }))?.text).toContain('3. The instructions')
+  expect((await placed.find({ key: 'path-branch-3' }))?.text).toContain('4. The answer format (changed)')
+  expect((await placed.find({ key: 'path-step-4' }))?.text).toContain('from 3, 4')
+  const arrows = (await placed.findAll({ type: 'Box' })).filter(box => /^path-arrow/.test(box.key ?? '')).map(box => box.key)
+  expect(arrows).toEqual(['path-arrow-1', 'path-arrow-into-2', 'path-arrow-out-2', 'path-arrow-into-3', 'path-arrow-out-3'])
+  await placed.unmount()
+
+  const diagram = await $.tool.call({ tool: 'mcp__sidequest__board', view: 'diagram', id: 'ST-1' })
+  const expected = ['1->2', '2->3', '2->4', '3->5', '4->5']
+  expect(edgesInDiagram(String(diagram.result))).toEqual(expected)
+  expect(edgesInStoryFile(files.get(`${STORIES}/ST-1.md`) ?? '')).toEqual(expected)
+})
+
+test('in a 46-column pane a forked path reads as the chain with tags, and the changed stop keeps its mark in both layouts', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  const path = FORKED_PATH.map(step => ({ ...step, file: `src/extraction/${step.file.slice(4, -3)}-handling-service.ts` }))
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.', path }] })
+
+  const narrow = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
+  expect((await narrow.findAll({ type: 'Box' })).filter(box => /^path-branch-/.test(box.key ?? ''))).toEqual([])
+  expect((await narrow.findAll({ type: 'Text', text: /^from / })).map(text => text.text)).toEqual(['from 2', 'from 3, 4'])
+  expect((await narrow.find({ key: 'path-gap-3' }))?.props).toMatchObject({ height: 1 })
+  expect((await narrow.find({ key: 'path-step-3' }))?.props).toMatchObject({ borderColor: 'claude' })
+  expect((await narrow.find({ key: 'path-step-3' }))?.text).toContain('4. The answer format (changed)')
+  await narrow.unmount()
+
+  const wide = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 120 }, surface: 'terminal' })
+  expect((await wide.findAll({ type: 'Box' })).filter(box => /^path-branch-/.test(box.key ?? '')).length).toBe(2)
+  expect((await wide.find({ key: 'path-step-3' }))?.props).toMatchObject({ borderColor: 'claude' })
+  expect((await wide.find({ key: 'path-step-3' }))?.text).toContain('4. The answer format (changed)')
+  await wide.unmount()
+})
+
+test('a fork of two with folders in its paths draws side by side in a 46-column pane, each path cut only after a slash, in columns that cannot shrink', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  const path = [
+    { what: 'Upload job starts', file: 'src/upload/job.ts', line: 10 },
+    { what: 'Each field is sent', file: 'src/extract/fields.ts', line: 22 },
+    { what: 'Instructions are read', file: 'src/extract/instructions.ts', line: 40 },
+    { what: 'Answer format is built', file: 'src/extract/answer-format.ts', line: 51, changed: true, from: [2] },
+    { what: 'Suggestions are made', file: 'src/suggest/suggestions.ts', line: 60, from: [3, 4] },
+  ]
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.', path }] })
+
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
+  const fileTexts = (await ui.findAll({ type: 'Text' })).filter(text => /^src\/|\.ts:\d+$/.test(text.text)).map(text => text.text)
+  expect(fileTexts).toEqual(['src/upload/job.ts:10', 'src/extract/fields.ts:22', 'src/extract/', 'instructions.ts:40', 'src/extract/', 'answer-format.ts:51', 'src/suggest/suggestions.ts:60'])
+  expect((await ui.find({ key: 'path-step-2' }))?.text).toContain('instructions.ts:40')
+  expect((await ui.find({ key: 'path' }))?.props).toMatchObject({ width: 46 })
+  for (const [key, width] of [['path-branch-2', 22], ['path-branch-3', 23]] as const) {
+    expect((await ui.find({ key }))?.props).toMatchObject({ width, minWidth: width, flexShrink: 0 })
+  }
+  await ui.unmount()
+})
+
+test('a patch that puts a stop in above a fork with the same from numbers says which stops now come from other stops, and one that keeps the links says nothing', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  const patchPath = async (path: object[]) => replyText(await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', path }] }))
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', path: FORKED_PATH }] })
+
+  const kept = await patchPath(FORKED_PATH.map(step => ({ ...step, note: 'read again' })))
+  expect(kept).not.toContain('counts the stops')
+
+  const shifted = await patchPath([{ what: 'The config', file: 'src/config.ts', line: 1 }, ...FORKED_PATH])
+  expect(shifted).toContain('"The answer format" came from "The extraction" and now comes from "The upload job".')
+  expect(shifted.split('In "from" a number counts the stops in the list just sent.')).toHaveLength(2)
+  expect(shifted).toContain('"The suggestions" came from "The instructions" and "The answer format" and now comes from "The extraction" and "The instructions"')
+})
+
+test('a stop the story file would not give back is refused and named, so no from below it can end up one stop off', async ($, on) => {
+  const files = seededBoard()
+  standInForEngine(on, files)
+  await startSession($)
+  const storyWith = async (file: string) =>
+    replyText(
+      await $.tool.call({
+        tool: 'mcp__sidequest__ticket',
+        operations: [{ op: 'story', title: 'Login', path: [{ what: 'Start', file: 'src/start.ts', line: 1 }, { what: 'Login page', file, line: 12 }, { what: 'Form', file: 'src/form.ts', line: 3, from: [1] }] }],
+      }),
+    )
+
+  for (const file of ['app/((nested))/page.tsx', 'app/(auth/page.tsx', 'app/auth)/page.tsx', 'src/odd):12)', '']) {
+    expect(await storyWith(file)).toContain(`path: stop 2 (file "${file}") would not read back from the story file as written`)
+  }
+  expect(files.has(`${STORIES}/ST-1.md`)).toBe(false)
+  expect(await storyWith('app/(auth)/(group)/page.tsx')).toContain('ST-1')
+  expect(files.has(`${STORIES}/ST-1.md`)).toBe(true)
+})
+
+test('a from that names a later stop is refused with what happened, and a repeated number is kept once and said', async ($, on) => {
+  const files = seededBoard()
+  standInForEngine(on, files)
+  await startSession($)
+  const story = (path: object[]) => $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', path }] })
+
+  const refused = replyText(await story([UPLOAD_JOB, { ...EXTRACTION, from: [3] }, INSTRUCTIONS]))
+  expect(refused).toContain('operation 1 (story): path: stop 2 names stop 3 in "from", which comes after it')
+  expect(refused).toContain('Nothing was written.')
+  expect(files.has(`${STORIES}/ST-1.md`)).toBe(false)
+
+  const written = replyText(await story([UPLOAD_JOB, EXTRACTION, { ...INSTRUCTIONS, from: [1, 2, 1] }]))
+  expect(written).toContain('Stop 3 of the path named stop 1 more than once in "from"; it is kept once.')
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('3. The instructions (src/rules.ts:40)\n   from 1, 2')
+})
+
 const PLAN_PARTS = ['in-short', 'decisions-for-you', 'path', 'analysis', 'excerpts', 'already-decided']
 const DESTINATION = 'Uploads retry.'
 
@@ -1340,6 +1529,12 @@ test('where no pane can be drawn /board answers with the board as text', async (
       '',
       'Next',
       '  SQ-1 Retry failed uploads',
+      '',
+      'Routing',
+      '  sonnet, low     explore, quick',
+      '  sonnet, medium  build',
+      '  opus, high      research, hard, debug, review, outside-code',
+      HOW_TO_CHANGE_ROUTING,
     ].join('\n'),
   )
 })
@@ -1451,7 +1646,7 @@ test('a cut pane says on its last visible row how many more rows there are and h
   const cut = withScrollCue(lines, { offset: 0, bodyRows: 4, isFocused: false })
   const scrolled = withScrollCue(lines, { offset: 6, bodyRows: 4, isFocused: true })
 
-  expect(cut.slice(0, 4).map(line => (line.kind === 'gap' ? '' : line.text))).toEqual([
+  expect(paneLinesAsText(cut.slice(0, 4)).split('\n')).toEqual([
     'row 0',
     'row 1',
     'row 2',
@@ -1474,7 +1669,24 @@ test('a pane row names the tracker key once and no branch, and the ticket detail
   expect(ticketDetail(ticket).facts).toBe('PAY-41 SQ-4 on branch bugfix/PAY-41-retry, started by the session, ready to start, updated 2026-11-16')
 })
 
-test('the ticket view shows what, done when and the decisions it rests on, and never the log, kind, mode or category', () => {
+test('the pane shows the routing in force and a ticket view the model its category routes to', async ($, on) => {
+  const files = seededBoard()
+  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ categories: { review: { tier: 'top', role: 'scout', description: 'Review.' } } }))
+  standInForEngine(on, files)
+  await startSession($)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 46 } })
+  const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+  expect(texts).toContain('ROUTING')
+  expect(texts.slice(texts.indexOf('fable, high'), texts.indexOf('fable, high') + 2)).toEqual(['fable, high', 'review'])
+  expect(texts).toContain(HOW_TO_CHANGE_ROUTING)
+
+  await ui.press({ key: 'SQ-1' })
+  expect((await ui.find({ type: 'Text', text: /routed to/ }))?.text).toBe('SQ-1, ready to start, build work routed to sonnet at medium effort, updated 2026-11-15')
+  await ui.unmount()
+})
+
+test('the ticket view shows what, done when and the decisions it rests on, and never the log, kind or mode', () => {
   const fields = { title: 'Retry failed uploads', status: 'doing', kind: 'build', mode: 'afk', category: 'hard', branch: 'main', story: 'ST-1' }
   const ticket = {
     ...newTicket('SQ-203', fields, '2026-11-24T09:00Z'),
@@ -1487,7 +1699,7 @@ test('the ticket view shows what, done when and the decisions it rests on, and n
 
   const detail = ticketDetail(ticket, story)
 
-  expect(detail.facts).toBe('SQ-203 on branch main, in progress, story ST-1, updated 2026-11-24')
+  expect(detail.facts).toBe('SQ-203 on branch main, in progress, hard work started on opus, high effort asked, story ST-1, updated 2026-11-24')
   expect(detail.body).toBe(
     '## What\nRetry an upload three times.\n\n## Done when\n- [ ] A failed upload is retried.\n\n## Already decided\n- D-2 How many tries? A: three.',
   )
@@ -1776,7 +1988,9 @@ test('a scout started with only a route tag is listed in the pane with what it d
     const ui = await $.ui.mount({ ...PANE, surface })
     expect((await ui.find({ type: 'Text', text: /^NOW$/ }))?.text).toBe('NOW')
     expect((await ui.find({ type: 'Text', text: /^Find the retry code/ }))?.text).toBe('Find the retry code  sonnet')
-    expect(await ui.find({ type: 'Text', text: /explore|build/ })).toBeUndefined()
+    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    expect(texts).toContain('ROUTING')
+    expect(texts.slice(0, texts.indexOf('ROUTING')).filter(text => /explore|build/.test(text))).toEqual([])
     expect(await ui.find({ type: 'Text', text: /Long gone/ })).toBeUndefined()
     if (surface === 'terminal') await ui.press({ key: 'view-agent-7' })
     else expect(await ui.find({ type: 'Button', key: 'view-agent-7' })).toBeUndefined()

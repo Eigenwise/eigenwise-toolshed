@@ -5,6 +5,7 @@ import { denialEvent, toolCallEvents, typedBashCommand, typedShellEvents } from 
 import type { PermissionVerdict } from './sensing'
 import type { SensedEvent } from './events'
 import { SessionMemory, eventsDirectoryFor, impressionsPathFor } from './session-memory'
+import { draftsDirectoryFor } from './drafting'
 import type { Published } from './session-memory'
 import { answerEvidence } from './evidence-tool'
 import { runProposalOperation } from './proposal-tool'
@@ -16,7 +17,7 @@ import { homeOf } from './home'
 import { tellAboutOlderToolshedForAll } from './register-older-notice'
 import { stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
-import { logIgnoredOffer, noteSkillRun, offerAtPause, registerViews, startInbox } from './views/register-views'
+import { refreshAtTurnEnd, registerViews, startInbox } from './views/register-views'
 
 let memory: Promise<SessionMemory> | undefined
 
@@ -53,7 +54,6 @@ const memoryOf = ($: EngineInterface): Promise<SessionMemory> =>
 const publish = async ($: EngineInterface, published: Published): Promise<void> => {
   await $.state.set({ plugin: 'quartermaster', key: 'inbox' } as const, { waiting: published.waiting })
   await $.state.set({ plugin: 'quartermaster', key: 'candidates' } as const, published.candidates)
-  await $.state.set({ plugin: 'quartermaster', key: 'due' } as const, published.due)
 }
 
 const isoNow = async ($: EngineInterface): Promise<string> => new Date(await $.clock.now()).toISOString()
@@ -96,6 +96,12 @@ const hostResultOf = (answer: ToolAnswer): ToolCallResult => ('deny' in answer ?
 
 const SUBAGENT_WRITE = ownToolFailure('a subagent cannot write proposals; return the draft to the main session, which writes it')
 
+const draftDueProposal = async ($: EngineInterface, session: SessionMemory): Promise<void> => {
+  const home = await homeOf($)
+  const places = { impressionsPath: impressionsPathFor(home, session.cwd), draftsDirectory: draftsDirectoryFor(home, session.cwd) }
+  await session.draftDueProposal(await $.clock.now(), places)
+}
+
 const startSession: Hook<'session.start'> = async ($, e, next) => {
   forgetStoredProposals()
   countedRows.clear()
@@ -103,6 +109,8 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   await $.tool.register(EVIDENCE_TOOL)
   await $.tool.register(PROPOSAL_TOOL)
   const session = await remember(openMemory($, e.cwd))
+  // A draft that breaks must not stop the session: its candidate stays on the list and the next session tries again.
+  await draftDueProposal($, session).catch(() => undefined)
   await publish($, await session.published(await $.clock.now()))
   await startInbox($)
   await tellAboutOlderToolshedForAll($, e.cwd).catch(() => undefined)
@@ -162,7 +170,6 @@ const senseClassifierDenial: Hook<'classic.PermissionDenied'> = async ($, e, nex
 
 const senseSkill: Hook<'skill.prompt'> = async ($, e, next) => {
   await sense($, [{ kind: 'skill', at: await isoNow($), skill: e.skill }])
-  await noteSkillRun($, e.skill).catch(() => undefined)
 
   return next(e)
 }
@@ -187,7 +194,6 @@ const flushPending = async ($: EngineInterface): Promise<void> => {
 
 const endSession: Hook<'session.end'> = async ($, e, next) => {
   await flushPending($).catch(() => undefined)
-  await logIgnoredOffer($)
 
   return next(e)
 }
@@ -199,7 +205,7 @@ const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
   const now = await $.clock.now()
   const error = await session.flush(session.buffer.closeTurn(e.durationMs, new Date(now).toISOString()), now)
   await publish($, await session.published(now))
-  await offerAtPause($, e, eventsNotSavedStatus(session, error))
+  await refreshAtTurnEnd($, eventsNotSavedStatus(session, error))
 
   return result
 }
