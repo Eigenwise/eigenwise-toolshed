@@ -6,14 +6,18 @@ import { projectSlug } from './events'
 import { currentEvidence, firstDayOfWindow } from './evidence-tool'
 import type { EvidenceSources } from './evidence-tool'
 import { rejectedFingerprints } from './rejections'
-import { appendDayEvents, emptyDayFilesBeforeWindow, eventsByDay, keepRecordsOutOfGit, projectEventsDirectory, readImpressions, readProposals, readRejections } from './store'
+import { appendDayEvents, emptyDayFilesBeforeWindow, eventsByDay, keepRecordsOutOfGit, projectEventsDirectory, readChange, readImpressions, readProposals, readRejections } from './store'
 import type { FileSystem, WrittenDayFiles } from './store'
 import { TurnBuffer } from './sensing'
 import { draftDueProposal } from './drafting'
 import { hasWaitingProposal, proposalToName } from './proposal-notice'
 import type { ProposalNotice } from './proposal-notice'
+import { cameFromACandidate } from './proposals'
 import type { Proposal } from './proposals'
+import { offerInSight } from './round-due'
+import type { AppliedChange, Offer, RoundRecord } from './round-due'
 import { seenBefore, updateFirstSeen } from './skills-first-seen'
+import { proposalInWordsForAModel } from './views/inbox'
 
 const WAITING_STATUSES: readonly string[] = ['draft', 'offered']
 
@@ -34,6 +38,17 @@ export const impressionsPathFor = (home: string | undefined, cwd: string): strin
 /** `wholeCommands` is handed to the pane in memory and never set as state: a model reads the state, the person the pane. */
 export type Published = { waiting: number; candidates: Candidate[]; wholeCommands: ReadonlyMap<string, string> }
 
+const APPLIED_WITHOUT_VERDICT: readonly string[] = ['applied', 'loaded', 'exercised']
+
+// Setup's records and changes asked for directly have no count to judge, so review never takes them up.
+const isAwaitingAVerdict = (proposal: Proposal): boolean => APPLIED_WITHOUT_VERDICT.includes(proposal.status) && cameFromACandidate(proposal)
+
+const turnTimesOf = (events: readonly SensedEvent[]): string[] => events.flatMap(event => (event.kind === 'turn' ? [event.at] : []))
+
+const addTurns = (turns: Map<string, string[]>, session: string, times: readonly string[]): void => {
+  turns.set(session, [...(turns.get(session) ?? []), ...times])
+}
+
 const approvedCommandsIn = (events: readonly SensedEvent[]): Set<string> =>
   new Set(events.flatMap(event => (event.kind === 'shell-command' && event.source === 'approved' ? [event.command] : [])))
 
@@ -53,6 +68,8 @@ export class SessionMemory {
   private skillsThereAllWindow: readonly string[] = []
   private rejected = new Set<string>()
   private approvedCommands = new Set<string>()
+  private readonly sessionTurns = new Map<string, string[]>()
+  private readonly landedAt = new Map<string, string>()
   private readonly writtenDayFiles: WrittenDayFiles = new Map()
 
   constructor(
@@ -88,6 +105,7 @@ export class SessionMemory {
     this.approvedCommands = approvedCommandsIn(this.window)
     this.reachesBeforeWindow = evidence.history.reachesBeforeWindow
     this.sessionFiles = evidence.history.sessionFiles ?? []
+    for (const day of evidence.history.sessionDayTurns) addTurns(this.sessionTurns, day.session, day.turnTimes)
     // Past the window nothing reads them, and they may hold whole commands: kept means kept 30 days.
     await emptyDayFilesBeforeWindow(this.files, evidence.history.filesBeforeWindow)
     this.rejected = rejectedFingerprints(await readRejections(this.files, this.cwd))
@@ -134,6 +152,29 @@ export class SessionMemory {
     return this.approvedCommands.has(command) || approvedCommandsIn(this.buffer.pending()).has(command)
   }
 
+  // A change record is written once, so when a change landed is read once per session.
+  private async landingOf(proposal: Proposal): Promise<string> {
+    const known = this.landedAt.get(proposal.id)
+    if (known !== undefined) return known
+    const record = await readChange(this.files, this.cwd, proposal.id).catch(() => undefined)
+    const landed = record?.created ?? `${proposal.created}T00:00:00.000Z`
+    this.landedAt.set(proposal.id, landed)
+
+    return landed
+  }
+
+  private async appliedChanges(): Promise<AppliedChange[]> {
+    const { proposals } = await readProposals(this.files, this.cwd)
+    const awaiting = proposals.filter(isAwaitingAVerdict)
+
+    return Promise.all(awaiting.map(async proposal => ({ id: proposal.id, title: proposalInWordsForAModel(proposal), landedAt: await this.landingOf(proposal) })))
+  }
+
+  /** What is due now, from the events in memory: the files are read only for applied changes. */
+  async offerInSight(now: number, record: RoundRecord): Promise<Offer> {
+    return offerInSight({ events: [...this.window, ...this.buffer.pending()], turns: this.sessionTurns, changes: await this.appliedChanges(), record, now })
+  }
+
   async refreshRejections(now: number): Promise<Published> {
     this.rejected = rejectedFingerprints(await readRejections(this.files, this.cwd))
 
@@ -170,6 +211,7 @@ export class SessionMemory {
     const firstDay = firstDayOfWindow(now)
     this.window = [...this.window, ...events].filter(event => event.at.slice(0, 10) >= firstDay)
     for (const command of approvedCommandsIn(events)) this.approvedCommands.add(command)
+    addTurns(this.sessionTurns, this.sessionTag, turnTimesOf(events))
     const errors: string[] = []
     for (const [day, dayEvents] of eventsByDay(events)) {
       const error = await this.writeDay(day, dayEvents)

@@ -7,7 +7,7 @@ description: Judge Quartermaster changes already applied, from the evidence sinc
 
 For each applied change, read whether anything used it since, then put a verdict to the human only where the evidence says something. A change nobody used is a failed trial. Retiring it is a normal outcome.
 
-Nothing offers this review: a person asks for it. A change is ready for it once three sessions have passed since it landed, the same window as step 2.
+Quartermaster offers this review once an applied change has had three sessions since it landed and no review ran since: Claude hears it once beside a first prompt, and `/quartermaster` shows it with a Review button. A person can also ask for it at any time. When the person says no to the offer, record it with the proposal tool's `round-later`. A change is ready for it once three sessions have passed since it landed, the same window as step 2.
 
 ## 1. Gather
 

@@ -4,6 +4,8 @@ import {
   NO_REASON_TYPED,
   NOTICED_HEADING,
   NOTICED_HINT,
+  REVIEW_HEADING,
+  ROUND_HEADING,
   NOTHING_TO_SHOW,
   REASON_HINT,
   REASON_LABEL,
@@ -25,10 +27,19 @@ import {
 } from './inbox'
 import type { Candidate, ProposalCard, ReasonInTheField, Records } from './inbox'
 import type { QuartermasterInboxView } from '../../types'
+import { NO_ROUND_DUE_NOW, WHAT_REVIEW_BUTTONS_DO, WHAT_ROUND_BUTTONS_DO, reviewRowSentence, roundRowSentence } from '../offer-words'
+import { NOTHING_TO_OFFER, hasSomethingToOffer } from '../round-due'
+import type { ChangeToReview, Offer, RoundEvidence } from '../round-due'
 
 export type InboxElements = Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Input' | 'Markdown'>
 
-export type InboxActions = {
+export type RoundOfferActions = {
+  runRound: () => void
+  runReview: () => void
+  later: () => void
+}
+
+export type InboxActions = RoundOfferActions & {
   showProposal: (id: string) => void
   showCandidate: (fingerprint: string) => void
   approve: (id: string) => void
@@ -37,7 +48,7 @@ export type InboxActions = {
   alreadyHandled: (id: string) => void
   typeReason: (reason: string) => void
   keepReason: (reason: string) => void
-  later: (id: string) => void
+  laterOnProposal: (id: string) => void
   draft: (fingerprint: string) => void
   notNow: (fingerprint: string) => void
   never: (fingerprint: string) => void
@@ -47,6 +58,8 @@ export type InboxActions = {
 export type InboxContent = {
   records: Records
   candidates: readonly Candidate[]
+  /** What is due: an improvement round, applied changes to review. */
+  offer?: Offer
   view: QuartermasterInboxView
   problem?: string
   reason?: ReasonInTheField
@@ -85,19 +98,80 @@ const setAsideRow = ({ Text }: InboxElements, card: ProposalCard, records: Recor
   </Text>
 )
 
+const roundButtons = ({ Box, Button }: Pick<InboxElements, 'Box' | 'Button'>, actions: RoundOfferActions) => (
+  <Box key="round-answers" flexDirection="row" flexWrap="wrap" columnGap={1}>
+    <Button key="run-round" variant="primary" onPress={actions.runRound}>Run a round</Button>
+    <Button key="round-later" onPress={actions.later}>Later</Button>
+  </Box>
+)
+
+const roundSection = (elements: InboxElements, round: RoundEvidence | undefined, actions: RoundOfferActions) => {
+  const { Box, Text } = elements
+  if (round === undefined) return null
+
+  return (
+    <Box key="round" flexDirection="column" marginBottom={1}>
+      <Text bold>{ROUND_HEADING}</Text>
+      <Text>{roundRowSentence(round)}</Text>
+      {roundButtons(elements, actions)}
+      <Text dimColor>{WHAT_ROUND_BUTTONS_DO}</Text>
+    </Box>
+  )
+}
+
+const reviewSection = (elements: InboxElements, reviews: readonly ChangeToReview[], actions: RoundOfferActions) => {
+  const { Box, Text, Button } = elements
+  if (reviews.length === 0) return null
+
+  return (
+    <Box key="review" flexDirection="column" marginBottom={1}>
+      <Text bold>{REVIEW_HEADING}</Text>
+      {reviews.map(change => (
+        <Text key={`review-${change.id}`}>{reviewRowSentence(change)}</Text>
+      ))}
+      <Box key="review-answers" flexDirection="row" flexWrap="wrap" columnGap={1}>
+        <Button key="run-review" variant="primary" onPress={actions.runReview}>Review</Button>
+        <Button key="review-later" onPress={actions.later}>Later</Button>
+      </Box>
+      <Text dimColor>{WHAT_REVIEW_BUTTONS_DO}</Text>
+    </Box>
+  )
+}
+
+/** The row placed in the transcript at a pause: the two numbers and the buttons, then what was answered. */
+export const roundOfferRow = (
+  elements: Pick<InboxElements, 'Box' | 'Text' | 'Button'>,
+  round: RoundEvidence | undefined,
+  answered: string,
+  actions: RoundOfferActions,
+) => {
+  const { Box, Text } = elements
+  if (answered !== '' || round === undefined) return <Text dimColor>{`Quartermaster: ${answered === '' ? NO_ROUND_DUE_NOW : answered}`}</Text>
+
+  return (
+    <Box flexDirection="column">
+      <Text>{`Quartermaster: a round is due. ${roundRowSentence(round)}`}</Text>
+      {roundButtons(elements, actions)}
+    </Box>
+  )
+}
+
 export const inboxList = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
   const { Box, Text } = elements
+  const offer = content.offer ?? NOTHING_TO_OFFER
   const waiting = proposalsInSight(content.records).map(card => proposalRow(elements, card, actions))
   const setAside = proposalsSetAside(content.records).map(card => setAsideRow(elements, card, content.records))
   const noticed = noticedCandidates(content.candidates, content.records).map(candidate =>
     candidateRow(elements, candidate, actions, content.wholeCommands ?? NO_COMMANDS),
   )
-  const isEmpty = waiting.length + setAside.length + noticed.length === 0
+  const isEmpty = waiting.length + setAside.length + noticed.length === 0 && !hasSomethingToOffer(offer)
 
   return (
     <Box flexDirection="column">
       {problemLine(elements, content.problem)}
       {isEmpty && <Text dimColor>{NOTHING_TO_SHOW}</Text>}
+      {roundSection(elements, offer.round, actions)}
+      {reviewSection(elements, offer.reviews, actions)}
       {section(elements, WAITING_HEADING, waiting)}
       {section(elements, SET_ASIDE_HEADING, setAside)}
       {section(elements, NOTICED_HEADING, noticed)}
@@ -128,7 +202,7 @@ const answerButtons = ({ Box, Button }: InboxElements, card: ProposalCard, actio
     <Button key="reject" hotkey="r" onPress={() => actions.reject(card.id)}>Reject</Button>
     <Button key="never-kind" hotkey="n" onPress={() => actions.neverThisKind(card.id)}>Never this kind</Button>
     <Button key="handled" hotkey="h" onPress={() => actions.alreadyHandled(card.id)}>Already handled</Button>
-    <Button key="later" hotkey="l" onPress={() => actions.later(card.id)}>Later</Button>
+    <Button key="later" hotkey="l" onPress={() => actions.laterOnProposal(card.id)}>Later</Button>
     <Button key="back" hotkey="b" role="dismiss" onPress={actions.back}>Back</Button>
   </Box>
 )

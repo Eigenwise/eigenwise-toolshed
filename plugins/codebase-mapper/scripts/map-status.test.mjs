@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -46,20 +46,30 @@ describe("parseCard", () => {
 });
 
 describe("formatLine", () => {
-  test("says how many cards are stale", () => {
-    assert.equal(formatLine({ total: 7, stale: 2, withEmptyGlobs: 0 }), "Codebase map: 2 of 7 areas out of date. /codebase-mapper:refresh updates them.");
+  test("says how many areas changed since their last check", () => {
+    assert.equal(
+      formatLine({ total: 7, changed: 2, withEmptyGlobs: 0 }),
+      "Codebase map: 2 of 7 areas changed since their last check. /codebase-mapper:refresh checks them.",
+    );
+  });
+
+  test("names the cards that cannot be checked in their own words", () => {
+    assert.equal(
+      formatLine({ total: 4, changed: 1, unusable: 2 }),
+      "Codebase map: 1 of 4 areas changed since their last check, 2 cannot be checked (stamp or paths unusable). /codebase-mapper:refresh checks them.",
+    );
   });
 
   test("mentions globs that match no file", () => {
     assert.equal(
-      formatLine({ total: 3, stale: 0, withEmptyGlobs: 1 }),
-      "Codebase map: 0 of 3 areas out of date, 1 point at files that are gone. /codebase-mapper:refresh updates them.",
+      formatLine({ total: 3, changed: 0, withEmptyGlobs: 1 }),
+      "Codebase map: 0 of 3 areas changed since their last check, 1 point at files that are gone. /codebase-mapper:refresh checks them.",
     );
   });
 
   test("handles a fresh map and no map", () => {
-    assert.equal(formatLine({ total: 3, stale: 0, withEmptyGlobs: 0 }), "Codebase map: all 3 areas up to date.");
-    assert.equal(formatLine({ total: 0, stale: 0, withEmptyGlobs: 0 }), "Codebase map: no areas yet.");
+    assert.equal(formatLine({ total: 3, changed: 0, withEmptyGlobs: 0 }), "Codebase map: no area changed since its last check.");
+    assert.equal(formatLine({ total: 0, changed: 0, withEmptyGlobs: 0 }), "Codebase map: no areas yet.");
   });
 });
 
@@ -154,14 +164,22 @@ verified-at: ${git("rev-parse", "HEAD")}`);
     const status = mapStatus(root);
     assert.equal(status.total, 5);
     assert.equal(status.stale, 3);
-    assert.equal(status.line, "Codebase map: 3 of 5 areas out of date, 1 point at files that are gone. /codebase-mapper:refresh updates them.");
+    assert.equal(status.changed, 1);
+    assert.equal(status.unusable, 2);
+    assert.equal(
+      status.line,
+      "Codebase map: 1 of 5 areas changed since their last check, 2 cannot be checked (stamp or paths unusable), 1 point at files that are gone. /codebase-mapper:refresh checks them.",
+    );
   });
 
   test("the command prints JSON, or one line with --line", () => {
     const json = JSON.parse(execFileSync("node", [scriptPath, "--root", root], { encoding: "utf8" }));
     assert.equal(json.stale, 3);
     const line = execFileSync("node", [scriptPath, "--root", root, "--line"], { encoding: "utf8" });
-    assert.equal(line, "Codebase map: 3 of 5 areas out of date, 1 point at files that are gone. /codebase-mapper:refresh updates them.\n");
+    assert.equal(
+      line,
+      "Codebase map: 1 of 5 areas changed since their last check, 2 cannot be checked (stamp or paths unusable), 1 point at files that are gone. /codebase-mapper:refresh checks them.\n",
+    );
   });
 });
 
@@ -187,15 +205,15 @@ describe("cardPathspec", () => {
 describe("formatLine with patterns the host never loads", () => {
   test("says how many cards carry one", () => {
     assert.equal(
-      formatLine({ total: 3, stale: 1, withEmptyGlobs: 0, withNeverLoaded: 2 }),
-      "Codebase map: 1 of 3 areas out of date, 2 use a path pattern Claude Code never loads. /codebase-mapper:refresh updates them.",
+      formatLine({ total: 3, changed: 1, withEmptyGlobs: 0, withNeverLoaded: 2 }),
+      "Codebase map: 1 of 3 areas changed since their last check, 2 use a path pattern Claude Code never loads. /codebase-mapper:refresh checks them.",
     );
   });
 
   test("a map with only such cards is not reported fresh", () => {
     assert.equal(
-      formatLine({ total: 1, stale: 0, withEmptyGlobs: 0, withNeverLoaded: 1 }),
-      "Codebase map: 0 of 1 areas out of date, 1 use a path pattern Claude Code never loads. /codebase-mapper:refresh updates them.",
+      formatLine({ total: 1, changed: 0, withEmptyGlobs: 0, withNeverLoaded: 1 }),
+      "Codebase map: 0 of 1 areas changed since their last check, 1 use a path pattern Claude Code never loads. /codebase-mapper:refresh checks them.",
     );
   });
 });
@@ -556,12 +574,12 @@ describe("a project whose .claude folder sits below the repository top", () => {
   after(() => rmSync(root, { recursive: true, force: true }));
 
   test("finds the card and judges it fresh", () => {
-    assert.equal(statusLine(projectFolder), "Codebase map: all 1 areas up to date.");
+    assert.equal(statusLine(projectFolder), "Codebase map: no area changed since its last check.");
   });
 
   test("a commit under the card's globs inside the project makes it stale", () => {
     commitFile("project/src/area/more.ts", "two");
-    assert.equal(statusLine(projectFolder), "Codebase map: 1 of 1 areas out of date. /codebase-mapper:refresh updates them.");
+    assert.equal(statusLine(projectFolder), "Codebase map: 1 of 1 areas changed since their last check. /codebase-mapper:refresh checks them.");
     assert.equal(mapRoot(join(projectFolder, "src/area")), projectFolder);
   });
 
@@ -617,13 +635,13 @@ describe("a card over the size limit", () => {
     const status = mapStatus(repository.root);
     assert.equal(status.stale, 0);
     assert.equal(status.withOversize, 1);
-    assert.equal(status.line, "Codebase map: 0 of 2 areas out of date, 1 over 2.5 KB. /codebase-mapper:refresh updates them.");
+    assert.equal(status.line, "Codebase map: 0 of 2 areas changed since their last check, 1 over 2.5 KB. /codebase-mapper:refresh checks them.");
   });
 
   test("the line names it beside the other findings", () => {
     assert.equal(
-      formatLine({ total: 4, stale: 1, withEmptyGlobs: 1, withNeverLoaded: 0, withOversize: 2 }),
-      "Codebase map: 1 of 4 areas out of date, 1 point at files that are gone, 2 over 2.5 KB. /codebase-mapper:refresh updates them.",
+      formatLine({ total: 4, changed: 1, withEmptyGlobs: 1, withNeverLoaded: 0, withOversize: 2 }),
+      "Codebase map: 1 of 4 areas changed since their last check, 1 point at files that are gone, 2 over 2.5 KB. /codebase-mapper:refresh checks them.",
     );
   });
 });
@@ -651,7 +669,7 @@ describe("a card's size", () => {
   });
 });
 
-describe("what counts as out of date", () => {
+describe("what counts as changed", () => {
   let repository;
   let verified;
 
@@ -715,7 +733,7 @@ describe("the size limit and the line about hand edits, as the skills and the RE
   const read = (relativePath) => readFileSync(join(pluginFolder, relativePath), "utf8");
   const limitInWords = `${CARD_BYTE_LIMIT / 1024} KB`;
   const handEditLine =
-    "Editing a card in `.claude/rules/map/` by hand: re-read its area in the code, set `verified-at` to `git rev-parse HEAD` and keep it under 2.5 KB.";
+    "Changing an area, or editing its card in `.claude/rules/map/` by hand: check the card against `git diff <verified-at> -- <its paths>`, fix any line that no longer holds, then set `verified-at` to `git rev-parse HEAD` and keep it under 2.5 KB; never move it on a card nobody checked.";
 
   test("both skills and the README name the script's limit and no other", () => {
     for (const page of ["skills/map/SKILL.md", "skills/refresh/SKILL.md", "README.md"]) {
@@ -725,7 +743,7 @@ describe("the size limit and the line about hand edits, as the skills and the RE
   });
 
   test("both skills carry the index's line about hand edits word for word", () => {
-    assert.ok(handEditLine.endsWith(`${limitInWords}.`));
+    assert.ok(handEditLine.includes(`keep it under ${limitInWords}`));
     for (const page of ["skills/map/SKILL.md", "skills/refresh/SKILL.md"]) assert.ok(read(page).includes(handEditLine), page);
   });
 });
@@ -747,14 +765,14 @@ describe("cards whose index file is gone", () => {
   test("with the index in place nothing is said about it", () => {
     const status = mapStatus(repository.root);
     assert.equal(status.indexMissing, false);
-    assert.equal(status.line, "Codebase map: all 1 areas up to date.");
+    assert.equal(status.line, "Codebase map: no area changed since its last check.");
   });
 
   test("with the index deleted the JSON and the line say so", () => {
     rmSync(join(repository.root, ".claude/rules/codebase-map.md"));
     const status = mapStatus(repository.root);
     assert.equal(status.indexMissing, true);
-    assert.equal(status.line, "Codebase map: 0 of 1 areas out of date, the index codebase-map.md is missing. /codebase-mapper:refresh updates them.");
+    assert.equal(status.line, "Codebase map: 0 of 1 areas changed since their last check, the index codebase-map.md is missing. /codebase-mapper:refresh checks them.");
   });
 
   test("a folder with no cards and no index is no map, with nothing missing", () => {
@@ -946,4 +964,94 @@ test("a repository with no cards reports no map", () => {
   } finally {
     rmSync(empty, { recursive: true, force: true });
   }
+});
+
+describe("one commit under a wide path since the stamp", () => {
+  let repository;
+  let stampedAt;
+
+  before(() => {
+    repository = openScratchRepository("map-status-fast-check-");
+    repository.writeIn("src/app/main.ts", "one\n");
+    repository.writeIn("src/app/other.ts", "one\n");
+    stampedAt = repository.commitAll("code");
+    repository.writeIn(".claude/rules/codebase-map.md", "# Map\n");
+    repository.writeIn(".claude/rules/map/app.md", `---\npaths:\n  - "src/app/**"\nverified-at: ${stampedAt}\n---\nBody.\n`);
+    repository.commitAll("map");
+    repository.writeIn("src/app/main.ts", "two\n");
+    repository.commitAll("one line in one file");
+  });
+
+  after(() => rmSync(repository.root, { recursive: true, force: true }));
+
+  test("the line says the area changed since its last check, and nothing says it is out of date or stale", () => {
+    const { line } = mapStatus(repository.root);
+    assert.equal(line, "Codebase map: 1 of 1 areas changed since their last check. /codebase-mapper:refresh checks them.");
+    assert.doesNotMatch(line, /out of date|stale/i);
+  });
+
+  test("the card carries its stamp and the exact commands that show what changed under it", () => {
+    const card = repository.cardNamed("app");
+    assert.equal(card.since, stampedAt);
+    assert.equal(card.diffCommand, `git diff ${stampedAt}..HEAD -- ":(glob)src/app/**"`);
+    assert.equal(card.diffStatCommand, `git diff --stat ${stampedAt}..HEAD -- ":(glob)src/app/**"`);
+  });
+
+  test("the commands run as printed and show the one line", () => {
+    const card = repository.cardNamed("app");
+    const run = (command) => execSync(command, { cwd: repository.root, encoding: "utf8" });
+    assert.match(run(card.diffStatCommand), /src\/app\/main\.ts \| 2 \+-/);
+    assert.match(run(card.diffCommand), /\+two/);
+  });
+
+  test("a card with too many patterns for one readable command has none", () => {
+    repository.writeIn(".claude/rules/map/wide.md", `---\npaths: ["src/app/main.ts", ${Array.from({ length: 12 }, (_, index) => `"src/app/f${index}.ts"`).join(", ")}]\nverified-at: ${stampedAt}\n---\nBody.\n`);
+    const wide = repository.cardNamed("wide");
+    assert.equal(wide.status, "stale");
+    assert.equal(wide.diffCommand, null);
+    assert.equal(wide.diffStatCommand, null);
+  });
+
+  test("a card whose stamp cannot be used says so in its own words and has no commands", () => {
+    repository.writeIn(".claude/rules/map/unstamped.md", "---\npaths:\n  - src/app/**\n---\nBody.\n");
+    const card = repository.cardNamed("unstamped");
+    assert.equal(card.reason, "no verified-at");
+    assert.equal(card.since, null);
+    assert.equal(card.diffCommand, null);
+  });
+});
+
+describe("the words a person and the session read", () => {
+  const repositoryFolder = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+  const read = (relativePath) => readFileSync(join(repositoryFolder, relativePath), "utf8");
+  const pagesThatSpeakOfTheMap = [
+    "plugins/codebase-mapper/README.md",
+    "plugins/codebase-mapper/skills/map/SKILL.md",
+    "plugins/codebase-mapper/skills/refresh/SKILL.md",
+    "docs/src/content/docs/why/codebase-mapper.mdx",
+    "docs/src/content/docs/guides/teams.mdx",
+    "docs/src/content/docs/start/words.md",
+    "docs/src/mocks/map-line.txt",
+  ];
+
+  test("no page tells anyone that a card with commits since its stamp is stale or out of date", () => {
+    for (const page of pagesThatSpeakOfTheMap) {
+      const prose = read(page).replace(/`[^`]*`/g, "");
+      assert.doesNotMatch(prose, /\bstale\b|out of date/i, page);
+    }
+  });
+
+  test("the refresh skill starts from the diff under each changed card, and re-derives only what cannot be checked that way", () => {
+    const skill = read("plugins/codebase-mapper/skills/refresh/SKILL.md");
+    assert.match(skill, /diffCommand/);
+    assert.match(skill, /diffStatCommand/);
+    assert.match(skill, /move the stamp/i);
+    assert.match(skill, /re-derive/i);
+  });
+
+  test("both skills and the docs say a change may move its card's stamp after checking its own diff, and never on an unchecked card", () => {
+    for (const page of ["plugins/codebase-mapper/skills/map/SKILL.md", "plugins/codebase-mapper/skills/refresh/SKILL.md", "docs/src/content/docs/why/codebase-mapper.mdx"]) {
+      assert.match(read(page), /nobody checked|never (move|stamp)/i, page);
+    }
+  });
 });

@@ -379,3 +379,22 @@ describe("work that builds on an open pull request", () => {
     assert.match(skillText("run"), /not held for that merge/i);
   });
 });
+
+describe("a push to a branch that already has a pull request", () => {
+  const skillText = (name) => readFileSync(join(repositoryRoot, "plugins", "sidequest", "skills", name, "SKILL.md"), "utf8");
+
+  it("reads the pull request's state first, and starts a new one from the default branch when it was merged or closed", () => {
+    const land = skillText("land");
+    assert.match(land, /gh pr view <branch> --json state,mergedAt/);
+    assert.match(land, /merged or closed[^.]*no push/i);
+    assert.match(land, /branch from the default branch[^.]*new PR/i);
+  });
+
+  it("asks the person when the state cannot be read", () => {
+    assert.match(skillText("land"), /cannot be read[^.]*ask the person before pushing/i);
+  });
+
+  it("is the same step in the run and entry skills, which push too", () => {
+    for (const name of ["run", "sidequest"]) assert.match(skillText(name), /state first[^.]*`land`/i, name);
+  });
+});

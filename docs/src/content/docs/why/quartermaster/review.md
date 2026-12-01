@@ -17,7 +17,7 @@ Every Quartermaster proposal carries a check with a number. Review reads that nu
 /quartermaster:review
 ```
 
-Nothing offers it: you ask. An improvement is ready 3 sessions after it landed. What setup wrote, and a change you asked for directly, is left out: it did not come from something Quartermaster counted going wrong. You can still ask for a review of one by name.
+Or let it come to you. An improvement is ready 3 sessions after it landed, and once it is, Claude offers the review in one line and `/quartermaster` shows it with a Review button and Later. Saying no backs the offer off for a day, then longer. What setup wrote, and a change you asked for directly, is left out: it did not come from something Quartermaster counted going wrong. You can still ask for a review of one by name.
 
 ## The ladder
 

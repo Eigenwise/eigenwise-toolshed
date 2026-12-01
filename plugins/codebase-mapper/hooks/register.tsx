@@ -1,6 +1,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-import { FirstPromptLine, hasSomeoneToTell, outOfDateAreasLine } from './first-prompt-line'
+import { CommitOfLine, headCommitOf } from './checkout-head'
+import type { ReadText } from './checkout-head'
+import { FirstPromptLine, hasSomeoneToTell, changedAreasLine } from './first-prompt-line'
 import type { PromptWords } from './first-prompt-line'
 import { tellAboutOlderToolshed } from './older-toolshed-session'
 import { ComputationsAfterRefresh, isRefreshCommand, isRefreshSkill } from './refresh-turn'
@@ -13,12 +15,26 @@ const CARD_DIRECTORY = '.claude/rules/map'
 const firstPromptLine = new FirstPromptLine()
 const computationsAfterRefresh = new ComputationsAfterRefresh()
 const newestComputation = new NewestComputation()
+const commitOfLine = new CommitOfLine()
 let sessionFolder = ''
 
 const statusScriptOf = ($: EngineInterface): string => `${$.plugin.root}/scripts/map-status.mjs`
 
+const readTextOf =
+  ($: EngineInterface): ReadText =>
+  path =>
+    $.fs.read(path).then(
+      text => text,
+      () => undefined,
+    )
+
+const currentCommit = ($: EngineInterface, cwd: string): Promise<string | undefined> => headCommitOf(readTextOf($), cwd).catch(() => undefined)
+
+// The commit is read before the script runs: a commit made while it runs then counts as a move at the next turn end.
 const readStatus = async ($: EngineInterface, cwd: string): Promise<MapStatus | undefined> => {
-  if (!(await $.fs.exists(`${cwd}/${CARD_DIRECTORY}`))) return undefined
+  const hasMap = await $.fs.exists(`${cwd}/${CARD_DIRECTORY}`)
+  commitOfLine.record(hasMap ? await currentCommit($, cwd) : undefined)
+  if (!hasMap) return undefined
   const result = await $.process.run(['node', statusScriptOf($), '--root', cwd], { cwd })
 
   return readMapStatus(result.stdout)
@@ -41,6 +57,13 @@ const showMapStatusAfterRefresh = async ($: EngineInterface): Promise<void> => {
   await showMapStatus($, sessionFolder, () => undefined)
 }
 
+// Seen as a gap in 3.2.0: a commit or a branch switch left the line saying what the checkout no longer was until the
+// next session. A few files under .git are read at a main turn end, in this process; the script runs only after a move.
+const showMapStatusWhenCheckoutMoved = async ($: EngineInterface): Promise<void> => {
+  if (!commitOfLine.isTracking()) return
+  if (commitOfLine.hasMovedTo(await currentCommit($, sessionFolder))) await showMapStatus($, sessionFolder, () => undefined)
+}
+
 const noteRefresh = async ($: EngineInterface): Promise<void> => {
   computationsAfterRefresh.noteRefresh()
   computationsAfterRefresh.rememberAgentsBeforeRefresh(await agentList($))
@@ -54,7 +77,7 @@ export const register: Register = on => {
     const session = firstPromptLine.startSession()
     computationsAfterRefresh.startSession()
     sessionFolder = e.cwd
-    const tellSession = (status: MapStatus | undefined) => firstPromptLine.arrive(session, outOfDateAreasLine(status, statusScriptOf($)))
+    const tellSession = (status: MapStatus | undefined) => firstPromptLine.arrive(session, changedAreasLine(status, statusScriptOf($)))
     void showMapStatus($, e.cwd, tellSession).catch(() => undefined)
     await tellAboutOlderToolshed($, e.cwd, 'map').catch(() => undefined)
 
@@ -80,6 +103,7 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     if (computationsAfterRefresh.takeTurnEnd(e)) void showMapStatusAfterRefresh($).catch(() => undefined)
+    else if (e.agentId === undefined) void showMapStatusWhenCheckoutMoved($).catch(() => undefined)
 
     return next(e)
   }).catch(($, e, next) => next(e))

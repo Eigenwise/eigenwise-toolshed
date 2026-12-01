@@ -25,8 +25,21 @@ export type DenialEvent = { kind: 'denial'; at: string; tool: string; target: st
 export type TurnEvent = { kind: 'turn'; at: string; durationMs: number; toolCount: number }
 export type SkillEvent = { kind: 'skill'; at: string; skill: string }
 export type CompactionEvent = { kind: 'compaction'; at: string; trigger: string }
+/** The person told Claude it went the wrong way. Only what it was about is kept, never the words. */
+export type CorrectionEvent = { kind: 'correction'; at: string; theme: string }
+/** The person stopped a turn before it answered. */
+export type InterruptEvent = { kind: 'interrupt'; at: string }
 
-export type SensedEvent = TypedCommandEvent | ShellCommandEvent | FailureEvent | DenialEvent | TurnEvent | SkillEvent | CompactionEvent
+export type SensedEvent =
+  | TypedCommandEvent
+  | ShellCommandEvent
+  | FailureEvent
+  | DenialEvent
+  | TurnEvent
+  | SkillEvent
+  | CompactionEvent
+  | CorrectionEvent
+  | InterruptEvent
 
 const SHELL_SEPARATOR = /&&|\|\||[|;&\n]/
 const ENVIRONMENT_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
@@ -119,7 +132,7 @@ export const dayOf = (at: string): string => at.slice(0, 10)
 export const eventLines = (events: readonly SensedEvent[]): string =>
   events.map(event => `${JSON.stringify(event)}\n`).join('')
 
-const EVENT_KINDS: readonly string[] = ['typed', 'shell-command', 'failure', 'denial', 'turn', 'skill', 'compaction']
+const EVENT_KINDS: readonly string[] = ['typed', 'shell-command', 'failure', 'denial', 'turn', 'skill', 'compaction', 'correction', 'interrupt']
 
 // Everything that reads a whole command takes these fields as given, so a hand-edited line without them is skipped.
 const SHELL_COMMAND_FIELDS: readonly string[] = ['session', 'source', 'command']

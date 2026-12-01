@@ -42,9 +42,9 @@ Every page explains a word the first time it uses it. This page has them all in 
 | **Scout** | An agent that only reads. |
 | **Worker** | An agent that changes files and commits on its own branch. |
 | **Checkpoint** | A planned stop where you look at a finished slice before the next one starts. |
-| **Evidence** | What Quartermaster noticed while you worked: counts of commands, failures and denials. Never your prompts or code. |
+| **Evidence** | What Quartermaster noticed while you worked: counts of commands, failures and denials. Never your prompts or code. A resupply round also reads clipped quotes from your past sessions, on your machine only. |
 | **Candidate** | Something Quartermaster noticed often enough to name, like a command you typed by hand 14 times. |
 | **Proposal** | One suggested change to your setup, with the reason, the exact change and how to undo it. |
 | **Map** | A short description of your code, split into one card per area. |
 | **Card** | One file of the map. It loads when Claude works in that area. |
-| **Stale** | A card is stale when the code under it changed after the card was last checked. |
+| **Changed since checked** | A card is changed since its last check when the code under it changed after the card was last checked. It may still be true. |

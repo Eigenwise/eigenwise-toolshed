@@ -1,6 +1,6 @@
 ---
 title: 'Resupply: one change at a time'
-description: The resupply round. Quartermaster reads what it noticed, drafts at most three proposals, and you decide each one.
+description: The resupply round. Quartermaster reads what it noticed, reads what your work was for, brings up to seven findings, and you decide each one.
 ---
 
 import { Steps } from '@astrojs/starlight/components';
@@ -12,7 +12,7 @@ import Frame from '../../../../components/Frame.astro';
 
 A setup drifts out of fit slowly, so nobody fixes it. Resupply makes the fix cheap: the evidence is already counted, the change is already written, and saying no costs one click.
 
-It is also kept small on purpose. Three proposals at most, and proposing nothing is a fine result.
+It is also kept small on purpose. Seven findings at most, one yes or no each, and proposing nothing is a fine result.
 
 ## Start it
 
@@ -20,27 +20,27 @@ It is also kept small on purpose. Three proposals at most, and proposing nothing
 /quartermaster:resupply
 ```
 
-Or press **Draft a fix** on a line in `/quartermaster`. Nothing offers a round. Where a candidate has a template, Quartermaster's code drafts the proposal itself at a session's start, at most one new one a day on your machine. Today that is a skill nobody ran in 30 days, drafted as one `skillOverrides` entry that keeps it for you to type and stops Claude starting it by itself. A command you type by hand, a command you approved at the permission prompt in three separate sessions, an error that keeps coming back and a command Claude was blocked on wait for this skill. Code never drafts a permission rule.
+Or press **Draft a fix** on a line in `/quartermaster`. Or wait for the offer: once 4 sessions you worked in or 6 friction events (blocked calls, corrections, interrupts) piled up since the last round, Claude is told it is due and that you are shown it, so it does not ask you in words, and at the next pause a row shows both numbers with **Run a round** and **Later**. Later, or a no in words, backs it off for a day, then two, doubling up to a week. An offer you ignore comes back after a day, then two, then four, a week at most, and any answer starts over. Where a candidate has a template, Quartermaster's code drafts the proposal itself at a session's start, at most one new one a day on your machine. Today that is a skill nobody ran in 30 days, drafted as one `skillOverrides` entry that keeps it for you to type and stops Claude starting it by itself. A command you type by hand, a command you approved at the permission prompt in three separate sessions, an error that keeps coming back and a command Claude was blocked on wait for this skill. Code never drafts a permission rule.
 
 ## What happens
 
 <Steps>
 
-1. **It reads the evidence.**
+1. **It reads your history, then the counters.**
 
-   The candidates, the skills that ran and the most common failures. Anything you rejected before is already left out. A failure that keeps coming back stays evidence for the round. It becomes a candidate only when it is an error of your setup.
+   First what the work was for: your recent sessions' titles, opening asks, goals and corrections, as short quotes that stay on your machine. A goal you set and never met is the best lead there is. Then the candidates, the skills that ran and the most common failures. Anything you rejected before is already left out. A failure that keeps coming back stays evidence for the round. It becomes a candidate only when it is an error of your setup.
 
-2. **It looks for what should already cover it.**
+2. **It scores the last round and looks for what should already cover it.**
 
-   Before inventing something new, it searches your skills, rules, scripts and plugins. If a skill exists and never fires, the proposal fixes that skill. A second skill beside it would make things worse.
+   Was what it proposed before used, and did it help? Then, before inventing something new, it searches your skills, rules, scripts and plugins. If a skill exists and never fires, the proposal fixes that skill. A second skill beside it would make things worse.
 
-3. **It orders the candidates.**
+3. **It looks in a fixed order.**
 
-   Work you do by hand that a script or skill should own comes first. Then things nothing measures yet. Then plain friction, like repeated permission prompts.
+   A measurement nothing can take yet. Work you do by hand that a script or skill should own. A skill or rule that underperforms. Knowledge worked out again and again. Then plain friction, like repeated permission prompts.
 
-4. **It drafts at most three proposals.**
+4. **It brings up to seven findings, best first.**
 
-   Each one names one target, the evidence, a check that can be counted with today's number, the exact change and a one-step rollback.
+   Each one says whether your history shows it or Quartermaster inferred it, and gets one yes or no from you. A yes drafts a proposal with one target, the evidence, a check that can be counted with today's number, the exact change and a one-step rollback. Nothing to build is a fine answer.
 
 5. **You decide in the inbox.**
 
