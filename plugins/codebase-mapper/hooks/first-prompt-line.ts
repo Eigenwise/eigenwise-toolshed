@@ -1,6 +1,6 @@
 import type { PromptSubmitInput } from 'claude-code'
 
-import type { MapStatus } from './stale-line'
+import type { CardStatus, MapStatus } from './stale-line'
 
 const AREAS_NAMED = 3
 const LONGEST_AREA_NAME = 40
@@ -20,15 +20,29 @@ const namedAreas = (cardFileNames: readonly string[], statusScript: string): str
   return more > 0 ? `${named} and ${more} more (node "${statusScript}" lists them all)` : named
 }
 
-/** The one line the session reads beside the person's prompt, or nothing when no area is out of date. */
-export const outOfDateAreasLine = (status: MapStatus | undefined, statusScript: string): string | undefined => {
-  const outOfDate = (status?.cards ?? []).filter(card => card.status === 'stale').map(card => card.card)
-  if (outOfDate.length === 0) return undefined
+const hasChangesSinceLastCheck = (card: CardStatus): boolean => card.status === 'stale' && (card.commits ?? 0) > 0
 
-  return (
-    `Codebase map: the cards for these areas may be out of date: ${namedAreas(outOfDate, statusScript)}. ` +
-    'Before you work in one of them, you can offer the person /codebase-mapper:refresh for it.'
-  )
+const cannotBeChecked = (card: CardStatus): boolean => card.status === 'stale' && !hasChangesSinceLastCheck(card)
+
+const uncheckableSentence = (cardFileNames: readonly string[], statusScript: string): string =>
+  cardFileNames.length === 0 ? '' : `These cards have no usable stamp or paths and cannot be checked until that is fixed: ${namedAreas(cardFileNames, statusScript)}.`
+
+const changedSentence = (cardFileNames: readonly string[], statusScript: string): string =>
+  cardFileNames.length === 0
+    ? ''
+    : `The code under these areas changed since their cards were last checked: ${namedAreas(cardFileNames, statusScript)}. ` +
+      'The cards may still be true. Before you work in one of them, you can offer the person /codebase-mapper:refresh, which checks each card against its diff.'
+
+/** The one line the session reads beside the person's prompt, or nothing when no area changed and no card is unusable. */
+export const changedAreasLine = (status: MapStatus | undefined, statusScript: string): string | undefined => {
+  const cards = status?.cards ?? []
+  const changed = cards.filter(hasChangesSinceLastCheck).map(card => card.card)
+  const uncheckable = cards.filter(cannotBeChecked).map(card => card.card)
+  if (changed.length === 0 && uncheckable.length === 0) return undefined
+
+  const sentences = [changedSentence(changed, statusScript), uncheckableSentence(uncheckable, statusScript)].filter(sentence => sentence !== '')
+
+  return `Codebase map: ${sentences.join(' ')}`
 }
 
 // The person's own words: typed at the terminal, sent from their phone, or given through the SDK, which is how the
@@ -43,7 +57,7 @@ export const isPersonsOwnWords = (prompt: PromptWords): boolean =>
   PERSON_ORIGINS.includes(prompt.origin.kind) && prompt.command === undefined && prompt.isMeta !== true && prompt.text.trim() !== ''
 
 // The line under the prompt tells the person to run /codebase-mapper:refresh: after it, a line saying the same areas
-// may be out of date would be wrong.
+// may have changed would be wrong.
 const isMapperCommand = (prompt: PromptWords): boolean => prompt.command?.name.startsWith('codebase-mapper:') === true
 
 /** A session that draws nowhere has nobody to offer a refresh to: a plain `claude -p` run. The desktop app draws. */

@@ -26,7 +26,7 @@ A third kind of file exists only when an older map held guidance a person wrote:
 - Where the commands live (build, test, run), if the repo does not say so already.
 - Last, this line word for word, so a session that edits a card by hand keeps it true:
 
-  Editing a card in `.claude/rules/map/` by hand: re-read its area in the code, set `verified-at` to `git rev-parse HEAD` and keep it under 2.5 KB.
+  Changing an area, or editing its card in `.claude/rules/map/` by hand: check the card against `git diff <verified-at> -- <its paths>`, fix any line that no longer holds, then set `verified-at` to `git rev-parse HEAD` and keep it under 2.5 KB; never move it on a card nobody checked.
 
 **Card** (`map/<area>.md`), 2.5 KB at most, line endings counted as one character:
 
@@ -44,7 +44,7 @@ What it owns, in a sentence.
 - Watch out: traps that cost someone time.
 ```
 
-Rules for a card: write facts you checked in the code, with file paths. No incident history, no lessons, no guidance a person wrote (step 1 says where those go), no copied code. `refresh` rewrites a card from the code, so anything else on it is erased the next time. Globs use `**` and must match real files. Braces work in `paths` (`src/**/*.{ts,tsx}`). Negation does not: the status script cannot read it. A name with no slash (`README.md`) loads at any depth. Write `/README.md` for the top folder only. Never start a pattern with `./`: the host loads nothing for it. Keep them to the area.
+Rules for a card: write facts you checked in the code, with file paths. No incident history, no lessons, no guidance a person wrote (step 1 says where those go), no copied code. `refresh` rewrites a card from the code when its diff cannot settle it, so anything else on it can be erased. Globs use `**` and must match real files. Braces work in `paths` (`src/**/*.{ts,tsx}`). Negation does not: the status script cannot read it. A name with no slash (`README.md`) loads at any depth. Write `/README.md` for the top folder only. Never start a pattern with `./`: the host loads nothing for it. Keep them to the area.
 
 ## Steps
 
@@ -58,7 +58,7 @@ Rules for a card: write facts you checked in the code, with file paths. No incid
    - Large repo (hundreds of source files): send read-only scouts in parallel, one per top-level area or package. If Sidequest is installed, tag each spawn `[route:explore]` so it runs on the cheap tier. Otherwise use plain Explore agents. Each scout returns its area's purpose, entry points, key files, neighbours and traps. Scouts never write.
 4. **Propose, then ask.** Put the proposal in one message: the areas with their globs, the key flows, anything you could not tell. Ask the person to confirm or correct, with your recommended answer first so "yes" accepts it. One round. If they hand it over ("you decide"), take your recommendation and say so.
 5. **Write.** You, the main session, write the index and the cards. Fill `verified-at` with the current `git rev-parse HEAD`. Run `node "${CLAUDE_SKILL_DIR}/../../scripts/map-status.mjs"` and fix any card whose globs match no file or that is over size.
-6. **Show the diff** (`git status` and `git diff`, or the new files). Do not commit. With an older map, list every one of its documents and where it went: a lead for which card, copied to which guide, or left out and why. Nothing disappears without a line. Say that the cards load when a file in their area is touched, and that `refresh` re-derives the ones that go stale.
+6. **Show the diff** (`git status` and `git diff`, or the new files). Do not commit. With an older map, list every one of its documents and where it went: a lead for which card, copied to which guide, or left out and why. Nothing disappears without a line. Say that the cards load when a file in their area is touched, and that `refresh` checks the ones whose area changed against the diff since their stamp.
 7. **Old map.** If `.claude/.codebase-info/` existed, ask whether to remove it now that the map is native. Delete it only on a yes.
 
 ## Sizing

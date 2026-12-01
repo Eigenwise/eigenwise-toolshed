@@ -146,7 +146,7 @@
     "quartermaster": [
       {
         "file": "scripts/mine.mjs",
-        "what": "Install-day hindsight: counts from the transcripts you already have. Prints one JSON object, never prompts or file contents."
+        "what": "The mining pass of every round: what your past sessions were for (titles, opening asks, goals, corrections, clipped) and where they hit friction. Prints one JSON object under 24 KB, on this machine only, never whole prompts or file contents."
       },
       {
         "file": "scripts/inspect-facts.mjs",
@@ -180,7 +180,7 @@
     "codebase-mapper": [
       {
         "file": "scripts/map-status.mjs",
-        "what": "Says which map cards are stale. `--line` prints one line, the default is JSON."
+        "what": "Says which map cards changed since their last check and the diff command to check each. `--line` prints one line, the default is JSON."
       }
     ],
     "live-rules": [

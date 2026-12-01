@@ -1,1 +1,1 @@
-Codebase map: 2 of 3 areas out of date. /codebase-mapper:refresh updates them.
+Codebase map: 2 of 3 areas changed since their last check. /codebase-mapper:refresh checks them.

@@ -1,4 +1,4 @@
-export type CardStatus = { card: string; status: string }
+export type CardStatus = { card: string; status: string; commits?: number | null }
 export type MapStatus = { stale: number; withOversize: number; line: string; cards: CardStatus[] }
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null
@@ -26,13 +26,13 @@ export function readMapStatus(statusOutput: string): MapStatus | undefined {
   }
 }
 
-// Only areas out of date and cards over the limit pin the line. The other findings wait for the refresh skill's own
+// Only areas with changes since their last check and cards over the limit pin the line. The other findings wait for the refresh skill's own
 // run: a glob over files that exist but are git-ignored reads as pointing at files that are gone, and would pin a
 // line in every session on a healthy map.
 const isWorthPinning = (status: MapStatus): boolean => status.stale > 0 || status.withOversize > 0
 
 // Two computations can be in flight, the check at session start and one after a refresh. Seen in review: the older one
-// finished last and put an out-of-date line back. Only the newest one started may set the line.
+// finished last and put an old line back. Only the newest one started may set the line.
 export class NewestComputation {
   private newest = 0
 

@@ -11,16 +11,21 @@ import { answerEvidence } from './evidence-tool'
 import { runProposalOperation } from './proposal-tool'
 import type { ToolAnswer } from './proposal-tool'
 import { EVIDENCE_TOOL, PROPOSAL_TOOL } from './tool-specs'
-import { FirstPromptNotice, hasSomeoneToTell, namedImpression, stillWaitsToBeNamed } from './proposal-notice'
+import { FirstPromptNotice, hasSomeoneToTell, isPersonsOwnWords, namedImpression, stillWaitsToBeNamed } from './proposal-notice'
 import type { ProposalNotice } from './proposal-notice'
+import { OfferInThisSession, firstPromptLine } from './offer-notice'
+import { offerLine } from './offer-words'
+import { correctionEvent } from './corrections'
+import { hasSomethingToOffer, mayOfferInSession, withOffer } from './round-due'
+import type { Offer, RoundRecord } from './round-due'
 import { rejectedFingerprints } from './rejections'
-import { forgetStoredProposals, readImpressions, readProposal, readRejections, recordImpression } from './store'
+import { changeRoundRecord, forgetStoredProposals, readImpressions, readProposal, readRejections, readRoundRecord, recordImpression } from './store'
 import type { FileSystem } from './store'
 import { homeOf } from './home'
 import { tellAboutOlderToolshedForAll } from './register-older-notice'
 import { stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
-import { refreshAtTurnEnd, registerViews, showWholeCommandsInPane, startInbox } from './views/register-views'
+import { refreshAtTurnEnd, registerViews, showRoundAtPause, showWholeCommandsInPane, startInbox } from './views/register-views'
 
 let memory: Promise<SessionMemory> | undefined
 
@@ -136,13 +141,76 @@ const noticeForThisPrompt = async ($: EngineInterface, e: Parameters<Hook<'promp
   return (await stillWaits($, await memoryOf($), notice)) ? notice : undefined
 }
 
-const nameNewProposal: Hook<'prompt.submit'> = async ($, e, next) => {
+const offerInThisSession = new OfferInThisSession()
+
+type DueOffer = { record: RoundRecord; offer: Offer }
+
+const dueOfferOf = async ($: EngineInterface, session: SessionMemory): Promise<DueOffer> => {
+  const now = await $.clock.now()
+  const record = await readRoundRecord(session.files, session.cwd, now)
+
+  return { record, offer: await session.offerInSight(now, record) }
+}
+
+const isOfferedInThisSession = async ($: EngineInterface, session: SessionMemory, due: DueOffer): Promise<boolean> =>
+  hasSomethingToOffer(due.offer) && mayOfferInSession(due.record, session.sessionTag, await $.clock.now())
+
+// Read again right before the line goes out: since the start the person may have pressed Later or started a round.
+const offerForThisPrompt = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<Offer | undefined> => {
+  if (!offerInThisSession.takeLineFor(e) || !hasSomeoneToTell(await $.session.surfaces())) return undefined
+  const session = await memoryOf($)
+  const due = await dueOfferOf($, session)
+
+  return (await isOfferedInThisSession($, session, due)) ? due.offer : undefined
+}
+
+const recordOffered = async ($: EngineInterface): Promise<void> => {
+  const session = await memoryOf($)
+  const now = await $.clock.now()
+  await changeRoundRecord(session.files, session.cwd, record => withOffer(record, session.sessionTag, now))
+}
+
+// A record that cannot be written leaves the prompt and its line as they were.
+const recordTold = async ($: EngineInterface, notice: ProposalNotice | undefined, offer: Offer | undefined): Promise<void> => {
+  if (notice !== undefined) await recordNamed($, notice).catch(() => undefined)
+  if (offer !== undefined) await recordOffered($).catch(() => undefined)
+}
+
+const noteCorrection = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<void> => {
+  if (!isPersonsOwnWords(e) || !(await memoryOf($)).buffer.hasSeenToolCalls()) return
+  const correction = correctionEvent(e.text, await isoNow($))
+  if (correction !== undefined) await sense($, [correction])
+}
+
+/** Senses a correction in the person's words, then adds the session's one Quartermaster line to its first prompt. */
+const promptSubmitted: Hook<'prompt.submit'> = async ($, e, next) => {
+  await noteCorrection($, e).catch(() => undefined)
   const notice = await noticeForThisPrompt($, e)
-  if (notice === undefined) return next(e)
-  const entered = await next({ ...e, context: [...(e.context ?? []), notice.line] })
-  if (entered.drop === undefined) await recordNamed($, notice).catch(() => undefined)
+  // A due round that cannot be worked out must not cost the session its proposal's line.
+  const offer = await offerForThisPrompt($, e).catch(() => undefined)
+  const line = firstPromptLine([notice?.line, offer === undefined ? undefined : offerLine(offer)])
+  if (line === undefined) return next(e)
+  const entered = await next({ ...e, context: [...(e.context ?? []), line] })
+  if (entered.drop === undefined) await recordTold($, notice, offer)
 
   return entered
+}
+
+const publishOffer = async ($: EngineInterface, session: SessionMemory): Promise<DueOffer> => {
+  const due = await dueOfferOf($, session)
+  await $.state.set({ plugin: 'quartermaster', key: 'offer' } as const, due.offer)
+
+  return due
+}
+
+/** The first pause of a session where a round is due shows it to the person, once a day across the project's sessions. */
+const offerRoundAtPause = async ($: EngineInterface, session: SessionMemory, due: DueOffer): Promise<void> => {
+  const round = due.offer.round
+  if (round === undefined || !offerInThisSession.isPauseOpen() || !(await isOfferedInThisSession($, session, due))) return
+  if (!hasSomeoneToTell(await $.session.surfaces())) return
+  offerInThisSession.spendPause()
+  await showRoundAtPause($, round)
+  await recordOffered($)
 }
 
 const startSession: Hook<'session.start'> = async ($, e, next) => {
@@ -158,6 +226,8 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   await draftDueProposal($, session).catch(() => undefined)
   firstPromptNotice.startSession(await proposalToName($, session).catch(() => undefined))
   await publish($, await session.published(await $.clock.now()))
+  const due = await publishOffer($, session).catch(() => undefined)
+  offerInThisSession.startSession(due !== undefined && (await isOfferedInThisSession($, session, due)))
   await startInbox($)
   await tellAboutOlderToolshedForAll($, e.cwd).catch(() => undefined)
 
@@ -277,10 +347,14 @@ const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
   promptsShown.clear()
   const session = await memoryOf($)
   const now = await $.clock.now()
+  if (e.isAborted) session.buffer.add([{ kind: 'interrupt', at: new Date(now).toISOString() }])
   const error = await session.flush(session.buffer.closeTurn(e.durationMs, new Date(now).toISOString()), now)
   // A press in the pane writes rejected.md without this session's memory, so the turn's end reads it again.
   await publish($, await session.refreshRejections(now))
+  const due = await publishOffer($, session).catch(() => undefined)
   await refreshAtTurnEnd($, eventsNotSavedStatus(session, error))
+  // Shown after the turn's own work is written, so nothing the turn did waits on it, and a failure shows nothing.
+  if (due !== undefined) await offerRoundAtPause($, session, due).catch(() => undefined)
 
   return result
 }
@@ -292,7 +366,7 @@ const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
  */
 export const registerCore = (on: On): void => {
   on('session.start', startSession).catch(($, e, next) => next(e))
-  on('prompt.submit', nameNewProposal).catch(($, e, next) => next(e))
+  on('prompt.submit', promptSubmitted).catch(($, e, next) => next(e))
   on('tool.call', senseToolCall).catch(($, e, next) => next(e))
   on('session.append', { door: 'command' }, senseTypedShell).catch(($, e, next) => next(e))
   on('tool.check', sensePermissionVerdict).catch(($, e, next) => next(e))
@@ -322,6 +396,7 @@ export const registerCore = (on: On): void => {
       now,
     })
     await publish($, await session.refreshRejections(now))
+    await publishOffer($, session).catch(() => undefined)
 
     return hostResultOf(answer)
   }).catch(($, e, next) => ownToolFailure('the proposal tool failed; edit the proposal file directly', causeOf(next.error)))

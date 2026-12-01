@@ -9,6 +9,8 @@ import { parseRejections, serializeRejections, withRejections } from './rejectio
 import type { Rejection } from './rejections'
 import { impressionLine, parseImpressions } from './impressions'
 import type { Impression } from './impressions'
+import { notInTheFuture, parseRoundRecord, serializeRoundRecord } from './round-due'
+import type { RoundRecord } from './round-due'
 
 /** `size` in bytes where the host gives it, so a file already emptied is not written again. */
 export type DirectoryEntry = { name: string; kind: 'file' | 'dir' | 'other'; size?: number }
@@ -90,25 +92,38 @@ const isDayFile = (name: string): boolean => /^\d{4}-\d{2}-\d{2}(\.[a-z0-9]+)?\.
 /** An unknown size counts as not empty, so on a host that gives none the old files are still emptied. */
 export type DayFileBeforeWindow = { path: string; size?: number }
 
+/** One day file's main-turn end times, under the tag of the session that wrote it. */
+export type SessionDayTurns = { session: string; turnTimes: string[] }
+
 // Found by the listing made for reading, so emptying old files costs no second listing.
-export type StoredHistory = SensedHistory & { filesBeforeWindow: DayFileBeforeWindow[] }
+export type StoredHistory = SensedHistory & { filesBeforeWindow: DayFileBeforeWindow[]; sessionDayTurns: SessionDayTurns[] }
 
 const dayFilesIn = async (files: FileSystem, directory: string): Promise<DirectoryEntry[]> =>
   (await files.exists(directory))
     ? (await files.list(directory)).filter(entry => entry.kind === 'file' && isDayFile(entry.name)).sort((left, right) => left.name.localeCompare(right.name))
     : []
 
+const SESSION_DAY_FILE = /^\d{4}-\d{2}-\d{2}\.([a-z0-9]+)\.jsonl$/
+
+// An older `<date>.jsonl` file names no session, so its turns cannot say how many sessions there were.
+const sessionDayTurnsOf = (name: string, events: readonly SensedEvent[]): SessionDayTurns[] => {
+  const session = SESSION_DAY_FILE.exec(name)?.[1]
+
+  return session === undefined ? [] : [{ session, turnTimes: events.flatMap(event => (event.kind === 'turn' ? [event.at] : [])) }]
+}
+
 const readEventsFrom = async (files: FileSystem, eventsDirectory: string, firstDay: string): Promise<StoredHistory> => {
   const days = await dayFilesIn(files, eventsDirectory)
   const inWindow = days.filter(entry => entry.name.slice(0, 10) >= firstDay).map(entry => entry.name)
   const beforeWindow = days.filter(entry => entry.name.slice(0, 10) < firstDay)
-  const texts = await Promise.all(inWindow.map(name => files.read(`${eventsDirectory}/${name}`)))
+  const eventsPerFile = (await Promise.all(inWindow.map(name => files.read(`${eventsDirectory}/${name}`)))).map(parseEventLines)
 
   return {
-    events: texts.flatMap(parseEventLines),
+    events: eventsPerFile.flat(),
     reachesBeforeWindow: beforeWindow.length > 0,
     sessionFiles: inWindow,
     filesBeforeWindow: beforeWindow.map(entry => ({ path: `${eventsDirectory}/${entry.name}`, size: entry.size })),
+    sessionDayTurns: inWindow.flatMap((name, index) => sessionDayTurnsOf(name, eventsPerFile[index] ?? [])),
   }
 }
 
@@ -127,6 +142,7 @@ export const readEventsSince = async (
     reachesBeforeWindow: histories.some(history => history.reachesBeforeWindow),
     sessionFiles: histories.flatMap(history => history.sessionFiles ?? []),
     filesBeforeWindow: histories.flatMap(history => history.filesBeforeWindow),
+    sessionDayTurns: histories.flatMap(history => history.sessionDayTurns),
   }
 }
 
@@ -207,6 +223,26 @@ export const readRejections = async (files: FileSystem, cwd: string): Promise<Re
 export const addRejections = async (files: FileSystem, cwd: string, added: readonly Rejection[]): Promise<void> => {
   await keepRecordsOutOfGit(files, cwd)
   await files.write(rejectedPath(cwd), serializeRejections(withRejections(await readRejections(files, cwd), added)))
+}
+
+const roundRecordPath = (cwd: string): string => `${quartermasterDirectory(cwd)}/round.json`
+
+/** A moment ahead of `now` is moved back to now and written, so the clock runs from there and the offer is never held back for good. */
+export const readRoundRecord = async (files: FileSystem, cwd: string, now: number): Promise<RoundRecord> => {
+  const read = parseRoundRecord(await readIfPresent(files, roundRecordPath(cwd)))
+  const healed = notInTheFuture(read, now)
+  if (JSON.stringify(healed) !== JSON.stringify(read)) await files.write(roundRecordPath(cwd), serializeRoundRecord(healed))
+
+  return healed
+}
+
+/** Read, changed and written in one go, so a Later from the pane and one from the tool both count. */
+export const changeRoundRecord = async (files: FileSystem, cwd: string, change: (record: RoundRecord) => RoundRecord): Promise<RoundRecord> => {
+  await keepRecordsOutOfGit(files, cwd)
+  const changed = change(parseRoundRecord(await readIfPresent(files, roundRecordPath(cwd))))
+  await files.write(roundRecordPath(cwd), serializeRoundRecord(changed))
+
+  return changed
 }
 
 /** Offers made before impressions moved out of the project are still read, so their backoff holds. */
