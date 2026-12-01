@@ -1,0 +1,305 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+import { blockFrom, escapeHtml, LARGEST_PAGE_BYTES, planPageData, renderPlanPage, runFromCommandLine, storageKeyFor } from "./plan-page.mjs";
+import { whereShownLine } from "../hooks/where-shown-line.mjs";
+
+const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "plan-page.mjs");
+
+const STORY = `---
+id: REPO-S3
+title: "Retry failed uploads <b>now</b>"
+created: 2026-12-01
+updated: 2026-12-01
+awaitsYes: true
+---
+
+## Destination
+A failed upload is sent again up to 3 times, then the person is told.
+
+## In short
+Uploads fail on a flaky network & are lost. Retrying 3 times keeps 97 of 100.
+
+## Analysis
+What is asked: retry.
+
+### Options
+- A. Retry in \`uploadFile\`: 1 file changes. Costs 2 hours.
+- B. A queue: 4 files change. Costs 2 days.
+
+### Later
+Nothing.
+
+## Path
+1. The upload is sent (src/upload.ts:12)
+2. A failure is caught (src/upload.ts:40) [changed] the retry starts here
+   from 1
+
+## Decisions for you
+1. How many retries <script>alert(1)</script>?
+   Recommended: \`retries: 3\`
+   Option B: Five
+   Gets: fewer lost uploads.
+   Costs: a failure shows 2 minutes later.
+2. Where does it live?
+   Recommended:
+   - \`uploadWithRetry(file)\`
+   - a policy beside the upload
+   The other answer costs: A wrapper at every call site
+
+## Decisions
+- D-1: Which approach? Answer: A, retry in uploadFile Decided by: human on 2026-12-01. Their words: "A, keep it small"
+- D-2: Log each retry? Answer: Yes, at debug level Decided by: default on 2026-12-01
+
+## Out of scope
+Downloads.
+`;
+
+const ticket = (id, title, extra = "") => `---
+id: ${id}
+title: ${title}
+status: ready
+kind: build
+mode: afk
+category: build
+story: REPO-S3
+blockedBy: [${extra}]
+created: 2026-12-01
+updated: 2026-12-01
+---
+
+## What
+${title} in \`src/upload.ts\`.
+
+## Done when
+- [ ] a failed upload is sent again 3 times
+
+## Log
+`;
+
+const TICKETS = [ticket("REPO-2", "Show the retry count", "REPO-1"), ticket("REPO-1", "Retry in uploadFile <i>today</i>"), ticket("REPO-9", "Other work").replace("story: REPO-S3", "story: REPO-S1")];
+
+const page = () => renderPlanPage(planPageData(STORY, TICKETS));
+
+describe("the plan page from a story", () => {
+  test("carries every number and text of the story, escaped", () => {
+    const html = page();
+    for (const part of ["97 of 100", "up to 3 times", "src/upload.ts:12", "src/upload.ts:40", "2 hours", "2 days", "a failure shows 2 minutes later", "Log each retry?", "Yes, at debug level", "A wrapper at every call site", "Show the retry count", "Waits for REPO-1"]) {
+      assert.ok(html.includes(part), part);
+    }
+    assert.ok(html.includes("Retry failed uploads &lt;b&gt;now&lt;/b&gt;"));
+    assert.ok(html.includes("How many retries &lt;script&gt;alert(1)&lt;/script&gt;?"));
+    assert.ok(html.includes("Retry in uploadFile &lt;i&gt;today&lt;/i&gt;"));
+    assert.ok(html.includes("flaky network &amp; are lost"));
+    assert.ok(!html.includes("<b>now</b>"));
+    assert.ok(!html.includes("<script>alert(1)"));
+    assert.ok(!html.includes("Other work"), "a ticket of another story stays off");
+  });
+
+  test("shows the proposed tickets in id order and the plan's own yes", () => {
+    const html = page();
+    assert.ok(html.indexOf("Retry in uploadFile") < html.indexOf("Show the retry count"));
+    assert.ok(html.includes("Yes, build it"));
+  });
+
+  test("gives every decision and ticket radio buttons with the recommended one marked and none picked, and a box for words", () => {
+    const html = page();
+    assert.equal((html.match(/type="radio"/g) ?? []).length, 2 + 2 + 2 + 2 + 2);
+    assert.ok(!/ checked/.test(html));
+    assert.equal((html.match(/class="recommended">recommended</g) ?? []).length, 2);
+    assert.equal((html.match(/<textarea id="(decision|ticket)-/g) ?? []).length, 4);
+    assert.match(html, /<textarea id="anything-else-[a-z0-9]+" name="anything-else-[a-z0-9]+" rows="2" data-anything-else>/);
+    assert.ok(/<fieldset[^>]*><legend>/.test(html));
+  });
+
+  test("picks what the story says was picked, says it is their earlier pick, and nothing else", () => {
+    const html = renderPlanPage(planPageData(STORY.replace("awaitsYes: true", "awaitsYes: true\ndecisionPicksSent: [B, none]"), TICKETS));
+    assert.equal((html.match(/ checked/g) ?? []).length, 1);
+    assert.ok(/value="B" checked/.test(html));
+    assert.equal((html.match(/your earlier pick/g) ?? []).length, 1);
+    assert.ok(!page().includes("your earlier pick"));
+  });
+
+  test("says where it is shown and what to type to change that, once", () => {
+    const html = page();
+    assert.equal(html.split(escapeHtml(whereShownLine("page"))).length - 1, 1);
+    const artifact = renderPlanPage(planPageData(STORY, TICKETS), "artifact");
+    assert.equal(artifact.split(escapeHtml(whereShownLine("artifact"))).length - 1, 1);
+  });
+
+  test("reaches nothing outside itself", () => {
+    const html = page();
+    for (const reference of ["http", "<link", "src=", "url(", "@import", "fetch(", "XMLHttpRequest", "//cdn"]) {
+      assert.ok(!html.includes(reference), reference);
+    }
+  });
+
+  test("stays under the size bound, leaving the options out with a line when they are too long", () => {
+    assert.ok(Buffer.byteLength(page()) < LARGEST_PAGE_BYTES);
+    const longOptions = STORY.replace("- B. A queue", `- B. ${"A queue. ".repeat(40000)}`);
+    const html = renderPlanPage(planPageData(longOptions, TICKETS));
+    assert.ok(Buffer.byteLength(html) <= LARGEST_PAGE_BYTES);
+    assert.ok(html.includes("The options are too long for this page."));
+  });
+
+  test("writes nothing when even without the options the page would pass the bound", () => {
+    const hugeTicket = ticket("REPO-4", `Huge ${"word ".repeat(70000)}`);
+    assert.throws(() => renderPlanPage(planPageData(STORY, [hugeTicket])), /past the 300 KB a page may take, so nothing was written/);
+  });
+});
+
+describe("the block the page builds", () => {
+  test("is empty while nothing is picked or typed", () => {
+    assert.equal(blockFrom({ planYes: "", decisions: [{ number: "1", letter: "", words: "" }], tickets: [{ number: "1", choice: "", words: "" }], anythingElse: "" }), "");
+  });
+
+  test("answers decisions as a number and a letter, with the words on a prefixed line of their own", () => {
+    const block = blockFrom({
+      planYes: "",
+      decisions: [
+        { number: "1", letter: "A", words: "" },
+        { number: "2", letter: "B", words: "but log\neach one" },
+        { number: "3", letter: "", words: "ask the team first" },
+        { number: "4", letter: "", words: "  " },
+      ],
+      tickets: [],
+      anythingElse: "",
+    });
+    assert.equal(block, "1A\n2B\nOn decision 2: but log each one\nOn decision 3: ask the team first");
+  });
+
+  test("leads with yes at the playback, drops a ticket on a line of its own, and prefixes words on a ticket and remarks a line each", () => {
+    const block = blockFrom({
+      planYes: "yes",
+      decisions: [],
+      tickets: [
+        { number: "1", choice: "build", words: "" },
+        { number: "2", choice: "drop", words: "" },
+        { number: "3", choice: "build", words: "name it retryCount" },
+      ],
+      anythingElse: "Keep it small.\n\nNo new dependency.",
+    });
+    assert.equal(block, "yes\ndrop 2\nOn ticket 3: name it retryCount\nAlso: Keep it small.\nAlso: No new dependency.");
+  });
+
+  test("never reads a remark as an answer, even one that says exactly yes, 1A or drop 2", () => {
+    for (const remark of ["yes", "1A", "drop 2"]) {
+      const block = blockFrom({ planYes: "", decisions: [], tickets: [{ number: "1", choice: "", words: remark }], anythingElse: remark });
+      assert.equal(block, `On ticket 1: ${remark}\nAlso: ${remark}`);
+      assert.deepEqual(block.split("\n").filter((line) => !/^(On [a-z]+ \d+|Also): /.test(line)), []);
+    }
+  });
+
+  test("is the very function the page runs", () => {
+    assert.ok(page().includes(blockFrom.toString()));
+  });
+});
+
+describe("the command line", () => {
+  const project = mkdtempSync(join(tmpdir(), "plan-page-"));
+  after(() => rmSync(project, { recursive: true, force: true }));
+  mkdirSync(join(project, ".sidequest", "stories"), { recursive: true });
+  mkdirSync(join(project, ".sidequest", "tickets"), { recursive: true });
+  writeFileSync(join(project, ".sidequest", "stories", "REPO-S3.md"), STORY);
+  TICKETS.forEach((text, index) => writeFileSync(join(project, ".sidequest", "tickets", `REPO-${[2, 1, 9][index]}.md`), text));
+
+  test("writes the page into the board's own folder, kept out of git, and prints its path", () => {
+    const printed = execFileSync(process.execPath, [scriptPath, "REPO-S3", project], { encoding: "utf8" }).trim();
+    assert.equal(printed, join(project, ".sidequest", "pages", "REPO-S3.html"));
+    assert.ok(existsSync(printed));
+    assert.equal(readFileSync(join(project, ".sidequest", "pages", ".gitignore"), "utf8"), "*\n");
+  });
+
+  test("names the story it could not find and writes nothing", () => {
+    const outcome = runFromCommandLine(["REPO-S8", project]);
+    assert.equal(outcome.exitCode, 1);
+    assert.match(outcome.text, /No story REPO-S8 at /);
+    assert.ok(!existsSync(join(project, ".sidequest", "pages", "REPO-S8.html")));
+  });
+
+  test("says how it is used when no story is given", () => {
+    assert.deepEqual(runFromCommandLine([]), { text: "Usage: node plan-page.mjs <story id> [project folder] [--artifact]", exitCode: 2 });
+  });
+});
+
+// Just enough of a browser for the page's own script: radios, textareas, one form and local storage.
+function pageWorld(html, storage = new Map()) {
+  const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
+  const radios = [...html.matchAll(/<input type="radio" id="[^"]*" name="([^"]*)" value="([^"]*)"( checked)?( data-never-kept)?>/g)].map((match) => ({
+    name: match[1],
+    value: match[2],
+    checked: match[3] !== undefined,
+    dataset: match[4] === undefined ? {} : { neverKept: "" },
+  }));
+  const textareas = [...html.matchAll(/<textarea id="[^"]*" name="([^"]*)"/g)].map((match) => ({ name: match[1], value: "" }));
+  const form = {
+    querySelectorAll: (selector) => ({ textarea: textareas, "input:checked": radios.filter((radio) => radio.checked), "input[type=radio]": radios })[selector] ?? [],
+    querySelector: () => null,
+    addEventListener() {},
+  };
+  const elements = { plan: form, answer: { value: "" }, copy: { addEventListener() {} }, "copy-status": {} };
+  const localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+  const globals = { document: { getElementById: (id) => elements[id] }, localStorage, JSON, navigator: {} };
+  vm.runInNewContext(script, globals);
+  return { radios, textareas, form, storage, keepAnswers: (key) => globals.keepAnswers(key, form) };
+}
+
+describe("what the page keeps in the browser", () => {
+  const projectA = join(tmpdir(), "plan-page-project-a");
+  const projectB = join(tmpdir(), "plan-page-project-b");
+  const pageIn = (folder, story = STORY, tickets = TICKETS) => renderPlanPage(planPageData(story, tickets), "page", folder);
+  const keyIn = (html) => /startPage\("([^"]+)"\)/.exec(html)[1];
+  const typed = (world) => world.textareas.map((field) => field.value).filter((value) => value !== "");
+
+  test("the key names the project folder as well as the story", () => {
+    assert.notEqual(keyIn(pageIn(projectA)), keyIn(pageIn(projectB)));
+    assert.equal(keyIn(pageIn(projectA)), storageKeyFor(projectA, "REPO-S3"));
+    assert.notEqual(storageKeyFor(projectA, "REPO-S3"), storageKeyFor(projectA, "REPO-S4"));
+    assert.equal(keyIn(pageIn(projectA)), keyIn(pageIn(projectA)));
+  });
+
+  test("words typed for one project never appear on the other's page, and come back on its own", () => {
+    const sharedStorage = new Map();
+    const first = pageWorld(pageIn(projectA), sharedStorage);
+    first.textareas.at(-1).value = "words for project A";
+    first.keepAnswers(keyIn(pageIn(projectA)));
+
+    assert.deepEqual(typed(pageWorld(pageIn(projectB), sharedStorage)), []);
+    assert.deepEqual(typed(pageWorld(pageIn(projectA), sharedStorage)), ["words for project A"]);
+  });
+
+  test("the yes to a plan is never kept and never put back", () => {
+    const html = pageIn(projectA);
+    const world = pageWorld(html);
+    const planRadios = world.radios.filter((radio) => radio.name === "plan-yes");
+    planRadios.find((radio) => radio.value === "yes").checked = true;
+    world.keepAnswers(keyIn(html));
+    assert.equal("plan-yes" in JSON.parse(world.storage.get(keyIn(html))), false);
+
+    const seeded = new Map([[keyIn(html), JSON.stringify({ "plan-yes": "yes" })]]);
+    assert.equal(pageWorld(html, seeded).radios.some((radio) => radio.name === "plan-yes" && radio.checked), false);
+  });
+
+  test("a pick kept for an earlier question never fills a changed one, nor a remark an earlier plan's", () => {
+    const decisionName = (html) => /name="(decision-1-[a-z0-9]+)"/.exec(html)[1];
+    const anythingElseName = (html) => /name="(anything-else-[a-z0-9]+)"/.exec(html)[1];
+    const changedQuestion = STORY.replace("Option B: Five", "Option B: Four");
+    const changedTickets = [...TICKETS, ticket("REPO-3", "A new ticket").replace("story: REPO-S1", "story: REPO-S3")];
+
+    assert.notEqual(decisionName(pageIn(projectA)), decisionName(pageIn(projectA, changedQuestion)));
+    assert.notEqual(anythingElseName(pageIn(projectA)), anythingElseName(pageIn(projectA, STORY, changedTickets)));
+
+    const sharedStorage = new Map();
+    const before = pageWorld(pageIn(projectA), sharedStorage);
+    before.radios.find((radio) => radio.name === decisionName(pageIn(projectA)) && radio.value === "B").checked = true;
+    before.keepAnswers(keyIn(pageIn(projectA)));
+    const after = pageWorld(pageIn(projectA, changedQuestion), sharedStorage);
+    assert.equal(after.radios.some((radio) => radio.checked), false);
+  });
+});

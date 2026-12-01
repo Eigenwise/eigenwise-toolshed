@@ -3,6 +3,7 @@ import type { EngineInterface, ProcessRunResult } from 'claude-code'
 import { configDirectoryOf } from './config-directory.mjs'
 import { DEFAULT_BOARD_CONFIG, isRecord, mergeBoardConfig, serializeBoardConfig } from './board-config'
 import type { BoardConfig } from './board-config'
+import type { PlanPlace } from './where-shown-line.mjs'
 import {
   changedOnDiskNote,
   filedUnderAnotherIdNote,
@@ -47,6 +48,12 @@ export type BoardFiles = {
   folderRead?: string
   unusableFiles?: readonly UnusableFile[]
   idsOnDisk?: { tickets: readonly string[]; stories: readonly string[] }
+  // Whether this session has a surface a pane can draw on: the board tool reads it from the session, never the files.
+  canDrawPane?: boolean
+  // Whether this session has the host's tool that publishes a page, read the same way.
+  canPublish?: boolean
+  // The place Quartermaster published for its rounds, followed only while the board has no answer of its own.
+  placeFollowed?: PlanPlace
 }
 
 export type BoardChange = { tickets: Ticket[]; stories: Story[]; config?: BoardConfig }

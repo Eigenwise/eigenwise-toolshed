@@ -1,3 +1,6 @@
+import { planPlaceOf, PLAN_PLACES } from './where-plans-show'
+import type { PlanPlace } from './where-plans-show'
+
 export type Tier = { model: string; effort: string; fallback?: string }
 const AGENT_ROLES = ['worker', 'scout', 'outside-code-reviewer'] as const
 export type AgentRole = (typeof AGENT_ROLES)[number]
@@ -19,6 +22,8 @@ export type BoardSettings = {
   beforeBuilding?: BeforeBuilding
   // Whether pull requests here carry a diagram of the change. Absent until the person was asked.
   pullRequestDiagram?: boolean
+  // Where the person reads what a plan has to show. Absent until the person was asked.
+  showPlansIn?: PlanPlace
 }
 
 export type BoardConfig = {
@@ -154,6 +159,12 @@ const NAME_BEFORE_THE_PLAN_SKILL = 'intakeReviewPasses'
 const planReviewPassesFrom = (settings: JsonRecord, fallback: number): number =>
   numberOr(settings.planReviewPasses, numberOr(settings[NAME_BEFORE_THE_PLAN_SKILL], fallback))
 
+const showPlansInFrom = (value: unknown): { showPlansIn?: PlanPlace } => {
+  const place = planPlaceOf(value)
+
+  return place === undefined ? {} : { showPlansIn: place }
+}
+
 const settingsFrom = (value: unknown): BoardSettings => {
   const settings = isRecord(value) ? value : {}
   const defaults = DEFAULT_BOARD_CONFIG.settings
@@ -167,6 +178,7 @@ const settingsFrom = (value: unknown): BoardSettings => {
     ...checksFrom(settings.checks),
     ...beforeBuildingSetting(settings.beforeBuilding),
     ...(typeof settings.pullRequestDiagram === 'boolean' ? { pullRequestDiagram: settings.pullRequestDiagram } : {}),
+    ...showPlansInFrom(settings.showPlansIn),
   }
 }
 
@@ -223,6 +235,11 @@ const beforeBuildingProblems = (settings: unknown): string[] => {
     : readBackProblems(step)
 }
 
+const planPlaceProblems = (settings: unknown): string[] =>
+  isRecord(settings) && settings.showPlansIn !== undefined && planPlaceOf(settings.showPlansIn) === undefined
+    ? [`setting "showPlansIn" must be one of ${PLAN_PLACES.join(', ')}, so the person is asked again where plans show.`]
+    : []
+
 const sharedProblems = (settings: unknown): string[] => {
   const shared = isRecord(settings) ? settings.shared : undefined
   if (shared === undefined) return []
@@ -268,6 +285,7 @@ const recordProblems = (board: JsonRecord): string[] => {
     ...settingProblems(board.settings),
     ...sharedProblems(board.settings),
     ...beforeBuildingProblems(board.settings),
+    ...planPlaceProblems(board.settings),
     ...unknownTierProblems(config),
     ...unknownUnroutedProblems(config.settings, config.categories),
   ]

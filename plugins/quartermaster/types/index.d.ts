@@ -55,6 +55,8 @@ export type QuartermasterReasonIsKept = boolean
 
 /** What went wrong with the last press, shown in the pane until the next press works or Back is pressed. */
 export type QuartermasterPressProblem = string
+// Where the person reads a round or a review, as they answered once for this project; null until asked.
+export type QuartermasterShownIn = 'pane' | 'page' | 'artifact' | 'chat' | null
 
 /**
  * What piled up since the last improvement round: sessions a person worked in and friction events (permission
@@ -92,6 +94,10 @@ declare module 'claude-code' {
       rejectionReason: QuartermasterRejectionReason
       reasonIsKept: QuartermasterReasonIsKept
       pressProblem: QuartermasterPressProblem
+      // Where the person wants rounds and reviews shown, as they answered once for this project; null until asked. Sidequest follows it.
+      showRoundsIn: QuartermasterShownIn
     }
+    // Read only: the person's one choice of where plans are shown, as Sidequest publishes it. The owner's contract is the authority.
+    sidequest: { showPlansIn: QuartermasterShownIn }
   }
 }

@@ -23,6 +23,7 @@ import { changeRoundRecord, forgetStoredProposals, readImpressions, readProposal
 import type { FileSystem } from './store'
 import { configDirectoryOfSession } from './older-toolshed-session'
 import { tellAboutOlderToolshedForAll } from './register-older-notice'
+import { publishShownIn, runShowIn } from './show-in-tool'
 import { stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
 import { refreshAtTurnEnd, registerViews, showInsights, showRoundAtPause, showWholeCommandsInPane, startInbox } from './views/register-views'
@@ -228,6 +229,7 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   await draftDueProposal($, session).catch(() => undefined)
   firstPromptNotice.startSession(await proposalToName($, session).catch(() => undefined))
   await publish($, await session.published(await $.clock.now()))
+  await publishShownIn($, session.files, session.cwd).catch(() => undefined)
   const due = await publishOffer($, session).catch(() => undefined)
   offerInThisSession.startSession(due !== undefined && (await isOfferedInThisSession($, session, due)))
   await startInbox($)
@@ -391,6 +393,7 @@ export const registerCore = (on: On): void => {
     if (e.agentId !== undefined && stringField(input, 'operation') !== 'list') return SUBAGENT_WRITE
     if (stringField(input, 'operation') === 'show-insights') return { result: await showInsights($) }
     const session = await memoryOf($)
+    if (stringField(input, 'operation') === 'show-in') return hostResultOf(await runShowIn($, input, session.files, session.cwd))
     const now = await $.clock.now()
     const answer = await runProposalOperation(input, {
       files: session.files,

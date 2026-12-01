@@ -1,6 +1,7 @@
 import { fingerprintOf, isRejectedCandidate, wholeKindFingerprint } from '../detectors'
 import { isHandledPastItsWindow } from '../proposals'
 import type { Proposal } from '../proposals'
+import { SHOW_IN_HINT } from '../show-in-hint.mjs'
 import type { QuartermasterCandidate, QuartermasterProposalCard, QuartermasterRecords } from '../../types'
 
 export type ProposalCard = QuartermasterProposalCard
@@ -276,5 +277,7 @@ export const inboxText = (records: Records, candidates: readonly Candidate[], pr
   if (lines.length === 0) return `Quartermaster has nothing for you in ${projectName}.`
   const answer = firstCardInSight === undefined ? [] : ['', answerInThisChat(firstCardInSight.id)]
 
-  return [`Quartermaster inbox in ${projectName}:`, ...lines, ...answer, ...answerOffer].join('\n')
+  const placeHint = waiting.length + noticed.length > 0 ? ['', SHOW_IN_HINT.chat] : []
+
+  return [`Quartermaster inbox in ${projectName}:`, ...lines, ...answer, ...answerOffer, ...placeHint].join('\n')
 }

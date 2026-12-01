@@ -1481,6 +1481,29 @@ test('a story patched as waiting for its yes keeps the mark in its file and show
   await ui.unmount()
 })
 
+test('the plan view says once where it is shown and what to type to change that, with decisions open, with none and at the playback', async ($, on) => {
+  const files = seededBoard()
+  standInForEngine(on, files)
+  await startSession($)
+  await writeUploadsPlan($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const hintLines = async (): Promise<string[]> => (await ui.findAll({ type: 'Text', text: /^Shown in / })).map(element => element.text ?? '')
+  const HINT = 'Shown in the side pane. Say "show me a page", "make it an artifact" or "use the chat" to change that.'
+
+  expect(await hintLines()).toEqual([HINT])
+
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: [] }] })
+  expect(await hintLines()).toEqual([HINT])
+
+  await $.tool.call({
+    tool: 'mcp__sidequest__ticket',
+    operations: [{ op: 'patch', id: 'ST-1', awaitsYes: true }, { op: 'create', title: 'Retry uploads', story: 'ST-1', what: 'Uploads retry.', doneWhen: '- [ ] a failed upload is sent again' }],
+  })
+  expect(await ui.find({ type: 'Button', key: 'yes-build-it-after-the-tickets' })).toBeDefined()
+  expect(await hintLines()).toEqual([HINT])
+  await ui.unmount()
+})
+
 test('the board tool returns the diagram of a story path, and the routing view says the pull request diagram was not asked yet', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)

@@ -19,6 +19,8 @@ Every Quartermaster proposal carries a check with a number. Review reads that nu
 
 Or let it come to you. An improvement is ready 3 sessions after it landed, and once it is, Claude offers the review in one line and `/quartermaster` shows it with a Review button and Later. Saying no backs the offer off for a day, then longer. What setup wrote, and a change you asked for directly, is left out: it did not come from something Quartermaster counted going wrong. You can still ask for a review of one by name.
 
+Where you answer is the same choice as for a round. Four places: **the side pane** (`/quartermaster`, offered only where a pane can be drawn), **a page** (one file on your machine that you answer in and paste back, never published), **an artifact** (the same page, handed by your session to its own publishing tool when it has one, so it is kept by Claude's service, outside this machine, and opens anywhere; without such a tool it is shown as a page and says so), or **plain text in the chat**. You pick once, the first time a round or a review has something to show in a project, when Claude asks. Change it whenever you like by saying so in your own words: `show me a page`, `make it an artifact`, `use the chat`, `use the side pane` (page, html, artifact, sidebar, side pane, pane, chat and text all work), and Claude confirms it in one line. Every place shows one quiet line saying where it is shown and that you can ask to change it. If you already chose for Sidequest's plans, Quartermaster follows that without asking. On a page each change has keep, improve and roll back, a box for your words and a block you paste back. See [resupply](/why/quartermaster/resupply/#where-a-round-is-shown).
+
 ## The ladder
 
 Each applied change sits on one of four rungs.

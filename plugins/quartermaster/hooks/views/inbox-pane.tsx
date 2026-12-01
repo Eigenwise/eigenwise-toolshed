@@ -27,6 +27,7 @@ import {
 } from './inbox'
 import type { Candidate, ProposalCard, ReasonInTheField, Records } from './inbox'
 import type { QuartermasterInboxView } from '../../types'
+import { SHOW_IN_HINT } from '../show-in-hint.mjs'
 import {
   NO_ROUND_DUE_NOW,
   ROUND_EXPLAINED,
@@ -197,6 +198,9 @@ const insightsRow = ({ Box, Button }: InboxElements, content: InboxContent, acti
   </Box>
 )
 
+/** Where this is shown and how to change it, once, under whatever the person is asked to answer. */
+const placeHint = ({ Text }: InboxElements, answersToShow: number) => (answersToShow > 0 ? <Text dimColor>{SHOW_IN_HINT.pane}</Text> : null)
+
 export const inboxList = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
   const { Box, Text } = elements
   const offer = content.offer ?? NOTHING_TO_OFFER
@@ -217,6 +221,7 @@ export const inboxList = (elements: InboxElements, content: InboxContent, action
       {section(elements, SET_ASIDE_HEADING, setAside)}
       {section(elements, NOTICED_HEADING, noticed)}
       {noticed.length > 0 && <Text dimColor>{NOTICED_HINT}</Text>}
+      {placeHint(elements, waiting.length + noticed.length + offer.reviews.length)}
       {insightsRow(elements, content, actions)}
     </Box>
   )

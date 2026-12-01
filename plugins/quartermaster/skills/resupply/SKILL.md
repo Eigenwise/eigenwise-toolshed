@@ -6,9 +6,9 @@ argument-hint: "[candidate fingerprint]"
 
 # Resupply
 
-Find what this workspace is short of, from what the work was for first. Up to seven findings, each with a yes or no, and a proposal in the `/quartermaster` inbox for each yes. Nothing is applied here: the human approves in `/quartermaster`, and `apply` makes the change.
+Find what this workspace is short of, from what the work was for first. Up to seven findings, each with a yes or no, and a proposal in the `/quartermaster` inbox for each yes. Nothing is applied here: the human approves, and `apply` makes the change.
 
-Quartermaster offers this skill when a round is due: 4 sessions worked in or 6 friction events since the last round. A no in words is recorded with `mcp__quartermaster__proposal`, `operation: round-later`. Quartermaster's own code drafts a proposal with no model only for a skill nobody ran in 30 days, never a permission rule. A command approved at the prompt in 3 separate sessions is a candidate named `approved <program> <hash>`, never the command: ask which command it is before proposing anything. A command typed by hand, a repeated error and a blocked command stay candidates for this skill. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says.
+Quartermaster offers this skill when a round is due. A no in words is recorded with `mcp__quartermaster__proposal`, `operation: round-later`. A command approved at the prompt in 3 separate sessions is a candidate named `approved <program> <hash>`, never the command: ask which command it is before proposing anything. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says.
 
 If an argument was given, it is one candidate fingerprint. Work on that candidate only.
 
@@ -20,19 +20,19 @@ A full round starts here. With no argument, first call `mcp__quartermaster__prop
 node "${CLAUDE_PLUGIN_ROOT}/scripts/mine.mjs" "${CLAUDE_PROJECT_DIR}"
 ```
 
-Then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/insights-summary.mjs" "${CLAUDE_PROJECT_DIR}"`, so `/quartermaster` shows how the work went.
+Then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/insights-summary.mjs" "${CLAUDE_PROJECT_DIR}"` for `/quartermaster`.
 
-One JSON object for this project's last 30 days or 40 sessions, whichever is fewer (`--days`, `--sessions`, `--all-projects` change that): what the work was for, where it hit friction, what was used, what the project decided. Its quotes are clipped snippets of the person's own words. Never open a transcript yourself. `references/mining-fields.md` says what each field holds and how to weigh it. If it fails, say so in a line and go on with the counters.
+One JSON object for this project's last 30 days or 40 sessions, whichever is fewer (`--days`, `--sessions`, `--all-projects` change that): what the work was for, where it hit friction, what was used, what the project decided. Never open a transcript yourself. `references/mining-fields.md` says what each field holds and how to weigh it. If it fails, say so in a line and go on with the counters.
 
 ## 2. Read the counters
 
-Call `mcp__quartermaster__evidence`. It returns the candidates (a fingerprint and a sentence each), the skills exercised and the top failures, one input beside the aggregate. Then `mcp__quartermaster__proposal` with `operation: list` shows what is already proposed. If the evidence tool is missing, the mod is not loaded: say so in one line and use the aggregate's `decisions`.
+Call `mcp__quartermaster__evidence`. It returns the candidates (a fingerprint and a sentence each), the skills exercised and the top failures. Then `mcp__quartermaster__proposal` with `operation: list` shows what is already proposed. Without the evidence tool, say so in one line and use the aggregate's `decisions`.
 
 Drop every candidate that already has a proposal, and anything in `decisions.rejected`. A rejection is the human's no, never proposed again. A proposal in status `handled` is not a no: it keeps its candidate off the list for 30 days after it was answered, then the same evidence may be proposed again.
 
 ## 3. Read what the work was for
 
-An explicit goal is the strongest signal, and its absence means nothing. Rank sessions by effort (`toolCalls`, `minutes`), never by count, and ignore `humanDriven: false` ones: hooks and harnesses spawned them. **An unmet goal is the single best lead**. State your read in a sentence or two and offer it for correction. Ask a real question only when the signals are thin or contradict.
+An explicit goal is the strongest signal, and its absence means nothing. Rank sessions by effort (`toolCalls`, `minutes`), never by count, and ignore `humanDriven: false` ones: hooks and harnesses spawned them. **An unmet goal is the single best lead**. State your read in a sentence or two. Ask a question only when the signals are thin or contradict.
 
 ## 4. Score the last round
 
@@ -42,7 +42,7 @@ For each entry in `decisions.applied` and `decisions.rolledBack`: is it used (`a
 
 Before inventing anything, search for an existing skill, rule, script or plugin that should have handled it: `.claude/skills/`, `.claude/rules/`, `CLAUDE.md`, `package.json` scripts or `Makefile`, installed plugins, `.claude/quartermaster/changes/`.
 
-When one exists, the proposal improves it: a sharper description, a rule with the right `paths:`, a script with the missing flag. A second capability beside one that never fires makes things worse. Something added earlier and never exercised may be retired (kind `retire`).
+When one exists, the proposal improves it: a sharper description. Something added earlier and never exercised may be retired (kind `retire`).
 
 ## 6. Look in this order
 
@@ -64,12 +64,14 @@ Hand the findings and the aggregate, none of your reasoning, to ONE `Plan` agent
 
 ## 9. Present up to seven findings
 
-Best first, each with one yes or no. Say for each whether the history attests it (a goal restated across sessions, a check improvised dozens of times) or you inferred it (one title plus a habit). An inferred finding ranks below a cheap fix you are sure of. Open with the answer in a sentence, then your read of the purpose, the findings, and what you looked at and are not proposing.
+First call `mcp__quartermaster__proposal` with `operation: show-in`. It names where this person wants a round shown (`pane`, `page`, `artifact` or `chat`) or gives the one question to ask, in its own words: ask it once, then record the answer with `choice`. Record a change they ask for in words. `references/show-the-round.md` has each place and how to read the answer back.
+
+Best first, each with a yes, a no or never this kind. Say for each whether the history attests it (a goal restated across sessions, a check improvised dozens of times) or you inferred it (one title plus a habit). An inferred finding ranks below a cheap fix you are sure of. Open with the answer in a sentence, then your read of the purpose, the findings, and what you looked at and are not proposing.
 
 Proposing nothing is a valid outcome. Never pad a round to look useful.
 
 ## 10. Draft what they said yes to
 
-One `mcp__quartermaster__proposal` with `operation: create` per yes. `references/proposal-fields.md` lists the fields. A researched install's body lists the candidates, the one chosen and why, its cost, or `unresearched`. The tool refuses a proposal the human already rejected: take that as final. A permission proposal follows the veto list in the `outfit` skill, and is never a broad rule.
+One `mcp__quartermaster__proposal` with `operation: create` per yes, a no with words and a never this kind, as `references/show-the-round.md` says. `references/proposal-fields.md` lists the fields. A researched install's body lists the candidates, the one chosen and why, its cost, or `unresearched`. The tool refuses a proposal the human already rejected: take that as final. A permission proposal follows the veto list in the `outfit` skill, and is never a broad rule.
 
 This skill never writes to the project or the human's setup. Drafting is all it does. Finish with the proposals by id and title, and that `/quartermaster` shows them.

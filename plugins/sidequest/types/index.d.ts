@@ -2,6 +2,9 @@
 // and that sat a day or more. `plansWaiting` is how many plans have decisions, or a yes, that wait on the person.
 export type SidequestSummary = { needsYou: number; ready: number; doing: number; review: number; needsYouFromEarlierWork?: number; plansWaiting?: number }
 
+// Where the person reads what a plan has to show, as they answered once for this project; null until asked.
+export type PlansShownIn = 'pane' | 'page' | 'artifact' | 'chat' | null
+
 // `model` is what the agent actually runs on; `requestedModel` is what the route or the caller asked for.
 export type SidequestRun = {
   ticket?: string
@@ -208,6 +211,7 @@ declare module 'claude-code' {
   interface PluginState {
     sidequest: {
       summary: SidequestSummary
+      showPlansIn: PlansShownIn
       runs: Record<string, SidequestRun>
       agents: Shaped<LiveAgents>
       permissionWaits: PermissionWaits
@@ -244,5 +248,7 @@ declare module 'claude-code' {
       leftoverWorktreeLines: string[]
       worktreeSweepSession: string
     }
+    // Read only: the person's one choice of where Quartermaster shows its rounds and reviews, as it publishes it; null until asked.
+    quartermaster: { showRoundsIn: PlansShownIn }
   }
 }
