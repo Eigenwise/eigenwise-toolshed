@@ -18,6 +18,19 @@ export const longShortVersionNote = (story: Story): string[] => {
     : []
 }
 
+const NUMBERED_QUESTION_LINE = /^\s*\d+[.)]\s+\S.*\?\s*$/gm
+
+// Seen in real use: decisions written as numbered questions in the analysis were never counted as waiting, and an "ok"
+// typed on the plan was read as answering them. Only numbered lines that end in a question mark count, so a list of
+// findings or options does not.
+export const numberedQuestionsInAnalysisNote = (story: Story): string[] => {
+  const count = story.questions.length === 0 ? (story.analysis.match(NUMBERED_QUESTION_LINE) ?? []).length : 0
+
+  return count === 0
+    ? []
+    : [`The analysis of ${story.id} has ${count} numbered ${count === 1 ? 'question' : 'questions'} and questions is empty (written anyway): the board can not show or count a question in the analysis, so put each one the person decides in questions.`]
+}
+
 const missingShortVersionNote = (story: Story): string[] =>
   story.inShort.trim() === '' ? [`${story.id} has no inShort (written anyway): patch it with the short version, which the plan view leads with.`] : []
 

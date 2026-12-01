@@ -1,4 +1,4 @@
-import { fingerprintOf } from '../detectors'
+import { fingerprintOf, isRejectedCandidate, wholeKindFingerprint } from '../detectors'
 import { isHandledPastItsWindow } from '../proposals'
 import type { Proposal } from '../proposals'
 import type { QuartermasterCandidate, QuartermasterProposalCard, QuartermasterRecords } from '../../types'
@@ -23,10 +23,30 @@ export const WHAT_EACH_PRESS_DOES =
 
 export const WHAT_EACH_ANSWER_DOES =
   'Approve makes the change now, and it can be undone. Reject is remembered for this project. ' +
+  'Never this kind turns down every suggestion of this kind in this project. ' +
   'Already handled closes it without that, so it may come back if the same thing keeps happening. Later hides it for a few days.'
 export const REASON_LABEL = 'Your reason (optional)'
 export const REASON_HINT =
-  'Type it in the field below. Enter keeps the words; Reject or Already handled sends them with your answer.'
+  'Type it in the field below. Enter keeps the words; Reject, Never this kind or Already handled sends them with your answer.'
+
+export const keptReasonLine = (reason: string): string =>
+  `Kept for Reject, Never this kind or Already handled: "${reason}". Type above to change it, or type and erase to drop it.`
+
+export type ReasonInTheField = { reason: string; isKept: boolean }
+
+export const NO_REASON_TYPED: ReasonInTheField = { reason: '', isKept: false }
+
+// Only typing replaces a kept reason. While it is kept the field is drawn empty, so an empty change there takes away
+// nothing the person can see.
+export const reasonAfterTyping = (current: ReasonInTheField, typed: string): ReasonInTheField =>
+  typed === '' && current.isKept ? current : { reason: typed, isKept: false }
+
+// The host empties the field on Enter by itself, so the kept reason is drawn under it; Enter on the emptied field keeps it.
+export const reasonAfterEnter = (current: ReasonInTheField, typed: string): ReasonInTheField => {
+  const reason = typed === '' ? current.reason : typed
+
+  return { reason, isKept: reason !== '' }
+}
 
 export const EMPTY_RECORDS: Records = { proposals: [], rejected: [] }
 
@@ -52,17 +72,23 @@ export const proposalFingerprint = (card: Pick<ProposalCard, 'kind' | 'target'>)
 const isSetAside = (records: Records, card: ProposalCard): boolean =>
   (records.setAsideForNow ?? []).includes(proposalFingerprint(card))
 
+// Nobody answered these, so they stay on disk as they are: deleting the kind's line in rejected.md brings them back.
+const isOfKindTurnedDown = (records: Records, card: ProposalCard): boolean => records.rejected.includes(wholeKindFingerprint(card.kind))
+
+const waitingOfKindsStillWanted = (records: Records): ProposalCard[] =>
+  waitingProposals(records).filter(card => !isOfKindTurnedDown(records, card))
+
 /** What is waiting and in sight: a proposal set aside with Later is not waiting until its wait is over. */
 export const proposalsInSight = (records: Records): ProposalCard[] =>
-  waitingProposals(records).filter(card => !isSetAside(records, card))
+  waitingOfKindsStillWanted(records).filter(card => !isSetAside(records, card))
 
 export const proposalsSetAside = (records: Records): ProposalCard[] =>
-  waitingProposals(records).filter(card => isSetAside(records, card))
+  waitingOfKindsStillWanted(records).filter(card => isSetAside(records, card))
 
 export const setAsideLine = (card: ProposalCard, records: Records): string => {
   const until = records.setAsideUntil?.[proposalFingerprint(card)]
 
-  return `${proposalInWords(card)}: set aside${until === undefined ? ' for now' : ` until ${until}`}`
+  return `${proposalInWordsForAModel(card)}: set aside${until === undefined ? ' for now' : ` until ${until}`}`
 }
 
 const fingerprintsOf = (card: ProposalCard): string[] => [proposalFingerprint(card), ...card.evidence]
@@ -86,7 +112,14 @@ const KINDS_WITH_A_FIX_TO_OFFER: readonly string[] = ['script', 'permission', 'r
 export const noticedCandidates = (candidates: readonly Candidate[], records: Records): Candidate[] => {
   const settled = new Set([...proposedFingerprints(records), ...records.rejected, ...(records.setAsideForNow ?? [])])
 
-  return candidates.filter(candidate => KINDS_WITH_A_FIX_TO_OFFER.includes(candidate.kind) && !settled.has(candidate.fingerprint))
+  return candidates.filter(candidate => KINDS_WITH_A_FIX_TO_OFFER.includes(candidate.kind) && !isRejectedCandidate(candidate, settled))
+}
+
+/** A noticed approval's row in the pane: only the drawn pane names the whole command, never the text a model reads. */
+export const sentenceWithCommand = (candidate: Candidate, wholeCommands: ReadonlyMap<string, string>): string => {
+  const command = wholeCommands.get(candidate.target)
+
+  return command === undefined ? candidate.sentence : `${candidate.sentence}: ${command}`
 }
 
 // What was noticed may have stopped happening since: then there is no sentence, and a bare fingerprint says nothing.
@@ -118,8 +151,16 @@ export const proposalInWords = (card: Pick<ProposalCard, 'kind' | 'target'>): st
     ? `Let Claude run ${card.target} without asking`
     : `${VERB_BEFORE_TARGET[card.kind] ?? `${card.kind}:`} ${card.target}`
 
+/**
+ * The title wherever a model may read it: the status entry, the text form of the inbox, an answer line and the line
+ * Claude is told. A permission proposal's target is a command, and a command may hold a secret masking missed, so
+ * only the drawn pane shows it.
+ */
+export const proposalInWordsForAModel = (card: Pick<ProposalCard, 'kind' | 'target'>): string =>
+  card.kind === 'permission' ? 'Let Claude run one command without asking' : proposalInWords(card)
+
 // Only where a person answers in words: there the id is what they type.
-export const proposalLine = (card: ProposalCard): string => `${card.id} ${proposalInWords(card)}`
+export const proposalLine = (card: ProposalCard): string => `${card.id} ${proposalInWordsForAModel(card)}`
 
 const SAYS_IT_WAS_ANSWERED = /cannot become|use operation/
 const SAYS_THE_FILE_IS_BAD = /there is no proposal|does not parse/
@@ -151,7 +192,7 @@ export const seenBetween = (candidate: Candidate): string =>
 // The cut counts whole characters, so it never leaves half an emoji.
 const STATUS_TITLE_MAX_LENGTH = 60
 
-const cutForStatus = (title: string): string => {
+export const cutForStatus = (title: string): string => {
   const characters = Array.from(title)
 
   return characters.length <= STATUS_TITLE_MAX_LENGTH
@@ -161,7 +202,7 @@ const cutForStatus = (title: string): string => {
 
 const reviewStatus = ([first, ...others]: readonly ProposalCard[]): string => {
   if (first === undefined) return ''
-  const title = cutForStatus(proposalInWords(first))
+  const title = cutForStatus(proposalInWordsForAModel(first))
   const named = others.length === 0 ? title : `${title} and ${others.length} more`
 
   return `Quartermaster: ${others.length + 1} to review: ${named} (/quartermaster)`
@@ -176,8 +217,8 @@ export const statusLine = (records: Records, writeProblem?: string): string | un
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 /** What the open session is told after the person answered, so the agent hears why in their words. */
-export const answerLine = (answer: 'rejected' | 'already handled', card: ProposalCard, reason: string): string =>
-  `Quartermaster: the person answered "${oneLine(proposalInWords(card))}" (${card.id}) as ${answer}: ${oneLine(reason)}`
+export const answerLine = (answer: 'rejected' | 'never this kind' | 'already handled', card: ProposalCard, reason: string): string =>
+  `Quartermaster: the person answered "${oneLine(proposalInWordsForAModel(card))}" (${card.id}) as ${answer}: ${oneLine(reason)}`
 
 export type SkillRun = { command: string; args: string }
 
@@ -201,7 +242,7 @@ export const projectNameOf = (folder: string): string =>
   folder.replace(WORKTREES_FOLDER, '').split(FOLDER_SEPARATORS).filter(part => part !== '').pop() ?? UNNAMED_PROJECT
 
 const answerInThisChat = (exampleId: string): string =>
-  `Answer in this chat, by id: say "approve ${exampleId}", "reject ${exampleId}", "already handled ${exampleId}" or "later ${exampleId}".`
+  `Answer in this chat, by id: say "approve ${exampleId}", "reject ${exampleId}", "never this kind ${exampleId}", "already handled ${exampleId}" or "later ${exampleId}".`
 
 /** The inbox where nothing draws a pane: what waits in which project, and how to answer in words. */
 export const inboxText = (records: Records, candidates: readonly Candidate[], projectName: string): string => {

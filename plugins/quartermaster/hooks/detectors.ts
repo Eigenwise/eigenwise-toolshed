@@ -1,7 +1,12 @@
-import { dayOf, failureLabel, repeatsAnError } from './events'
+import { approvalSightingsOf, approvedCommandsByLabel, commandsAnsweredOtherwise } from './approved-commands'
+import { dayOf, failureLabel, repeatsAnError, typedPrefixOf } from './events'
 import type { SensedEvent } from './events'
 import type { QuartermasterCandidate, QuartermasterCandidateKind } from '../types'
 
+// One session approving the same call again and again is one task, Claude retrying a step; two can still be one
+// task over a restart. A third separate session means the person keeps meeting this prompt in different work. Each
+// session counts once however often it approved, over the evidence window. A judgement, not a measurement.
+export const REPEATED_APPROVAL_SESSIONS = 3
 export const REPEATED_COMMAND_RUNS = 8
 export const REPEATED_COMMAND_DAYS = 2
 export const REPEATED_FAILURES = 5
@@ -25,7 +30,10 @@ export type Candidate = QuartermasterCandidate
 export const fingerprintOf = (kind: string, target: string): string =>
   `${kind}:${target.trim().toLowerCase().replace(/[,[\]]/g, '').replace(/\s+/g, ' ')}`
 
-type Sighting = { target: string; at: string }
+/** The rejected.md line a person's "never this kind" writes: it stops every proposal of that kind in this project. */
+export const wholeKindFingerprint = (kind: string): string => `kind:${kind}`
+
+type Sighting = { target: string; at: string; session?: string }
 
 type Group = { target: string; sightings: Sighting[] }
 
@@ -59,7 +67,14 @@ const candidateFrom = (kind: CandidateKind, group: Group, sentence: string): Can
 }
 
 const commandSightings = (events: readonly SensedEvent[]): Sighting[] =>
-  events.flatMap(event => (event.kind === 'typed' ? [{ target: event.prefix, at: event.at }] : []))
+  events.flatMap(event => {
+    const prefix = typedPrefixOf(event)
+
+    return prefix === undefined ? [] : [{ target: prefix, at: event.at }]
+  })
+
+const approvalSightings = (events: readonly SensedEvent[]): Sighting[] =>
+  approvalSightingsOf(events).map(sighting => ({ target: sighting.approved.label, at: sighting.at, session: sighting.session }))
 
 // A fix is offered for an error text that comes back, never for a command name that only fails now and then for other reasons.
 const failureSightings = (events: readonly SensedEvent[]): Sighting[] =>
@@ -69,6 +84,17 @@ const failureSightings = (events: readonly SensedEvent[]): Sighting[] =>
 
 const denialSightings = (events: readonly SensedEvent[]): Sighting[] =>
   events.flatMap(event => (event.kind === 'denial' ? [{ target: `${event.tool}: ${event.target}`, at: event.at }] : []))
+
+// A blocked call's target is `<tool>: <two words>` and an approval's is its label, so one kind holds both without mixing them.
+const SIGHTINGS_BY_KIND: Partial<Record<CandidateKind, (events: readonly SensedEvent[]) => Sighting[]>> = {
+  script: commandSightings,
+  fix: failureSightings,
+  permission: events => [...denialSightings(events), ...approvalSightings(events)],
+}
+
+/** When each event behind a candidate happened. An unused skill has none: nothing happens when a skill is not run. */
+export const sightingTimesOf = (candidate: Pick<Candidate, 'kind' | 'target'>, events: readonly SensedEvent[]): string[] =>
+  (SIGHTINGS_BY_KIND[candidate.kind]?.(events) ?? []).filter(sighting => sighting.target === candidate.target).map(sighting => sighting.at)
 
 const isRepeatedCommand = (group: Group): boolean =>
   group.sightings.length >= REPEATED_COMMAND_RUNS && distinctDays(group) >= REPEATED_COMMAND_DAYS
@@ -110,6 +136,34 @@ const deniedThing = (target: string): string => {
   const what = rest.join(': ')
 
   return `\`${withPlainToolName(what === '' || what === tool ? tool : what)}\``
+}
+
+const distinctSessions = (group: Group): number => new Set(group.sightings.map(sighting => sighting.session)).size
+
+const isApprovedAcrossSessions = (group: Group): boolean => distinctSessions(group) >= REPEATED_APPROVAL_SESSIONS
+
+const programOfLabel = (label: string): string => label.split(' ')[1] ?? 'command'
+
+/**
+ * A command the person approved at the prompt in enough separate sessions, as a noticed candidate with no draft: the
+ * person asks for a round in the pane, and the round's skill and the person decide the rule. The candidate, its
+ * sentence and its fingerprint reach the model and the published state, so they carry the label, never the command.
+ * One the setup skill never proposes a rule for, one with a masked part, one the person once said no to and one a
+ * saved rule already allows are not noticed.
+ */
+export const repeatedApprovals = (events: readonly SensedEvent[]): Candidate[] => {
+  const answeredOtherwise = commandsAnsweredOtherwise(events)
+  const approved = approvedCommandsByLabel(events)
+
+  return groupByTarget(approvalSightings(events))
+    .filter(group => isApprovedAcrossSessions(group) && !answeredOtherwise.has(approved.get(group.target) ?? ''))
+    .map(group =>
+      candidateFrom(
+        'permission',
+        group,
+        `you approved one exact \`${programOfLabel(group.target)}\` command at the permission prompt ${group.sightings.length} times in ${distinctSessions(group)} sessions`,
+      ),
+    )
 }
 
 export const repeatedDenials = (events: readonly SensedEvent[]): Candidate[] =>
@@ -173,8 +227,12 @@ export const detectCandidates = (
   ...repeatedCommands(history.events),
   ...repeatedFailures(history.events).filter(candidate => isStillHappening(candidate, now)),
   ...repeatedDenials(history.events).filter(candidate => isStillHappening(candidate, now)),
+  ...repeatedApprovals(history.events),
   ...unusedSkills(history, installedSkills, now),
 ]
 
+export const isRejectedCandidate = (candidate: Pick<Candidate, 'fingerprint' | 'kind'>, rejected: ReadonlySet<string>): boolean =>
+  rejected.has(candidate.fingerprint) || rejected.has(wholeKindFingerprint(candidate.kind))
+
 export const withoutRejected = (candidates: readonly Candidate[], rejected: ReadonlySet<string>): Candidate[] =>
-  candidates.filter(candidate => !rejected.has(candidate.fingerprint))
+  candidates.filter(candidate => !isRejectedCandidate(candidate, rejected))

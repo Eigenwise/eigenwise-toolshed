@@ -38,7 +38,7 @@ One loop, with you in the middle of it.
 | **Evidence** | Counts of what happened while you worked: commands you typed, tool failures, permission denials. Never your prompts or your code. |
 | **Candidate** | Something that crossed a named line, like "ran `npm run build:x` by hand 14 times". There is no score. |
 | **Proposal** | One file: what to change, why, the exact change, a check that can be counted, and the rollback. |
-| **Decision** | Approve, reject, already handled or later. A rejection is remembered with your reason and never proposed again. Already handled closes the proposal with your words and is not remembered. |
+| **Decision** | Approve, reject, never this kind, already handled or later. A rejection is remembered with your reason and never proposed again. Never this kind stops that kind of proposal in this project. Already handled closes the proposal with your words and is not remembered. |
 | **Change** | The bytes of every touched file are saved first. Undo is a file restore. |
 | **Verdict** | Later: was the change used, and did its check move? Keep, improve or roll back. |
 
@@ -50,7 +50,7 @@ With Quartermaster installed, every session writes event records into your home 
 ~/.claude/quartermaster/events/<project>/<date>.<session>.jsonl
 ```
 
-They are what the candidates are counted from. One line per event: a permission denial, a tool failure with the plain words of its error, the first two words of a shell command you typed yourself, a skill that ran, how long a turn took. No prompts, no code, no command arguments, no file paths.
+They are what the candidates are counted from. One line per event: a permission denial, a tool failure with the plain words of its error, a shell command you typed yourself or said yes or no to at the permission prompt, a skill that ran, how long a turn took. Those commands are kept whole, so Quartermaster can point at the exact command you keep approving, and anything that looks like a secret (a token or key typed inline, an authorization header, a password in a URL) is masked before it is written. Masking misses a secret with no telling name, such as a plain argument, so the record can hold one. No prompts are kept. A command that carries a script or a file's text (a heredoc, `python -c`) is kept with it, up to 4,000 characters; a longer one is masked whole.
 
 A failed shell call is named after the command that failed. A call you rejected, and a search that found nothing, are not failures. A fix is offered only for an error of your setup that comes back, like a command not found. A failing test, lint or build is never offered a fix.
 

@@ -11,6 +11,7 @@ import { homeOf } from '../home'
 import { impressionsPathFor } from '../session-memory'
 import {
   EMPTY_RECORDS,
+  NO_REASON_TYPED,
   answerLine,
   applySkillRun,
   draftSkillRun,
@@ -19,11 +20,13 @@ import {
   projectNameOf,
   proposalCard,
   proposalFingerprint,
+  reasonAfterEnter,
+  reasonAfterTyping,
   refusalInWords,
   statusLine,
   typedLine,
 } from './inbox'
-import type { Candidate, ProposalCard, Records, SkillRun } from './inbox'
+import type { Candidate, ProposalCard, ReasonInTheField, Records, SkillRun } from './inbox'
 import { inboxPane } from './inbox-pane'
 import type { InboxActions } from './inbox-pane'
 
@@ -33,6 +36,7 @@ const recordsRef = { plugin: 'quartermaster', key: 'records' } as const
 const viewRef = { plugin: 'quartermaster', key: 'view' } as const
 const pressProblemRef = { plugin: 'quartermaster', key: 'pressProblem' } as const
 const reasonRef = { plugin: 'quartermaster', key: 'rejectionReason' } as const
+const reasonIsKeptRef = { plugin: 'quartermaster', key: 'reasonIsKept' } as const
 const candidatesRef = { plugin: 'quartermaster', key: 'candidates' } as const
 
 function filesOf($: EngineInterface): FileSystem {
@@ -52,6 +56,13 @@ async function workspaceOf($: EngineInterface): Promise<Workspace> {
 
 /** Set at each turn's end and cleared by the first turn whose events were written, so the status clears itself. */
 let writeProblem: string | undefined
+
+// Kept in this module's memory rather than in state, which a model can read: only the drawn pane shows a command.
+let wholeCommands: ReadonlyMap<string, string> = new Map()
+
+export function showWholeCommandsInPane(commands: ReadonlyMap<string, string>): void {
+  wholeCommands = commands
+}
 
 function waitEndDays(fingerprints: readonly string[], impressions: readonly Impression[]): Record<string, string> {
   const days = fingerprints.map(fingerprint => [fingerprint, waitEndsOn(fingerprint, impressions)] as const)
@@ -157,12 +168,22 @@ async function neverHere($: EngineInterface, fingerprint: string): Promise<void>
 
 const NO_REASON = 'no reason given'
 
-type WordedAnswer = { decision: 'reject' | 'handled'; wording: 'rejected' | 'already handled'; toast: string }
+type WordedAnswer = {
+  decision: 'reject' | 'never-this-kind' | 'handled'
+  wording: 'rejected' | 'never this kind' | 'already handled'
+  toast: string
+}
 
 const REJECT_ANSWER: WordedAnswer = {
   decision: 'reject',
   wording: 'rejected',
   toast: 'Rejected. Quartermaster will not suggest this again in this project.',
+}
+
+const NEVER_THIS_KIND_ANSWER: WordedAnswer = {
+  decision: 'never-this-kind',
+  wording: 'never this kind',
+  toast: 'Turned down, with every suggestion of this kind in this project.',
 }
 
 const HANDLED_ANSWER: WordedAnswer = {
@@ -191,6 +212,19 @@ async function typedReasonOf($: EngineInterface): Promise<string> {
   return ((await $.state.get(reasonRef)).value ?? '').trim()
 }
 
+async function reasonInTheField($: EngineInterface): Promise<ReasonInTheField> {
+  return { reason: (await $.state.get(reasonRef)).value ?? '', isKept: (await $.state.get(reasonIsKeptRef)).value ?? false }
+}
+
+async function showReasonInTheField($: EngineInterface, field: ReasonInTheField): Promise<void> {
+  await $.state.set(reasonRef, field.reason)
+  await $.state.set(reasonIsKeptRef, field.isKept)
+}
+
+async function changeReason($: EngineInterface, change: (current: ReasonInTheField) => ReasonInTheField): Promise<void> {
+  await showReasonInTheField($, change(await reasonInTheField($)))
+}
+
 async function cardOf($: EngineInterface, id: string): Promise<ProposalCard | undefined> {
   return ((await $.state.get(recordsRef)).value ?? EMPTY_RECORDS).proposals.find(proposal => proposal.id === id)
 }
@@ -201,7 +235,7 @@ const reasonToKeep = (answer: WordedAnswer, typedReason: string): string =>
 async function afterAnswer($: EngineInterface, card: ProposalCard | undefined, answer: WordedAnswer, typedReason: string): Promise<void> {
   if (card !== undefined && typedReason !== '') void tellSession($, answerLine(answer.wording, card, typedReason))
   if (await hasPressProblem($)) return
-  await $.state.set(reasonRef, '')
+  await showReasonInTheField($, NO_REASON_TYPED)
   $.ui.toast(answer.toast)
 }
 
@@ -221,15 +255,16 @@ async function notNow($: EngineInterface, fingerprint: string): Promise<void> {
 function actionsFor($: EngineInterface): InboxActions {
   return {
     showProposal: id =>
-      void $.state
-        .set(reasonRef, '')
+      void showReasonInTheField($, NO_REASON_TYPED)
         .then(() => $.state.set(pressProblemRef, ''))
         .then(() => $.state.set(viewRef, { proposal: id })),
     showCandidate: fingerprint => void $.state.set(viewRef, { candidate: fingerprint }),
     approve: id => void approve($, id),
     reject: id => void answerWithReason($, id, REJECT_ANSWER),
+    neverThisKind: id => void answerWithReason($, id, NEVER_THIS_KIND_ANSWER),
     alreadyHandled: id => void answerWithReason($, id, HANDLED_ANSWER),
-    typeReason: reason => void $.state.set(reasonRef, reason),
+    typeReason: typed => void changeReason($, current => reasonAfterTyping(current, typed)),
+    keepReason: typed => void changeReason($, current => reasonAfterEnter(current, typed)),
     later: id => void decide($, id, 'later').then(() => showListUnlessPressFailed($)),
     draft: fingerprint => void draft($, fingerprint),
     notNow: fingerprint => void notNow($, fingerprint),
@@ -276,7 +311,8 @@ export const registerViews = (on: On): void => {
       candidates: await currentCandidates($),
       view: (await $.state.get(viewRef)).value ?? {},
       problem: (await $.state.get(pressProblemRef)).value ?? '',
-      reason: (await $.state.get(reasonRef)).value ?? '',
+      reason: await reasonInTheField($),
+      wholeCommands,
     }
 
     return inboxPane($.ui.resolve(e), content, actionsFor($))

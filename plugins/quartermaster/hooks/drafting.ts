@@ -1,4 +1,4 @@
-import { fingerprintOf } from './detectors'
+import { fingerprintOf, wholeKindFingerprint } from './detectors'
 import type { Candidate } from './detectors'
 import { isSetAsideForNow } from './impressions'
 import type { Impression } from './impressions'
@@ -35,7 +35,7 @@ const isUnanswered = (candidate: Candidate, waiting: Waiting): boolean =>
   !waiting.overridden.has(candidate.target)
 
 const isRejected = (draft: DraftedProposal, rejected: ReadonlySet<string>): boolean =>
-  [fingerprintOf(draft.kind, draft.target), ...draft.evidence].some(fingerprint => rejected.has(fingerprint))
+  [wholeKindFingerprint(draft.kind), fingerprintOf(draft.kind, draft.target), ...draft.evidence].some(fingerprint => rejected.has(fingerprint))
 
 type TemplatedCandidate = { candidate: Candidate; draft: DraftedProposal }
 

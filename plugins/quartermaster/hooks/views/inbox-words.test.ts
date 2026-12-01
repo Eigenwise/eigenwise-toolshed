@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { proposalInWords, proposalLine, refusalInWords, whyItWasProposed } from './inbox'
+import { proposalInWords, proposalLine, refusalInWords, sentenceWithCommand, whyItWasProposed } from './inbox'
 import type { Candidate, ProposalCard } from './inbox'
 
 const card = (fields: Partial<ProposalCard>): ProposalCard => ({
@@ -14,6 +14,14 @@ const card = (fields: Partial<ProposalCard>): ProposalCard => ({
   created: '2026-11-20',
   body: '',
   ...fields,
+})
+
+test('the pane row of a noticed approval names the whole command, and any other row stays its sentence', () => {
+  const approval: Candidate = { fingerprint: 'permission:approved npm 1a2b3c4d', kind: 'permission', target: 'approved npm 1a2b3c4d', count: 3, firstSeen: '', lastSeen: '', sentence: 'you approved one exact `npm` command' }
+  const commands = new Map([['approved npm 1a2b3c4d', 'npm run build']])
+
+  expect(sentenceWithCommand(approval, commands)).toBe('you approved one exact `npm` command: npm run build')
+  expect(sentenceWithCommand({ ...approval, target: 'Bash: gh pr' }, commands)).toBe('you approved one exact `npm` command')
 })
 
 test('a proposal reads as what it would do, and only the text form carries its id', () => {

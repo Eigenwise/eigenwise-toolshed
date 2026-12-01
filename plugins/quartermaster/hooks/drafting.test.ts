@@ -118,16 +118,17 @@ for (const [what, name] of [
   })
 }
 
-test('a command typed by hand, a repeated error and a blocked command stay candidates: no template writes their exact change', async () => {
+test('a command typed by hand, one approved again and again, a repeated error and a blocked command stay candidates: no template writes their exact change', async () => {
   const disk = newDisk()
   const events: SensedEvent[] = [
     ...['2026-11-14', '2026-11-15'].flatMap(day => Array.from({ length: 4 }, (): SensedEvent => ({ kind: 'typed', at: `${day}T09:00:00.000Z`, prefix: 'npm run' }))),
     ...Array.from({ length: 5 }, (_, index): SensedEvent => ({ kind: 'failure', at: `2026-11-1${4 + (index % 2)}T09:00:00.000Z`, tool: 'Bash', signature: 'make', error: 'make: command not found' })),
     ...Array.from({ length: 4 }, (): SensedEvent => ({ kind: 'denial', at: '2026-11-15T09:00:00.000Z', tool: 'Bash', target: 'gh pr' })),
+    ...Array.from({ length: 3 }, (_, index): SensedEvent => ({ kind: 'shell-command', at: `2026-11-1${index}T09:00:00.000Z`, session: `s${index}`, source: 'approved', tool: 'Bash', command: 'npm run build' })),
   ]
   const candidates = detectCandidates({ events, reachesBeforeWindow: false }, [], NOW)
 
-  expect(candidates.map(candidate => candidate.kind)).toEqual(['script', 'fix', 'permission'])
+  expect(candidates.map(candidate => candidate.kind)).toEqual(['script', 'fix', 'permission', 'permission'])
   expect(await draft(sourcesFor(disk, '/first', candidates))).toBe(undefined)
   expect(disk.files.size).toBe(0)
 })
@@ -239,6 +240,15 @@ test('a candidate already proposed, rejected or set aside with Later is not draf
   expect(await draft(sourcesFor(disk, '/first', candidates))).toBe('P-0001')
   expect(await draft(sourcesFor(disk, '/first', candidates, { now: NOW + 24 * HOUR_MS, sessionTag: 'tomorrow' }))).toBe(undefined)
   expect(proposalFiles(disk)).toEqual([FIRST_PROPOSAL])
+})
+
+test('never this kind stops drafts of that kind in its own project only', async () => {
+  const disk = newDisk()
+  disk.files.set('/first/.claude/quartermaster/rejected.md', '# Rejected\n\n- `kind:retire` 2026-11-10: never this kind\n')
+
+  expect(await draft(sourcesFor(disk, '/first', [unusedSkill('deploy-notes')]))).toBe(undefined)
+  expect(await draft(sourcesFor(disk, '/second', [unusedSkill('deploy-notes')], { sessionTag: 'second' }))).toBe('P-0001')
+  expect(proposalFiles(disk)).toEqual(['/second/.claude/quartermaster/proposals/P-0001.md'])
 })
 
 test('a losing claim in the project folder stays out of git, as every record there does', async () => {

@@ -39,6 +39,8 @@ const NO_PRESSES: InboxActions = {
   reject: nothing,
   alreadyHandled: nothing,
   typeReason: nothing,
+  keepReason: nothing,
+  neverThisKind: nothing,
   later: nothing,
   draft: nothing,
   notNow: nothing,

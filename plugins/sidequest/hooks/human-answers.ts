@@ -49,6 +49,18 @@ export const ticketsWithThePerson = (tickets: readonly Ticket[], stories: readon
 export const ticketsWaitingOnThePerson = (tickets: readonly Ticket[], stories: readonly Story[] = []): Ticket[] =>
   ticketsWithThePerson(tickets, stories).filter(ticket => !isAnswerWithSession(ticket))
 
+export type BoardTickets = { tickets: readonly Ticket[]; stories: readonly Story[] }
+
+// Seen in real use: a question filed to be asked once other work was built was never asked, since the write that built
+// that work spoke only of the tickets it wrote. So a write compares the whole board before and after it, and a ticket
+// that came due is asked once, at that write: a blocker going on from review to done brings nothing new. The tickets
+// the write itself made wait are left out: they get the note for a ticket the session parked.
+export const ticketsThatCameDue = (writtenWaiting: readonly Ticket[], before: BoardTickets, after: BoardTickets): Ticket[] => {
+  const waitingBefore = new Set(ticketsWaitingOnThePerson(before.tickets, before.stories).map(ticket => ticket.id))
+
+  return ticketsWaitingOnThePerson(after.tickets, after.stories).filter(ticket => !waitingBefore.has(ticket.id) && !writtenWaiting.some(written => written.id === ticket.id))
+}
+
 const STATUSES_THAT_ARE_OVER = ['done', 'dropped']
 
 export const canBeApproved = (ticket: Ticket): boolean => isCheckpoint(ticket) && !STATUSES_THAT_ARE_OVER.includes(ticket.status)
@@ -79,7 +91,7 @@ export const answeredByHuman = (ticket: Ticket, typed: string, stamp: string): H
   }
 }
 
-const aboutLine = (id: string, title: string, words: string): string => `About ${id} (${title}), from the board: "${words}"`
+const aboutLine = (id: string, title: string, words: string): string => `About ${id} (${title}), from the board: ${quotedWords(words)}`
 
 // Not an answer to a question: the ticket keeps its status, and the words reach the session as the person's message.
 export const saidAboutTicket = (ticket: Ticket, typed: string, stamp: string): HumanWrite | undefined => {
@@ -182,17 +194,43 @@ const withLogLine = (sections: readonly Section[], line: string): Section[] => {
 }
 
 // Said while the playback waits for its yes, the words are the person's correction, sent in place of the yes.
-const withCorrectionSent = (story: Story, words: string): Story => (story.awaitsYes ? { ...story, playbackAnswerSent: words } : story)
+const withCorrectionSent = (story: Story, correction: string): Story => (story.awaitsYes ? { ...story, playbackAnswerSent: correction } : story)
+
+const openDecisionCount = (story: Story): number => (story.decisionPicksSent === undefined ? story.questions.length : 0)
+
+const BOARD_ADDS = 'The board adds:'
+
+const decisionsLeftOpenWords = (open: number): string =>
+  open === 1 ? 'this does not answer the decision open on this plan' : `this answers none of the ${open} decisions open on this plan`
+
+const decisionsLeftOpenSentence = (story: Story): string => {
+  const open = openDecisionCount(story)
+
+  return open === 0 ? '' : decisionsLeftOpenWords(open)
+}
+
+// With none open on the board the session may have asked in prose, so it is told the board holds none.
+const decisionsAnsweredSentence = (story: Story): string =>
+  openDecisionCount(story) === 0 ? 'it holds no open decision on this plan, so this answers none' : decisionsLeftOpenSentence(story)
+
+const endsASentence = (line: string): boolean => /[.!?]"?$/.test(line)
+
+export const sentenceEnd = (line: string): string => (endsASentence(line) ? '' : '.')
+
+// Seen in real use: "ok" typed on a plan reached the session as a bare line, was read as understood, and the decisions
+// it was meant for stayed open. The board says what the words answered, apart from the person's own quoted words.
+const withBoardSentence = (line: string, sentence: string): string =>
+  sentence === '' ? line : `${line}${sentenceEnd(line)} ${BOARD_ADDS} ${sentence}.`
 
 // A story has no log of its own, so what the person said goes under a Log section at its end, kept like any section.
 export const saidAboutStory = (story: Story, typed: string, stamp: string): StoryRemark | undefined => {
   const words = oneLine(typed)
   if (words === '') return undefined
-  const written = withCorrectionSent(story, words)
+  if (story.awaitsYes) return correctionOf(story, wordsBeside(typed), stamp)
 
   return {
-    story: { ...written, otherSections: withLogLine(story.otherSections, `${stamp} said by human in the board: ${words}`), updated: stamp.slice(0, 10) },
-    sessionLine: aboutLine(story.id, story.title, words),
+    story: { ...story, otherSections: withLogLine(story.otherSections, `${stamp} said by human in the board: ${words}`), updated: stamp.slice(0, 10) },
+    sessionLine: withBoardSentence(aboutLine(story.id, story.title, words), decisionsAnsweredSentence(story)),
   }
 }
 
@@ -295,18 +333,20 @@ const A_CORRECTION = 'A correction, not a yes'
 
 const everyTicketDroppedBeside = (playback: PlaybackAnswers): string => (isEveryTicketDropped(playback) ? ' That is every proposed ticket: build none of them.' : '')
 
+// Seen in a reproduction: words alone sent at the playback were kept as its answer and read as the yes. Any answer at
+// the playback that is not the yes is a correction, in the story, its log and the session's line.
+const correctionOf = (story: Story, beside: string, stamp: string): StoryRemark => ({
+  story: { ...withCorrectionSent(story, `${A_CORRECTION}.${beside}`), otherSections: withLogLine(story.otherSections, `${stamp} corrected by human in the board.${beside}`), updated: stamp.slice(0, 10) },
+  sessionLine: withBoardSentence(`My correction on ${story.id} (${story.title}), from the board, not a yes.${beside}`, decisionsLeftOpenSentence(story)),
+})
+
 // The correction carries what was said on each ticket too, so a Send never leaves typed words behind in the form. With
 // every ticket dropped it is the one way to say so, since a yes that builds nothing is not drawn.
 export const correctedAtThePlayback = (story: Story, playback: PlaybackAnswers, stamp: string): StoryRemark | undefined => {
   if (correctionRefusalOf(story) !== undefined) return undefined
-  const tickets = ticketAnswerParts(playback)
-  if (tickets.length === 0) return saidAboutStory(story, playback.typed, stamp)
-  const beside = `${ticketsBeside(tickets)}${everyTicketDroppedBeside(playback)}${wordsBeside(playback.typed)}`
+  const beside = `${ticketsBeside(ticketAnswerParts(playback))}${everyTicketDroppedBeside(playback)}${wordsBeside(playback.typed)}`
 
-  return {
-    story: { ...withCorrectionSent(story, `${A_CORRECTION}.${beside}`), otherSections: withLogLine(story.otherSections, `${stamp} corrected by human in the board.${beside}`), updated: stamp.slice(0, 10) },
-    sessionLine: `My correction on ${story.id} (${story.title}), from the board, not a yes.${beside}`,
-  }
+  return beside === '' ? undefined : correctionOf(story, beside, stamp)
 }
 
 const pickSent = ({ decision, answer }: AnsweredDecision): string =>

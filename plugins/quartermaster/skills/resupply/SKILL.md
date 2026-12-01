@@ -8,7 +8,7 @@ argument-hint: "[candidate fingerprint]"
 
 Find what this workspace is short of and draft at most three proposals for it. Proposals go to the `/quartermaster` inbox. Nothing is applied here: the human approves in `/quartermaster` and the `apply` skill makes the change.
 
-Nothing offers this skill. A person asks for it, or presses Draft a fix on a line in `/quartermaster`. Quartermaster's own code drafts some proposals without it, with no model: at a session's start, at most one new one a day on the machine, from a template for its kind. Only a project or user skill nobody ran in 30 days has a template: one `skillOverrides` entry in `.claude/settings.local.json`. A command typed by hand (only its first two words are kept), a repeated error and a blocked command stay candidates for this skill. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says.
+Nothing offers this skill. A person asks for it, or presses Draft a fix on a line in `/quartermaster`. Quartermaster's own code drafts some proposals without it, with no model: at a session's start, at most one new one a day on the machine, from a template for its kind. Only a project or user skill nobody ran in 30 days has a template: one `skillOverrides` entry in `.claude/settings.local.json`. Code never drafts a permission rule. A command the person approved at the prompt in 3 separate sessions is a candidate named `approved <program> <hash>`, never the command: the person sees it in `/quartermaster`, so ask them which command it is before proposing anything for it. A command typed by hand (the evidence shows its first two words), a repeated error and a blocked command stay candidates for this skill. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says.
 
 If an argument was given, it is one candidate fingerprint. Work on that candidate only.
 
@@ -57,6 +57,6 @@ This skill never writes to the project or the human's setup. Drafting is all it 
 
 ## 5. Say what happened
 
-A few lines: what you looked at, each proposal by id and title with its evidence, and that `/quartermaster` shows them with Approve, Reject, Already handled and Later.
+A few lines: what you looked at, each proposal by id and title with its evidence, and that `/quartermaster` shows them with Approve, Reject, Never this kind, Already handled and Later.
 
 Proposing nothing is a valid outcome. When nothing is worth the human's time, say so plainly ("looked at 4 candidates, none worth a change: ...") and stop. Never pad a resupply round to look useful.

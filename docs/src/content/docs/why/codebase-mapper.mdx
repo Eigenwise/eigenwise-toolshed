@@ -22,8 +22,8 @@ Writing it all into one big instruction file does not work either. The whole fil
 .claude/rules/guides/<name>.md    guidance a person wrote in an older map, kept as it was
 ```
 
-- **The index** is always loaded. It stays under 40 lines.
-- **A card** covers one area. It lists the file patterns of its area, so Claude Code loads it the first time a file there is touched. Cards stay around 2 KB.
+- **The index** is always loaded. It stays under 40 lines, and its last line says how to edit a card by hand.
+- **A card** covers one area. It lists the file patterns of its area, so Claude Code loads it the first time a file there is touched. Cards stay under 2.5 KB.
 - **These are plain rules files.** Claude Code loads them by itself. A teammate who never installed this plugin still gets the map.
 
 Two skills do the work.
@@ -35,11 +35,15 @@ Two skills do the work.
 
 ## Stale cards
 
-A card is **stale** when code in its area changed after the card was last checked. Each card records the commit it was checked against, so staleness is a count of commits, per card.
+A card is **stale** when code in its area changed after the card was last checked. Each card records the commit it was checked against, so staleness is a count of commits, per card. A commit that only bumps dependencies, touches lockfiles or changes tests in the area does not count.
 
-When a session starts and any card is stale, one line appears under the message box:
+One line appears under the message box when a session starts and at least one area is out of date or a card is over 2.5 KB. Nothing else puts it there: a pattern that matches no file, for example, shows when you run refresh.
 
 <Terminal title="Under the message box" text={mapLine} caption="A text drawing of the line the status script prints with --line." />
+
+Claude also reads one line naming the out-of-date areas, beside the first prompt you type after the check finished, so it can offer a refresh before it works there. Later prompts get nothing.
+
+After a refresh, the line under the message box is worked out again at the end of the turns that follow it, until the scouts the refresh sent have reported and the cards are written, and goes away when nothing is left. A commit or a branch switch shows in the next session.
 
 A fresh map shows nothing. Neither does a project with no map.
 
@@ -50,7 +54,7 @@ The simplest way to keep a card fresh: change it in the same commit as the code 
 <div class="never">
 
 - It never touches `CLAUDE.md`.
-- It never injects the map with a hook. The files load the way any rule loads.
+- It never injects the map with a hook. The files load the way any rule loads. The hooks add at most one line, beside the first prompt you type after the check finished.
 - It never refreshes by itself. The map changes when you ask and say yes to the diff.
 - It never commits. Both skills leave the files in your working tree.
 - It never holds up a commit or a turn over a stale card. The line only tells you.

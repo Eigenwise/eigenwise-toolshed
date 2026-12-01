@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { SensedEvent } from './events'
 import { SessionMemory } from './session-memory'
-import { readImpressions } from './store'
+import { forgetStoredProposals, readImpressions } from './store'
 import type { FileSystem } from './store'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
@@ -29,6 +29,44 @@ const memoryDisk = (
 
   return { files, disk }
 }
+
+const listingDisk = (seeded: Record<string, string>): { files: FileSystem; disk: Map<string, string>; writes: string[] } => {
+  const disk = new Map(Object.entries(seeded))
+  const writes: string[] = []
+  const inFolder = (directory: string) => [...disk.keys()].filter(path => path.startsWith(`${directory}/`) && !path.slice(directory.length + 1).includes('/'))
+  const files: FileSystem = {
+    read: async path => disk.get(path) ?? '',
+    write: async (path, text) => {
+      writes.push(path)
+      disk.set(path, text)
+    },
+    exists: async path => disk.has(path) || inFolder(path).length > 0,
+    list: async directory => inFolder(directory).map(path => ({ name: path.slice(directory.length + 1), kind: 'file' as const, size: (disk.get(path) ?? '').length })),
+  }
+
+  return { files, disk, writes }
+}
+
+const typedLine = (day: string): string =>
+  `${JSON.stringify({ kind: 'shell-command', at: `${day}T09:00:00.000Z`, session: 'old', source: 'typed', command: 'npm run build' })}\n`
+
+test('a day file past the 30 days is emptied at the session start, once, and keeps its name; one inside the window is kept', async () => {
+  const { files, disk, writes } = listingDisk({
+    [`${HOME_EVENTS}/2026-10-01.old.jsonl`]: typedLine('2026-10-01'),
+    [`${HOME_EVENTS}/2026-10-02.older.jsonl`]: '',
+    [`${HOME_EVENTS}/2026-11-10.recent.jsonl`]: typedLine('2026-11-10'),
+  })
+
+  await new SessionMemory(files, '/repo', HOME_EVENTS, [], 'abc').load(NOW)
+
+  expect(disk.get(`${HOME_EVENTS}/2026-10-01.old.jsonl`)).toBe('')
+  expect(disk.get(`${HOME_EVENTS}/2026-11-10.recent.jsonl`)).toBe(typedLine('2026-11-10'))
+  expect(writes.filter(path => path.includes('/2026-10-'))).toEqual([`${HOME_EVENTS}/2026-10-01.old.jsonl`])
+
+  writes.length = 0
+  await new SessionMemory(files, '/repo', HOME_EVENTS, [], 'def').load(NOW)
+  expect(writes.filter(path => path.includes('/2026-10-'))).toEqual([])
+})
 
 test('only the day file that failed is kept in the project, and nothing is written twice', async () => {
   const { files, disk } = memoryDisk(path => path.startsWith(HOME_EVENTS) && path.includes('2026-11-16'))
@@ -66,6 +104,37 @@ test('offers logged in the project before impressions moved still count', async 
   const impressions = await readImpressions(files, '/repo', `${HOME_EVENTS}/impressions.jsonl`)
 
   expect(impressions.map(impression => impression.kind)).toEqual(['ignored'])
+})
+
+const PROPOSALS = '/repo/.claude/quartermaster/proposals'
+
+const waitingProposal = (id: string, kind: string, target: string): string =>
+  `---\nid: ${id}\nkind: ${kind}\ntarget: ${target}\nstatus: draft\nauthority: ask\nevidence: [${kind}:${target}]\nexpect: uses\nbaseline: 0\ncreated: 2026-11-15\n---\n\nBody.\n`
+
+test('waiting proposals of a kind turned down for good leave the published waiting count, and come back with the line deleted', async () => {
+  forgetStoredProposals()
+  const disk = new Map<string, string>([
+    [`${PROPOSALS}/P-0001.md`, waitingProposal('P-0001', 'retire', 'deploy-notes')],
+    [`${PROPOSALS}/P-0002.md`, waitingProposal('P-0002', 'retire', 'release-notes')],
+    [`${PROPOSALS}/P-0003.md`, waitingProposal('P-0003', 'script', 'npm run')],
+    ['/repo/.claude/quartermaster/rejected.md', '# Rejected\n\n- `kind:retire` 2026-11-16: never this kind\n'],
+  ])
+  const files: FileSystem = {
+    read: async path => disk.get(path) ?? '',
+    write: async (path, text) => {
+      disk.set(path, text)
+    },
+    exists: async path => disk.has(path) || [...disk.keys()].some(file => file.startsWith(`${path}/`)),
+    list: async path =>
+      [...disk.keys()].filter(file => file.startsWith(`${path}/`)).map(file => ({ name: file.slice(path.length + 1), kind: 'file' as const })),
+  }
+  const memory = new SessionMemory(files, '/repo', HOME_EVENTS, [], 'abc')
+
+  expect((await memory.load(NOW)).waiting).toBe(1)
+  disk.set('/repo/.claude/quartermaster/rejected.md', '# Rejected\n\n')
+  expect((await memory.refreshRejections(NOW)).waiting).toBe(3)
+  expect(disk.get(`${PROPOSALS}/P-0002.md`)).toBe(waitingProposal('P-0002', 'retire', 'release-notes'))
+  forgetStoredProposals()
 })
 
 test('with no home folder the records land in the project behind its ignore file, and with one the project gets none', async () => {

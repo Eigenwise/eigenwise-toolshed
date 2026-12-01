@@ -174,7 +174,7 @@ test('the inbox lists a seeded proposal and a noticed candidate on every surface
       'Quartermaster checks later whether this helped: hand-typed npm run build per week. Today: 14.',
     )
     expect((await ui.find({ type: 'Text', text: /^Approve makes/ }))?.text).toBe(
-      'Approve makes the change now, and it can be undone. Reject is remembered for this project. Already handled closes it without that, so it may come back if the same thing keeps happening. Later hides it for a few days.',
+      'Approve makes the change now, and it can be undone. Reject is remembered for this project. Never this kind turns down every suggestion of this kind in this project. Already handled closes it without that, so it may come back if the same thing keeps happening. Later hides it for a few days.',
     )
     expect(await ui.find({ key: 'approve' })).toBeDefined()
     await ui.press({ key: 'back' })
@@ -192,10 +192,10 @@ test('at 46 columns the answer buttons wrap onto further rows and none holds a l
   await ui.press({ key: 'P-0007' })
   const row = await ui.find({ key: 'proposal-answers' })
   const buttons = await ui.findAll({ type: 'Button' })
-  const labels = buttons.filter(button => ['approve', 'reject', 'handled', 'later', 'back'].includes(button.key ?? ''))
+  const labels = buttons.filter(button => ['approve', 'reject', 'never-kind', 'handled', 'later', 'back'].includes(button.key ?? ''))
 
   expect(row?.props.flexWrap).toBe('wrap')
-  expect(labels.map(button => button.key)).toEqual(['approve', 'reject', 'handled', 'later', 'back'])
+  expect(labels.map(button => button.key)).toEqual(['approve', 'reject', 'never-kind', 'handled', 'later', 'back'])
   for (const button of labels) expect({ key: button.key, hasLineBreak: (button.text ?? '').includes('\n') }).toEqual({ key: button.key, hasLineBreak: false })
   await ui.unmount()
 })
@@ -238,15 +238,76 @@ test('Reject declines the proposal and writes the rejection', async ($, on) => {
   await ui.unmount()
 })
 
-test('the reason field is a label, a hint and a field, and Enter in it keeps the words and rejects nothing', async ($, on) => {
+test('Never this kind declines the proposal and turns down its whole kind in this project, and the noticed line of that kind leaves', async ($, on) => {
+  const world = await startSession($, on, files => {
+    seedCandidate(files)
+    seedProposal(files)
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ key: FINGERPRINT })).toBeDefined()
+
+  await ui.press({ key: 'P-0007' })
+  await ui.press({ key: 'never-kind' })
+
+  const rejected = world.files.get(`${QUARTERMASTER_FOLDER}/rejected.md`) ?? ''
+  expect(rejected).toContain('- `kind:script` 2026-11-16: never this kind, answered on P-0007\n')
+  expect(rejected).not.toContain('script:npm run build')
+  expect(world.toasts).toEqual(['Turned down, with every suggestion of this kind in this project.'])
+  expect(world.files.get(`${QUARTERMASTER_FOLDER}/proposals/P-0007.md`)?.includes('status: declined')).toBe(true)
+  expect(await ui.find({ key: FINGERPRINT })).toBe(undefined)
+  expect(world.submitted).toEqual([])
+  await ui.unmount()
+})
+
+const retireProposal = (id: string, target: string): Proposal => ({
+  ...SEEDED,
+  id,
+  kind: 'retire',
+  target,
+  status: 'draft',
+  evidence: [`retire:${target}`],
+})
+
+test('after Never this kind the other waiting proposals of that kind leave the list and the count, untouched, until the line is deleted', async ($, on) => {
+  const world = await startSession($, on, files => {
+    seedProposal(files)
+    seedProposal(files, retireProposal('P-0008', 'deploy-notes'))
+    seedProposal(files, retireProposal('P-0009', 'release-notes'))
+  })
+  expect(lastStatus(world)).toBe('Quartermaster: 3 to review: Add a script for: npm run build and 2 more (/quartermaster)')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'P-0008' })
+  await ui.press({ key: 'never-kind' })
+
+  expect(lastStatus(world)).toBe('Quartermaster: 1 to review: Add a script for: npm run build (/quartermaster)')
+  expect(await ui.find({ key: 'P-0007' })).toBeDefined()
+  expect(await ui.find({ key: 'P-0009' })).toBe(undefined)
+  expect(world.files.get(`${QUARTERMASTER_FOLDER}/proposals/P-0009.md`)).toBe(serializeProposal(retireProposal('P-0009', 'release-notes')))
+
+  world.files.set(`${QUARTERMASTER_FOLDER}/rejected.md`, '# Rejected\n\n')
+  await runQuartermasterCommand($)
+  expect(lastStatus(world)).toBe('Quartermaster: 2 to review: Add a script for: npm run build and 1 more (/quartermaster)')
+  await ui.unmount()
+})
+
+const KEPT_MAKE_REASON = 'Kept for Reject, Never this kind or Already handled: "we use make here". Type above to change it, or type and erase to drop it.'
+
+test('the reason field is a label, a hint and a field, and Enter in it keeps the words under the emptied field and rejects nothing', async ($, on) => {
   const world = await startSession($, on, seedProposal)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
   await ui.press({ key: 'P-0007' })
   expect((await ui.find({ type: 'Text', text: REASON_LABEL }))?.text).toBe(REASON_LABEL)
   expect((await ui.find({ type: 'Text', text: REASON_HINT }))?.text).toBe(REASON_HINT)
+  expect((await ui.find({ type: 'Input', key: 'reason' }))?.props.submitLabel).toBe('keep')
+  await ui.input({ key: 'reason', text: 'we use make here', kind: 'change' })
   await ui.input({ key: 'reason', text: 'we use make here' })
 
+  expect((await ui.find({ type: 'Input', key: 'reason' }))?.props.value).toBe('')
+  expect((await ui.find({ type: 'Text', text: /^Kept for/ }))?.text).toBe(KEPT_MAKE_REASON)
+  await ui.input({ key: 'reason', text: '' })
+  expect((await ui.find({ type: 'Text', text: /^Kept for/ }))?.text).toBe(KEPT_MAKE_REASON)
   expect(world.files.get(`${QUARTERMASTER_FOLDER}/rejected.md`)).toBe(undefined)
   expect(world.files.get(`${QUARTERMASTER_FOLDER}/proposals/P-0007.md`)?.includes('status: offered')).toBe(true)
   expect(world.toasts).toEqual([])
@@ -257,6 +318,27 @@ test('the reason field is a label, a hint and a field, and Enter in it keeps the
   const rejected = world.files.get(`${QUARTERMASTER_FOLDER}/rejected.md`) ?? ''
   expect(rejected.includes('- `script:npm run build` 2026-11-16: we use make here')).toBe(true)
   expect(world.toasts).toEqual(['Rejected. Quartermaster will not suggest this again in this project.'])
+  await ui.unmount()
+})
+
+test('typing in the reason field after Enter replaces the kept reason, and typing a key and erasing it drops it', async ($, on) => {
+  const world = await startSession($, on, seedProposal)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'P-0007' })
+  await ui.input({ key: 'reason', text: 'we use make here', kind: 'change' })
+  await ui.input({ key: 'reason', text: 'we use make here' })
+  await ui.input({ key: 'reason', text: 'x', kind: 'change' })
+  await ui.input({ key: 'reason', text: '', kind: 'change' })
+  expect(await ui.find({ type: 'Text', text: /^Kept for/ })).toBe(undefined)
+
+  await ui.input({ key: 'reason', text: 'gmake does it', kind: 'change' })
+  expect((await ui.find({ type: 'Input', key: 'reason' }))?.props.value).toBe('gmake does it')
+  await ui.press({ key: 'handled' })
+
+  expect(world.submitted).toEqual([
+    'Quartermaster: the person answered "Add a script for: npm run build" (P-0007) as already handled: gmake does it',
+  ])
   await ui.unmount()
 })
 
@@ -545,7 +627,7 @@ test('/quartermaster answers in text where nothing draws a pane', async ($, on) 
       'Noticed in this project:',
       `- ${SENTENCE}`,
       '',
-      'Answer in this chat, by id: say "approve P-0007", "reject P-0007", "already handled P-0007" or "later P-0007".',
+      'Answer in this chat, by id: say "approve P-0007", "reject P-0007", "never this kind P-0007", "already handled P-0007" or "later P-0007".',
     ].join('\n'),
   )
 })

@@ -8,6 +8,8 @@ export type RunningAgentRow = { agentId: string; what: string; ticket?: string; 
 
 export const agentRunningOn = (rows: readonly RunningAgentRow[], ticketId: string): string | undefined => rows.find(row => row.ticket === ticketId)?.agentId
 
+export type WaitingTicket = { id: string; question: string }
+
 export type BoardActivity = {
   agents: LiveAgents
   runs: Record<string, SidequestRun>
@@ -22,6 +24,8 @@ export type BoardActivity = {
   oldestWaitingMs?: number
   // The pieces of work whose questions wait on the person, by the name the person knows each by.
   piecesWaitingOnYou?: readonly string[]
+  // The tickets the band counts as waiting from earlier sessions, so it can name them where it counts them.
+  waitingFromEarlierSessions?: readonly WaitingTicket[]
 }
 
 type Runs = Record<string, SidequestRun>

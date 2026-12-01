@@ -56,7 +56,7 @@ async function lineForThisBoard($: EngineInterface, compacted: boolean, firstPro
   const files = await readBoard($, await boardLocation($))
   const afterCompaction = compacted ? afterCompactionLine(files.tickets, files.stories, ticketsThisSessionTouched) : undefined
 
-  return afterCompaction ?? (firstPromptWasSeen ? undefined : firstPromptLine(files.tickets))
+  return afterCompaction ?? (firstPromptWasSeen ? undefined : firstPromptLine(files.tickets, files.stories, await $.clock.now()))
 }
 
 const withContextLine = (e: Frozen<PromptSubmitInput>, line: string | undefined): Frozen<PromptSubmitInput> =>

@@ -1,5 +1,5 @@
 import type { Candidate } from './detectors'
-import { failureLabel } from './events'
+import { failureLabel, typedPrefixOf } from './events'
 import type { SensedEvent } from './events'
 
 export const TOP_FAILURES = 5
@@ -32,8 +32,13 @@ const skillNames = (events: readonly SensedEvent[]): string[] =>
 const denialNames = (events: readonly SensedEvent[]): string[] =>
   events.flatMap(event => (event.kind === 'denial' ? [`${event.tool}: ${event.target}`.trim()] : []))
 
+// A whole command a person typed or approved stays in the record: a model reading the evidence gets its first two words.
 const commandPrefixes = (events: readonly SensedEvent[]): string[] =>
-  events.flatMap(event => (event.kind === 'typed' ? [event.prefix] : []))
+  events.flatMap(event => {
+    const prefix = typedPrefixOf(event)
+
+    return prefix === undefined ? [] : [prefix]
+  })
 
 const failureNames = (events: readonly SensedEvent[]): string[] =>
   events.flatMap(event => (event.kind === 'failure' ? [failureLabel(event)] : []))
