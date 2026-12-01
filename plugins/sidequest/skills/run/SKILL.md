@@ -69,7 +69,7 @@ When the human answers a question about a ticket mid-run, write the answer on th
 
 ## 6. Keep going
 
-When results move tickets to `done`, new tickets join the frontier. Start them the same way, except a ticket with two failure notes. Finished work whose branch holds a commit of a pull request still open that the default branch lacks is not held for that merge: once reviewed, `land` sends it as a pull request based on the open one's branch. Only the person can say to wait. When nothing is left to start or running, load the `land` skill for this session's tickets in `review`. One the board marks `interrupted` or `running in another session` is not this session's: it lands only when the person names it.
+When results move tickets to `done`, new tickets join the frontier. Start them the same way, except a ticket with two failure notes. Finished work whose branch holds a commit of a pull request still open that the default branch lacks is not held for that merge: once reviewed, `land` sends it as a pull request based on the open one's branch. A push to a branch that already has a pull request reads its state first, as `land` says. Only the person can say to wait. When nothing is left to start or running, load the `land` skill for this session's tickets in `review`. One the board marks `interrupted` or `running in another session` is not this session's: it lands only when the person names it.
 
 ## Report
 

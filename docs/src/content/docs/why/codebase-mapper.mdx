@@ -31,23 +31,23 @@ Two skills do the work.
 | Skill | What it does |
 | --- | --- |
 | `/codebase-mapper:map` | Creates the map. It investigates first, proposes the areas in one message, and writes only after you confirm. |
-| `/codebase-mapper:refresh` | Brings stale cards back in line with the code. It rewrites a stale card from the source and shows you the diff. |
+| `/codebase-mapper:refresh` | Checks the cards whose area changed. It compares each card with the diff since its last check, edits the lines that no longer hold, moves the stamp and shows you the diff. A card it cannot check that way is rewritten from the source. |
 
-## Stale cards
+## Changed since the last check
 
-A card is **stale** when code in its area changed after the card was last checked. Each card records the commit it was checked against, so staleness is a count of commits, per card. A commit that only bumps dependencies, touches lockfiles or changes tests in the area does not count.
+A card is **changed since its last check** when code in its area changed after the card was last checked. That does not make it wrong, only unchecked. Each card records the commit it was checked against, so this is a count of commits, per card. A commit that only bumps dependencies, touches lockfiles or changes tests in the area does not count.
 
-One line appears under the message box when a session starts and at least one area is out of date or a card is over 2.5 KB. Nothing else puts it there: a pattern that matches no file, for example, shows when you run refresh.
+One line appears under the message box when a session starts and at least one area changed since its last check or a card is over 2.5 KB. Nothing else puts it there: a pattern that matches no file, for example, shows when you run refresh.
 
 <Terminal title="Under the message box" text={mapLine} caption="A text drawing of the line the status script prints with --line." />
 
-Claude also reads one line naming the out-of-date areas, beside the first prompt you type after the check finished, so it can offer a refresh before it works there. Later prompts get nothing.
+Claude also reads one line naming the changed areas, beside the first prompt you type after the check finished, so it can offer a refresh before it works there. Later prompts get nothing.
 
-After a refresh, the line under the message box is worked out again at the end of the turns that follow it, until the scouts the refresh sent have reported and the cards are written, and goes away when nothing is left. A commit or a branch switch shows in the next session.
+After a refresh, the line under the message box is worked out again at the end of the turns that follow it, until the scouts the refresh sent have reported and the cards are written, and goes away when nothing is left. It is also worked out again at the end of a turn when a commit or a branch switch moved the checkout, from the files under `.git`, with no process when nothing moved.
 
 A fresh map shows nothing. Neither does a project with no map.
 
-The simplest way to keep a card fresh: change it in the same commit as the code it describes. That commit then vouches for the card.
+The simplest way to keep a card checked: change it in the same commit as the code it describes. Compare the card with your own diff, edit what no longer holds and move its `verified-at` to `HEAD`. That commit then vouches for the card. A stamp is never moved on a card nobody checked.
 
 ## What it never does
 
@@ -57,7 +57,7 @@ The simplest way to keep a card fresh: change it in the same commit as the code 
 - It never injects the map with a hook. The files load the way any rule loads. The hooks add at most one line, beside the first prompt you type after the check finished.
 - It never refreshes by itself. The map changes when you ask and say yes to the diff.
 - It never commits. Both skills leave the files in your working tree.
-- It never holds up a commit or a turn over a stale card. The line only tells you.
+- It never holds up a commit or a turn over a changed card. The line only tells you.
 
 </div>
 
@@ -65,7 +65,7 @@ The simplest way to keep a card fresh: change it in the same commit as the code 
 
 Your project has three areas: upload, thumbnails and import. Someone changes the upload code twice and the thumbnail code once, and does not touch the cards.
 
-The next session shows `Codebase map: 2 of 3 areas out of date.` You run `/codebase-mapper:refresh`. It re-reads only those two areas, rewrites the two cards and shows the diff. The import card is left alone, because nothing under it changed.
+The next session shows `Codebase map: 2 of 3 areas changed since their last check.` You run `/codebase-mapper:refresh`. It reads the diff under those two cards, finds one still true and one with a line to fix, edits that line, moves both stamps and shows the diff. The import card is left alone, because nothing under it changed.
 
 ## In a team
 

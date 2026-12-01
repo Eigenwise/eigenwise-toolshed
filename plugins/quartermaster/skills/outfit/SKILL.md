@@ -19,10 +19,10 @@ Without the human:
 - Mine the history:
 
   ```sh
-  node "${CLAUDE_PLUGIN_ROOT}/scripts/mine.mjs" "${CLAUDE_PROJECT_DIR}"
+  node "${CLAUDE_PLUGIN_ROOT}/scripts/mine.mjs" "${CLAUDE_PROJECT_DIR}" --all-projects --days 45 --sessions 60
   ```
 
-  `humanSessions: 0` means no history yet.
+  `humanSessions: 0` means no history yet. It reads every project on this machine: use `attribution` for the plugins and connectors the person really uses, and `friction.corrections` for the corrections that keep coming back, and let both shape what you propose.
 - List what is installed: `claude plugin list --json`.
 - Look for the older version and for installs made by hand:
 

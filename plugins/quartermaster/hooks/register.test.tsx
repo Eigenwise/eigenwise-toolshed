@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { Engine } from 'claude-code/testing'
+import type { Engine, MockClock } from 'claude-code/testing'
 import { EVIDENCE_TOOL, PROPOSAL_TOOL } from './tool-specs'
 import type { On, PromptOrigin, RenderSurface, ToolCallResult } from 'claude-code'
 
@@ -25,6 +25,8 @@ let refusedWritePrefix: string | undefined
 let installedUserSkills: string[] = []
 
 let drawnSurfaces: RenderSurface[] = ['terminal']
+
+let testClock: MockClock | undefined
 
 /** An in-memory disk beneath the plugin, standing in for the engine's `$.fs`. */
 const fakeDisk = (on: On): Map<string, string> => {
@@ -56,7 +58,7 @@ const startSession = async (
   const files = fakeDisk(on)
   seed(files)
   beneath(on)
-  mock.clock(on, { now: NOW })
+  testClock = mock.clock(on, { now: NOW })
   mock.env(on, { HOME: '/home' })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__quartermaster__${e.name}` } }))
   on('command.list', () => ({ value: installedUserSkills.map(name => ({ name, description: name, source: 'user' as const })) }))
@@ -657,6 +659,8 @@ test('every operation of both tools answers with a result the host accepts', asy
     await proposal({ operation: 'record-change', id: 'P-0001', files: ['package.json'] }),
     await proposal({ operation: 'update', id: 'P-0001', status: 'applied' }),
     await proposal({ operation: 'rollback', id: 'P-0001' }),
+    await proposal({ operation: 'round-later' }),
+    await proposal({ operation: 'round-started' }),
   ]
 
   const operations = PROPOSAL_TOOL.inputSchema.properties.operation.enum.map(operation => `proposal:${operation}`)
@@ -947,4 +951,172 @@ test('after never this kind, a skill nobody used is neither a candidate nor a dr
 
   expect([...files.keys()].some(path => path.includes('/proposals/'))).toBe(false)
   expect(textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence' }))).not.toContain('retire:deploy-notes')
+})
+
+const ROUND_RECORD = '/repo/.claude/quartermaster/round.json'
+
+const turnLines = (day: string, count: number): string =>
+  Array.from({ length: count }, () => `${JSON.stringify({ kind: 'turn', at: `${day}T09:00:00.000Z`, durationMs: 1000, toolCount: 0 })}\n`).join('')
+
+/** `count` earlier sessions with two turns each: sessions a person worked in. */
+const seedWorkedSessions = (count: number) => (files: Map<string, string>): void => {
+  for (let session = 0; session < count; session += 1) files.set(`${HOME_EVENTS}/2026-11-1${session % 6}.w${session}.jsonl`, turnLines(`2026-11-1${session % 6}`, 2))
+}
+
+const DUE_LINE =
+  'Quartermaster: an improvement round is due in this project: 4 sessions worked in and 0 friction events in the last 30 days, with no round on record (friction is permission denials, corrections and interrupts), and nothing was analysed yet. ' +
+  'The person is shown the round with Run a round and Later at the pause (a note pointing at /quartermaster where no row can be placed) and in /quartermaster, so do not ask about it in words. ' +
+  'Act only when they answer in words or bring it up: on a yes, run /quartermaster:resupply for the round. ' +
+  "On a no, record it with the proposal tool's round-later, which backs the offer off. If they say nothing about it, record nothing."
+
+test('a round that is due is told beside the first prompt only, once per session, and records the offer in the project', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  const files = await startSession($, on, recordingContexts(contexts), seedWorkedSessions(4))
+
+  await typePrompt($, 'a task finished', { kind: 'task-notification' })
+  await typePrompt($, 'what is next')
+  await typePrompt($, 'and then')
+
+  expect(contexts).toEqual([undefined, [DUE_LINE], undefined])
+  expect(JSON.parse(files.get(ROUND_RECORD) ?? '{}')).toEqual({ latersInARow: 0, lastOfferAt: '2026-11-16T10:00:00.000Z', lastOfferSession: NOW.toString(36), unansweredOffers: 1 })
+  expect(files.get('/repo/.claude/quartermaster/.gitignore')).toContain('*')
+})
+
+test('nothing due adds nothing to any prompt and writes no record', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  const files = await startSession($, on, recordingContexts(contexts), seedWorkedSessions(3))
+
+  await typePrompt($, 'what is next')
+  await typePrompt($, 'and then')
+
+  expect(contexts).toEqual([undefined, undefined])
+  expect(files.has(ROUND_RECORD)).toBe(false)
+})
+
+const HOUR = 60 * 60 * 1000
+
+test('a round told in one session is not told in another within a day, and is told again after it', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  await startSession($, on, recordingContexts(contexts), seedWorkedSessions(4))
+  await typePrompt($, 'what is next')
+  await testClock?.advance(HOUR)
+  await restartSession($)
+  await typePrompt($, 'an hour later')
+  await testClock?.advance(24 * HOUR)
+  await restartSession($)
+  await typePrompt($, 'a day later')
+
+  expect(contexts).toEqual([[DUE_LINE], undefined, [DUE_LINE]])
+})
+
+test('a Later recorded in the future is moved back to now, so the offer returns after a day', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  const files = await startSession($, on, recordingContexts(contexts), seeded => {
+    seedWorkedSessions(4)(seeded)
+    seeded.set(ROUND_RECORD, JSON.stringify({ latersInARow: 1, lastLaterAt: '2030-01-01T00:00:00.000Z' }))
+  })
+  expect(JSON.parse(files.get(ROUND_RECORD) ?? '{}')).toEqual({ latersInARow: 1, lastLaterAt: '2026-11-16T10:00:00.000Z' })
+  await testClock?.advance(25 * HOUR)
+  await restartSession($)
+  await typePrompt($, 'a day later')
+
+  expect(contexts).toEqual([[DUE_LINE]])
+})
+
+test('an offer nobody answered stays out of the next session for two days, then the line comes back', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  await startSession($, on, recordingContexts(contexts), seedWorkedSessions(4))
+  await typePrompt($, 'first')
+  await testClock?.advance(25 * HOUR)
+  await restartSession($)
+  await typePrompt($, 'second')
+  await testClock?.advance(25 * HOUR)
+  await restartSession($)
+  await typePrompt($, 'inside the second wait')
+  await testClock?.advance(24 * HOUR)
+  await restartSession($)
+  await typePrompt($, 'after it')
+
+  expect(contexts).toEqual([[DUE_LINE], [DUE_LINE], undefined, [DUE_LINE]])
+})
+
+test('a correction after a turn that made no tool call is not recorded', async ($, on) => {
+  const files = await startSession($, on, recordingContexts([]))
+  await typePrompt($, 'what is in the readme?')
+  await endTurn($)
+  await typePrompt($, "no, don't read it, use the docs")
+
+  expect(writtenEvents(files).filter(event => event.kind === 'correction')).toEqual([])
+})
+
+test('a new draft and a due round go out as one Quartermaster line', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  installedUserSkills = ['deploy-notes', 'commit']
+  await startSession($, on, recordingContexts(contexts), seeded => {
+    seedQuietSkill(seeded)
+    seedWorkedSessions(4)(seeded)
+  })
+  installedUserSkills = []
+  await typePrompt($, 'what is next')
+
+  expect(contexts).toEqual([[`${NAMED_LINE} ${DUE_LINE}`]])
+})
+
+test('a no from the model through round-later silences the offer, and a round started resets the wait', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  const files = await startSession($, on, recordingContexts(contexts), seedWorkedSessions(4))
+  const call = (operation: string) => $.tool.call({ tool: 'mcp__quartermaster__proposal', operation })
+
+  const no = await call('round-later')
+  expect(textOf(no)).toBe('Recorded the no. No round or review is offered until 2026-11-17; another no in a row doubles the wait.')
+  expect(JSON.parse(files.get(ROUND_RECORD) ?? '{}')).toEqual({ latersInARow: 1, lastLaterAt: '2026-11-16T10:00:00.000Z' })
+  await typePrompt($, 'what is next')
+  expect(contexts).toEqual([undefined])
+
+  await call('round-started')
+  expect(JSON.parse(files.get(ROUND_RECORD) ?? '{}')).toEqual({ latersInARow: 0, lastRoundAt: '2026-11-16T10:00:00.000Z' })
+  expect(await $.tool.call({ tool: 'mcp__quartermaster__proposal', operation: 'round-later', agentId: 'agent-1' })).toEqual({
+    deny: 'quartermaster: a subagent cannot write proposals; return the draft to the main session, which writes it',
+  })
+})
+
+test('an applied change three sessions old with no verdict is offered for a review the same way', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  await startSession($, on, recordingContexts(contexts), seeded => {
+    seeded.set(
+      '/repo/.claude/quartermaster/proposals/P-0007.md',
+      '---\nid: P-0007\nkind: script\ntarget: npm run build\nstatus: applied\nauthority: ask\nevidence: [script:npm run build]\nexpect: runs\nbaseline: 4\ncreated: 2026-11-09\n---\n\nAdd it.\n',
+    )
+    seeded.set('/repo/.claude/quartermaster/changes/C-0007/change.json', JSON.stringify({ id: 'C-0007', proposal: 'P-0007', created: '2026-11-09T12:00:00.000Z', files: [] }))
+    seedWorkedSessions(3)(seeded)
+  })
+  await typePrompt($, 'what is next')
+
+  expect(contexts).toEqual([
+    [
+      'Quartermaster: a change it applied is ready for a review: P-0007 "Add a script for: npm run build", 3 sessions since it landed and no verdict. ' +
+        "Once the person's current ask is handled, offer the review to them in one line, and say it is also in /quartermaster. " +
+        'Act only when they answer in words or bring it up: on a yes, run /quartermaster:review for the review. ' +
+        "On a no, record it with the proposal tool's round-later, which backs the offer off. If they say nothing about it, record nothing.",
+    ],
+  ])
+})
+
+test("a correction in the person's words is recorded with its theme and without the text, and an interrupt is recorded", async ($, on) => {
+  const files = await startSession($, on, beneath => {
+    recordingContexts([])(beneath)
+    beneath('tool.call', () => ({ result: 'pushed' }))
+  })
+  await $.tool.call({ tool: 'Bash', command: 'git push origin main' })
+  await endTurn($)
+  await typePrompt($, "No, don't push to main, open a branch")
+  await typePrompt($, 'no, that came from another session', { kind: 'peer' })
+  await $.turn.complete({ answer: '', durationMs: 900, isAborted: true, turnId: 't2', reason: 'aborted' })
+
+  const friction = writtenEvents(files).filter(event => event.kind === 'correction' || event.kind === 'interrupt')
+  expect(friction).toEqual([
+    { kind: 'correction', at: '2026-11-16T10:00:00.000Z', theme: 'commit/git' },
+    { kind: 'interrupt', at: '2026-11-16T10:00:00.000Z' },
+  ])
+  expect(files.get(EVENTS_FILE)).not.toContain('main')
 })

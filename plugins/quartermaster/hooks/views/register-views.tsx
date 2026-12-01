@@ -2,7 +2,10 @@ import type { CommandRunResult, EngineInterface, Hook, On } from 'claude-code'
 
 import { runProposalOperation } from '../proposal-tool'
 import type { Workspace } from '../proposal-tool'
-import { addRejections, forgetStoredProposals, readImpressions, readProposals, readRejections, recordImpression } from '../store'
+import { addRejections, changeRoundRecord, forgetStoredProposals, readImpressions, readProposals, readRejections, recordImpression } from '../store'
+import { NOTHING_TO_OFFER, laterSilenceEndsOn, withLater, withRoundStarted } from '../round-due'
+import type { Offer, RoundEvidence } from '../round-due'
+import { REVIEW_SKILL, ROUND_SKILL, ROUND_STARTED_ANSWER, dueInWords, laterAnswer, offerStatus, roundToast } from '../offer-words'
 import type { FileSystem } from '../store'
 import { isSetAsideForNow, waitEndsOn } from '../impressions'
 import type { Impression } from '../impressions'
@@ -27,8 +30,8 @@ import {
   typedLine,
 } from './inbox'
 import type { Candidate, ProposalCard, ReasonInTheField, Records, SkillRun } from './inbox'
-import { inboxPane } from './inbox-pane'
-import type { InboxActions } from './inbox-pane'
+import { inboxPane, roundOfferRow } from './inbox-pane'
+import type { InboxActions, RoundOfferActions } from './inbox-pane'
 
 const PANE = 'quartermaster'
 
@@ -38,6 +41,10 @@ const pressProblemRef = { plugin: 'quartermaster', key: 'pressProblem' } as cons
 const reasonRef = { plugin: 'quartermaster', key: 'rejectionReason' } as const
 const reasonIsKeptRef = { plugin: 'quartermaster', key: 'reasonIsKept' } as const
 const candidatesRef = { plugin: 'quartermaster', key: 'candidates' } as const
+const offerRef = { plugin: 'quartermaster', key: 'offer' } as const
+const pauseAnswerRef = { plugin: 'quartermaster', key: 'pauseAnswer' } as const
+
+const PAUSE_ROW = 'round-offer'
 
 function filesOf($: EngineInterface): FileSystem {
   return {
@@ -86,9 +93,13 @@ async function refreshRecords($: EngineInterface): Promise<Records> {
     setAsideUntil: waitEndDays(setAsideForNow, impressions),
   }
   await $.state.set(recordsRef, records)
-  $.ui.status(statusLine(records, writeProblem))
+  $.ui.status(statusLine(records, writeProblem, offerStatus(await currentOffer($))))
 
   return records
+}
+
+async function currentOffer($: EngineInterface): Promise<Offer> {
+  return (await $.state.get(offerRef)).value ?? NOTHING_TO_OFFER
 }
 
 async function currentCandidates($: EngineInterface): Promise<Candidate[]> {
@@ -252,8 +263,49 @@ async function notNow($: EngineInterface, fingerprint: string): Promise<void> {
   await showList($)
 }
 
+/** A round started and a Later both answer what is due now, so the pane and the status drop it until the turn ends. */
+async function answerOffer($: EngineInterface, offerLeft: (offer: Offer) => Offer, answer: string): Promise<void> {
+  await $.state.set(offerRef, offerLeft(await currentOffer($)))
+  await $.state.set(pauseAnswerRef, answer)
+  await refreshRecords($)
+}
+
+async function runRound($: EngineInterface): Promise<void> {
+  const { files, cwd, now } = await workspaceOf($)
+  await changeRoundRecord(files, cwd, record => withRoundStarted(record, now))
+  await answerOffer($, offer => ({ reviews: offer.reviews }), ROUND_STARTED_ANSWER)
+  await runSkill($, { command: ROUND_SKILL, args: '' })
+}
+
+async function runReview($: EngineInterface): Promise<void> {
+  await answerOffer($, offer => (offer.round === undefined ? NOTHING_TO_OFFER : { round: offer.round, reviews: [] }), '')
+  await runSkill($, { command: REVIEW_SKILL, args: '' })
+}
+
+async function offerLater($: EngineInterface): Promise<void> {
+  const { files, cwd, now } = await workspaceOf($)
+  const record = await changeRoundRecord(files, cwd, current => withLater(current, now))
+  await answerOffer($, () => NOTHING_TO_OFFER, laterAnswer(laterSilenceEndsOn(record)))
+}
+
+function roundOfferActionsFor($: EngineInterface): RoundOfferActions {
+  return {
+    runRound: () => void runRound($).catch(error => $.ui.toast(`Quartermaster could not start the round: ${errorText(error)}`)),
+    runReview: () => void runReview($).catch(error => $.ui.toast(`Quartermaster could not start the review: ${errorText(error)}`)),
+    later: () => void offerLater($).catch(error => $.ui.toast(`Your Later was not saved: ${errorText(error)}`)),
+  }
+}
+
+/** Called by the core at a pause where a round is due: a row with the buttons, or a toast where no row can be placed. */
+export async function showRoundAtPause($: EngineInterface, round: RoundEvidence): Promise<void> {
+  await $.state.set(pauseAnswerRef, '')
+  const placed = await $.ui.place({ id: PAUSE_ROW }).catch(() => undefined)
+  if (placed?.isPlaced !== true) $.ui.toast(roundToast(round))
+}
+
 function actionsFor($: EngineInterface): InboxActions {
   return {
+    ...roundOfferActionsFor($),
     showProposal: id =>
       void showReasonInTheField($, NO_REASON_TYPED)
         .then(() => $.state.set(pressProblemRef, ''))
@@ -265,7 +317,7 @@ function actionsFor($: EngineInterface): InboxActions {
     alreadyHandled: id => void answerWithReason($, id, HANDLED_ANSWER),
     typeReason: typed => void changeReason($, current => reasonAfterTyping(current, typed)),
     keepReason: typed => void changeReason($, current => reasonAfterEnter(current, typed)),
-    later: id => void decide($, id, 'later').then(() => showListUnlessPressFailed($)),
+    laterOnProposal: id => void decide($, id, 'later').then(() => showListUnlessPressFailed($)),
     draft: fingerprint => void draft($, fingerprint),
     notNow: fingerprint => void notNow($, fingerprint),
     never: fingerprint => void neverHere($, fingerprint),
@@ -296,7 +348,9 @@ async function openInbox($: EngineInterface): Promise<CommandRunResult> {
   const records = await refreshRecords($)
   const opened = await $.ui.open({ id: PANE, title: 'Quartermaster' }).catch(() => undefined)
 
-  return opened?.isPlaced === true ? {} : { text: inboxText(records, await currentCandidates($), projectNameOf(await $.session.cwd())) }
+  const candidates = await currentCandidates($)
+
+  return opened?.isPlaced === true ? {} : { text: inboxText(records, candidates, projectNameOf(await $.session.cwd()), dueInWords(await currentOffer($))) }
 }
 
 /** The /quartermaster command and the inbox pane. */
@@ -309,6 +363,7 @@ export const registerViews = (on: On): void => {
     const content = {
       records: (await $.state.get(recordsRef)).value ?? EMPTY_RECORDS,
       candidates: await currentCandidates($),
+      offer: await currentOffer($),
       view: (await $.state.get(viewRef)).value ?? {},
       problem: (await $.state.get(pressProblemRef)).value ?? '',
       reason: await reasonInTheField($),
@@ -317,4 +372,11 @@ export const registerViews = (on: On): void => {
 
     return inboxPane($.ui.resolve(e), content, actionsFor($))
   })
+
+  on('ui.render', { component: 'Placed' }, async ($, e, next) => {
+    if (e.props.plugin !== 'quartermaster' || e.props.id !== PAUSE_ROW) return next(e)
+    const answered = (await $.state.get(pauseAnswerRef)).value ?? ''
+
+    return roundOfferRow($.ui.resolve(e), (await currentOffer($)).round, answered, roundOfferActionsFor($))
+  }).catch(($, e, next) => next(e))
 }

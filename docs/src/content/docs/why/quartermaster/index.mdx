@@ -35,7 +35,7 @@ One loop, with you in the middle of it.
 
 | Step | What it is |
 | --- | --- |
-| **Evidence** | Counts of what happened while you worked: commands you typed, tool failures, permission denials. Never your prompts or your code. |
+| **Evidence** | Counts of what happened while you worked: commands you typed, tool failures, permission denials. Never your prompts or your code. A resupply round also reads your past sessions for what the work was for: see below. |
 | **Candidate** | Something that crossed a named line, like "ran `npm run build:x` by hand 14 times". There is no score. |
 | **Proposal** | One file: what to change, why, the exact change, a check that can be counted, and the rollback. |
 | **Decision** | Approve, reject, never this kind, already handled or later. A rejection is remembered with your reason and never proposed again. Never this kind stops that kind of proposal in this project. Already handled closes the proposal with your words and is not remembered. |
@@ -56,13 +56,19 @@ A failed shell call is named after the command that failed. A call you rejected,
 
 The records are yours. They are never committed and never sent anywhere, and Claude does not see them unless a skill asks for the counts. When you press Later or Ignore on something it noticed, one line goes into `impressions.jsonl` beside them, so it stays quiet about it.
 
+## What it reads from your history
+
+Counters say what happened. They do not say what the work was for. So every resupply round starts by reading your past sessions in this project: the last 30 days or 40 sessions, whichever is fewer. For each session it takes the title Claude Code gave it, your opening ask, any goal you set and whether it was met, and how much effort went in. Across them it takes the corrections you made, the plugins, skills and connectors you used, and which parts of the project the work landed in.
+
+That means short quotes of your own words: a title, an ask or a goal cut to a few hundred characters at most, never a whole prompt, a command's arguments or a file's text. A script on your machine reads the transcripts and makes no network call. It writes nothing. What it finds goes only to the session that ran it.
+
 ## The five jobs
 
 Each job is a skill you start with a slash command.
 
 <CardGrid>
   <LinkCard title="Outfit" description="Set up a project, new or existing. Checks what is there and proposes only what is missing." href="/why/quartermaster/outfit/" />
-  <LinkCard title="Resupply" description="The resupply round. At most three proposals, each with its evidence." href="/why/quartermaster/resupply/" />
+  <LinkCard title="Resupply" description="The resupply round. It reads what your work was for, then up to seven findings, each with its evidence." href="/why/quartermaster/resupply/" />
   <LinkCard title="Review" description="Did an applied change get used? Keep it, improve it or roll it back." href="/why/quartermaster/review/" />
   <LinkCard title="Upgrade" description="Move a project from the older Toolshed. It has its own guide." href="/guides/upgrading/" />
   <LinkCard title="Inspect" description="A read-only health check. Is each plugin installed, loaded and used?" href="/why/quartermaster/inspect/" />

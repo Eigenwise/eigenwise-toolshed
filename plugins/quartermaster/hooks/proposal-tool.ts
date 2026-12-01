@@ -13,9 +13,11 @@ import {
 import type { Proposal, ProposalStatus } from './proposals'
 import { rejectedFingerprints } from './rejections'
 import type { Rejection } from './rejections'
+import { FRICTION_FOR_A_ROUND, SESSIONS_FOR_A_ROUND, laterSilenceEndsOn, withLater, withRoundStarted } from './round-due'
 import {
   addRejections,
   applyRollback,
+  changeRoundRecord,
   hasChangeRecord,
   proposalFileNames,
   readChange,
@@ -313,6 +315,20 @@ const list = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer>
   return answer(text === '' ? 'No proposals.' : text)
 }
 
+const roundLater = async (_input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
+  const record = await changeRoundRecord(workspace.files, workspace.cwd, current => withLater(current, workspace.now))
+
+  return answer(`Recorded the no. No round or review is offered until ${laterSilenceEndsOn(record) ?? 'later'}; another no in a row doubles the wait.`)
+}
+
+const roundStarted = async (_input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
+  await changeRoundRecord(workspace.files, workspace.cwd, current => withRoundStarted(current, workspace.now))
+
+  return answer(
+    `Recorded that a round started. The next offer comes once ${SESSIONS_FOR_A_ROUND} sessions or ${FRICTION_FOR_A_ROUND} friction events pile up again, and not within a day.`,
+  )
+}
+
 const OPERATIONS: Readonly<Record<string, (input: ToolInput, workspace: Workspace) => Promise<ToolAnswer>>> = {
   create,
   update,
@@ -320,6 +336,8 @@ const OPERATIONS: Readonly<Record<string, (input: ToolInput, workspace: Workspac
   'record-change': recordChange,
   rollback,
   list,
+  'round-later': roundLater,
+  'round-started': roundStarted,
 }
 
 export const runProposalOperation = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {

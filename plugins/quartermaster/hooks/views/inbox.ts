@@ -14,6 +14,8 @@ export const isWaiting = (card: Pick<ProposalCard, 'status'>): boolean => WAITIN
 export const WAITING_HEADING = 'Waiting on you'
 export const SET_ASIDE_HEADING = 'Set aside with Later'
 export const NOTICED_HEADING = 'Noticed in this project'
+export const ROUND_HEADING = 'A round is due'
+export const REVIEW_HEADING = 'A review is due'
 export const NOTICED_HINT = 'Press one to have a fix drafted, or to stop hearing about it.'
 export const NOTHING_TO_SHOW =
   'Nothing here. When something keeps going wrong or keeps being done by hand, it shows up here with a fix you can approve.'
@@ -208,8 +210,9 @@ const reviewStatus = ([first, ...others]: readonly ProposalCard[]): string => {
   return `Quartermaster: ${others.length + 1} to review: ${named} (/quartermaster)`
 }
 
-export const statusLine = (records: Records, writeProblem?: string): string | undefined => {
-  const parts = [reviewStatus(proposalsInSight(records)), writeProblem ?? ''].filter(part => part !== '')
+/** `offerPart` is what the due round and reviews say, empty when nothing is due. */
+export const statusLine = (records: Records, writeProblem?: string, offerPart = ''): string | undefined => {
+  const parts = [offerPart, reviewStatus(proposalsInSight(records)), writeProblem ?? ''].filter(part => part !== '')
 
   return parts.length === 0 ? undefined : parts.join(' | ')
 }
@@ -226,7 +229,7 @@ export const applySkillRun = (id: string): SkillRun => ({ command: 'quartermaste
 
 export const draftSkillRun = (fingerprint: string): SkillRun => ({ command: 'quartermaster:resupply', args: fingerprint })
 
-export const typedLine = (run: SkillRun): string => `/${run.command} ${run.args}`
+export const typedLine = (run: SkillRun): string => `/${run.command} ${run.args}`.trimEnd()
 
 const section = (title: string, lines: readonly string[]): string[] =>
   lines.length === 0 ? [] : [`${title}:`, ...lines.map(line => `- ${line}`)]
@@ -244,13 +247,28 @@ export const projectNameOf = (folder: string): string =>
 const answerInThisChat = (exampleId: string): string =>
   `Answer in this chat, by id: say "approve ${exampleId}", "reject ${exampleId}", "never this kind ${exampleId}", "already handled ${exampleId}" or "later ${exampleId}".`
 
+/** The due round and reviews, with how to answer them in words; empty when nothing is due. */
+export type DueInWords = { round?: string; reviews: readonly string[] }
+
+const NOTHING_DUE: DueInWords = { reviews: [] }
+
+const ANSWER_THE_OFFER_IN_THIS_CHAT = 'Answer in this chat: "run a round", "review" or "later".'
+
+const dueLines = (due: DueInWords): string[] => [
+  ...section(ROUND_HEADING, due.round === undefined ? [] : [due.round]),
+  ...section(REVIEW_HEADING, due.reviews),
+]
+
 /** The inbox where nothing draws a pane: what waits in which project, and how to answer in words. */
-export const inboxText = (records: Records, candidates: readonly Candidate[], projectName: string): string => {
+export const inboxText = (records: Records, candidates: readonly Candidate[], projectName: string, due: DueInWords = NOTHING_DUE): string => {
+  const offered = dueLines(due)
+  const answerOffer = offered.length === 0 ? [] : ['', ANSWER_THE_OFFER_IN_THIS_CHAT]
   const [firstCardInSight] = proposalsInSight(records)
   const waiting = proposalsInSight(records).map(card => `${proposalLine(card)}. ${expectationLine(card)}`)
   const setAside = proposalsSetAside(records).map(card => `${card.id} ${setAsideLine(card, records)}`)
   const noticed = noticedCandidates(candidates, records).map(candidate => candidate.sentence)
   const lines = [
+    ...offered,
     ...section(WAITING_HEADING, waiting),
     ...section(SET_ASIDE_HEADING, setAside),
     ...section(NOTICED_HEADING, noticed),
@@ -258,5 +276,5 @@ export const inboxText = (records: Records, candidates: readonly Candidate[], pr
   if (lines.length === 0) return `Quartermaster has nothing for you in ${projectName}.`
   const answer = firstCardInSight === undefined ? [] : ['', answerInThisChat(firstCardInSight.id)]
 
-  return [`Quartermaster inbox in ${projectName}:`, ...lines, ...answer].join('\n')
+  return [`Quartermaster inbox in ${projectName}:`, ...lines, ...answer, ...answerOffer].join('\n')
 }

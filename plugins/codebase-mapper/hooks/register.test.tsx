@@ -7,14 +7,14 @@ const STALE_OUTPUT = JSON.stringify({
   withOversize: 0,
   line: 'map: 2 of 7 cards stale',
   cards: [
-    { card: 'billing.md', status: 'stale' },
-    { card: 'upload.md', status: 'fresh' },
-    { card: 'import.md', status: 'stale' },
+    { card: 'billing.md', status: 'stale', commits: 2 },
+    { card: 'upload.md', status: 'fresh', commits: 0 },
+    { card: 'import.md', status: 'stale', commits: 1 },
   ],
 })
-const FRESH_OUTPUT = JSON.stringify({ stale: 0, withOversize: 0, line: 'Codebase map: all 1 areas up to date.', cards: [{ card: 'api.md', status: 'fresh' }] })
+const FRESH_OUTPUT = JSON.stringify({ stale: 0, withOversize: 0, line: 'Codebase map: no area changed since its last check.', cards: [{ card: 'api.md', status: 'fresh', commits: 0 }] })
 const SESSION_LINE =
-  'Codebase map: the cards for these areas may be out of date: "billing", "import". Before you work in one of them, you can offer the person /codebase-mapper:refresh for it.'
+  'Codebase map: The code under these areas changed since their cards were last checked: "billing", "import". The cards may still be true. Before you work in one of them, you can offer the person /codebase-mapper:refresh, which checks each card against its diff.'
 const processResult = (stdout: string) => ({
   value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
 })
@@ -65,6 +65,7 @@ test('session start still resolves with the working directory when the status sc
   on('process.run', async () => {
     throw new Error('node is not installed')
   })
+  on('fs.read', (_, e) => ({ deny: `ENOENT ${e.path}` }))
   on('ui.status', (_, e) => {
     statusLines.push(e.text)
 
@@ -73,7 +74,7 @@ test('session start still resolves with the working directory when the status sc
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
   const started = await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  for (let turn = 0; turn < 50; turn++) await Promise.resolve()
+  for (let turn = 0; turn < 500; turn++) await Promise.resolve()
 
   expect(started).toEqual({ cwd: '/repo' })
   expect(statusLines).toEqual([undefined])
@@ -409,8 +410,8 @@ const outOfDateOutput = (stale: number, total: number) =>
   JSON.stringify({
     stale,
     withOversize: 0,
-    line: stale === 0 ? `Codebase map: all ${total} areas up to date.` : `Codebase map: ${stale} of ${total} areas out of date.`,
-    cards: Array.from({ length: total }, (_, index) => ({ card: `area-${index}.md`, status: index < stale ? 'stale' : 'fresh' })),
+    line: stale === 0 ? 'Codebase map: no area changed since its last check.' : `Codebase map: ${stale} of ${total} areas changed since their last check.`,
+    cards: Array.from({ length: total }, (_, index) => ({ card: `area-${index}.md`, status: index < stale ? 'stale' : 'fresh', commits: index < stale ? 1 : 0 })),
   })
 
 const finishTurnAndWait = async ($: Engine, script: StatusScript) => {
@@ -438,7 +439,7 @@ test('a refresh of eight areas with eight scouts and four prompts from the perso
   }
 
   expect(script.statusLines.at(-1)).toBe(undefined)
-  expect(script.statusLines.slice(-2)).toEqual(['Codebase map: 1 of 8 areas out of date.', undefined])
+  expect(script.statusLines.slice(-2)).toEqual(['Codebase map: 1 of 8 areas changed since their last check.', undefined])
 })
 
 test('an agent that was working before the refresh does not keep it due', async ($, on) => {
@@ -484,4 +485,102 @@ test('a check that breaks after a refresh clears the line and never keeps the ol
   await statusSetOrQuiet(script)
 
   expect(script.statusLines).toEqual([STALE_LINE, undefined])
+})
+
+const FIRST_COMMIT = 'a'.repeat(40)
+const SECOND_COMMIT = 'b'.repeat(40)
+
+// A checkout whose branch file the test moves, as a commit or a branch switch does: everything else is not there.
+const checkoutOn = (on: On, commit: { current: string }) =>
+  on('fs.read', (_, e) => {
+    const path = e.path.replaceAll('\\', '/').replace(/^[A-Za-z]:/, '')
+    if (path === '/repo/.git/HEAD') return { value: 'ref: refs/heads/main\n' }
+
+    return path === '/repo/.git/refs/heads/main' ? { value: `${commit.current}\n` } : { deny: `ENOENT ${e.path}` }
+  })
+
+test('after a commit the line is computed again at the next main turn end, and cleared when nothing changed', async ($, on) => {
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, [STALE_OUTPUT, FRESH_OUTPUT])
+
+  await startSession($)
+  await script.nextStatus()
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+
+  expect(script.starts).toBe(2)
+  expect(script.statusLines).toEqual([STALE_LINE, undefined])
+})
+
+test('a turn end with the same commit starts no process, however many there are', async ($, on) => {
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, STALE_OUTPUT)
+
+  await startSession($)
+  await script.nextStatus()
+  for (let turn = 0; turn < 5; turn++) await finishTurn($)
+  await settle()
+
+  expect(script.starts).toBe(1)
+})
+
+test('one move starts one computation: the next turn end sees the commit the line was computed for', async ($, on) => {
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, STALE_OUTPUT)
+
+  await startSession($)
+  await script.nextStatus()
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+  await finishTurn($)
+  await settle()
+
+  expect(script.starts).toBe(2)
+})
+
+test('a subagent turn end does not look at the checkout', async ($, on) => {
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, STALE_OUTPUT)
+
+  await startSession($)
+  await script.nextStatus()
+  commit.current = SECOND_COMMIT
+  await finishTurn($, 'agent-1')
+  await settle()
+
+  expect(script.starts).toBe(1)
+})
+
+test('a checkout whose commit cannot be read is never computed again by a turn end', async ($, on) => {
+  const script = statusScriptAnswering(on, STALE_OUTPUT)
+  on('fs.read', (_, e) => ({ deny: `ENOENT ${e.path}` }))
+
+  await startSession($)
+  await script.nextStatus()
+  await finishTurn($)
+  await settle()
+
+  expect(script.starts).toBe(1)
+})
+
+test('a project with no map reads nothing from .git at a turn end', async ($, on) => {
+  const readPaths: string[] = []
+  on('fs.exists', () => ({ value: false }))
+  on('fs.read', (_, e) => {
+    readPaths.push(e.path)
+
+    return { deny: `ENOENT ${e.path}` }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await startSession($)
+  await finishTurn($)
+  await settle()
+
+  expect(readPaths).toEqual([])
 })

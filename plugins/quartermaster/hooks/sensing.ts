@@ -207,6 +207,7 @@ export const denialEvent = (tool: string, input: unknown, at: string): DenialEve
 export class TurnBuffer {
   private events: SensedEvent[] = []
   private toolCount = 0
+  private previousTurnToolCount = 0
 
   add(events: readonly SensedEvent[]): void {
     this.events.push(...events)
@@ -220,6 +221,11 @@ export class TurnBuffer {
     this.toolCount += 1
   }
 
+  /** Whether the turn before, or the one still running, made a tool call: only then is a prompt a correction of something done. */
+  hasSeenToolCalls(): boolean {
+    return this.toolCount + this.previousTurnToolCount > 0
+  }
+
   /** What is still waiting when the session ends, with no turn to close. */
   drain(): SensedEvent[] {
     const drained = this.events
@@ -231,6 +237,7 @@ export class TurnBuffer {
   closeTurn(durationMs: number, at: string): SensedEvent[] {
     const closed: SensedEvent[] = [...this.events, { kind: 'turn', at, durationMs, toolCount: this.toolCount }]
     this.events = []
+    this.previousTurnToolCount = this.toolCount
     this.toolCount = 0
 
     return closed

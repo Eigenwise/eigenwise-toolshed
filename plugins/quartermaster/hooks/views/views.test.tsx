@@ -88,10 +88,12 @@ type World = {
   ran: string[]
   submitted: string[]
   isPlaced: boolean
+  placedRows: string[]
+  isRowPlaced: boolean
 }
 
 const startSession = async ($: Engine, on: On, seed: (files: Map<string, string>) => void): Promise<World> => {
-  const world: World = { files: new Map(), toasts: [], statuses: [], ran: [], submitted: [], isPlaced: true }
+  const world: World = { files: new Map(), toasts: [], statuses: [], ran: [], submitted: [], isPlaced: true, placedRows: [], isRowPlaced: true }
   brokenWrites.pathPart = undefined
   brokenSession.cannotTakeLines = false
   seed(world.files)
@@ -104,6 +106,12 @@ const startSession = async ($: Engine, on: On, seed: (files: Map<string, string>
   on('session.cwd', () => ({ value: '/repo' }))
   on('agent.list', () => ({ value: [] }))
   on('ui.open', () => ({ value: world.isPlaced ? { isPlaced: true } : { isPlaced: false, reason: 'no surface' } }))
+  on('session.surfaces', () => ({ value: ['terminal'] }))
+  on('ui.place', (_, e) => {
+    world.placedRows.push(e.id)
+
+    return { value: world.isRowPlaced ? { isPlaced: true, requestId: `placed-${e.id}` } : { isPlaced: false, reason: 'no surface' } }
+  })
   on('ui.toast', (_, e) => {
     world.toasts.push(e.text)
 
@@ -675,7 +683,7 @@ const seedAppliedChange = (files: Map<string, string>, laterDays: readonly strin
   laterDays.forEach((day, index) => sessionFile(files, day, `r${index}`))
 }
 
-test('no toast at a pause: not for a candidate, not for a pile of sessions, not for an applied change', async ($, on) => {
+test('nothing is shown at a pause for a candidate, a pile of one-turn sessions or an applied change', async ($, on) => {
   const world = await startSession($, on, files => {
     seedCandidate(files)
     seedPileForRound(files)
@@ -687,8 +695,131 @@ test('no toast at a pause: not for a candidate, not for a pile of sessions, not 
   await endSession($)
 
   expect(world.toasts).toEqual([])
+  expect(world.placedRows).toEqual([])
   expect(world.ran).toEqual([])
   expect(impressionKinds(world)).toEqual([])
+})
+
+const turnLines = (day: string, count: number): string =>
+  Array.from({ length: count }, () => `${JSON.stringify({ kind: 'turn', at: `${day}T09:00:00.000Z`, durationMs: 1000, toolCount: 0 })}\n`).join('')
+
+const interruptLines = (day: string, count: number): string =>
+  Array.from({ length: count }, () => `${JSON.stringify({ kind: 'interrupt', at: `${day}T09:00:00.000Z` })}\n`).join('')
+
+/** Five sessions a person worked in and six interrupts: a round is due, and nothing is noticed. */
+const seedDueRound = (files: Map<string, string>): void => {
+  for (let session = 0; session < 5; session++) sessionFile(files, `2026-11-1${session}`, `w${session}`, turnLines(`2026-11-1${session}`, 2))
+  sessionFile(files, '2026-11-14', 'stopped', interruptLines('2026-11-14', 6))
+}
+
+const ROUND_RECORD = `${QUARTERMASTER_FOLDER}/round.json`
+const ROUND_SENTENCE = '5 sessions worked in and 6 friction events in the last 30 days, with no round on record. Nothing was analysed yet.'
+const PAUSE_ROW = { plugin: 'quartermaster', component: 'Placed', props: { id: 'round-offer', plugin: 'quartermaster' }, surface: 'terminal' } as const
+
+test('a due round is a row in the pane with both numbers, the status entry names it, and Run a round queues resupply and records it', async ($, on) => {
+  const world = await startSession($, on, seedDueRound)
+  expect(lastStatus(world)).toBe('Quartermaster: a round is due, 5 sessions and 6 friction events (/quartermaster)')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect((await ui.find({ type: 'Text', text: 'A round is due' }))?.text).toBe('A round is due')
+  expect((await ui.find({ type: 'Text', text: ROUND_SENTENCE }))?.text).toBe(ROUND_SENTENCE)
+  expect((await ui.find({ key: 'round-later' }))?.text).toBe('Later')
+  await ui.press({ key: 'run-round' })
+
+  expect(world.ran).toEqual(['/quartermaster:resupply '])
+  expect(JSON.parse(world.files.get(ROUND_RECORD) ?? '{}')).toEqual({ lastRoundAt: '2026-11-16T10:00:00.000Z', latersInARow: 0 })
+  expect(await ui.find({ key: 'run-round' })).toBe(undefined)
+  expect(lastStatus(world)).toBe(undefined)
+  await ui.unmount()
+})
+
+test('Later on the due round takes it out of the pane and the status, also after the next turn', async ($, on) => {
+  const world = await startSession($, on, seedDueRound)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'round-later' })
+  await endTurn($)
+
+  expect(JSON.parse(world.files.get(ROUND_RECORD) ?? '{}')).toEqual({ lastLaterAt: '2026-11-16T10:00:00.000Z', latersInARow: 1 })
+  expect(await ui.find({ key: 'run-round' })).toBe(undefined)
+  expect(lastStatus(world)).toBe(undefined)
+  expect(world.ran).toEqual([])
+  await ui.unmount()
+})
+
+test('a due round is the one thing shown at a pause: a row with both buttons, once per session, and its Later answers in place', async ($, on) => {
+  const world = await startSession($, on, files => {
+    seedDueRound(files)
+    seedCandidate(files)
+  })
+
+  await endTurn($)
+  expect(world.placedRows).toEqual(['round-offer'])
+  expect(world.toasts).toEqual([])
+  expect(JSON.parse(world.files.get(ROUND_RECORD) ?? '{}').lastOfferAt).toBe('2026-11-16T10:00:00.000Z')
+
+  const row = await $.ui.mount(PAUSE_ROW)
+  expect((await row.find({ type: 'Text', text: /^Quartermaster: a round is due/ }))?.text).toBe(`Quartermaster: a round is due. ${ROUND_SENTENCE}`)
+  expect((await row.find({ key: 'run-round' }))?.text).toBe('Run a round')
+  await endTurn($)
+  expect(world.placedRows).toEqual(['round-offer'])
+  await row.press({ key: 'round-later' })
+
+  expect((await row.find({ type: 'Text', text: /^Quartermaster: Later/ }))?.text).toBe('Quartermaster: Later: no reminder about a round until 2026-11-17.')
+  expect(await row.find({ key: 'run-round' })).toBe(undefined)
+  await row.unmount()
+})
+
+test('where no row can be placed, the pause shows a toast with both numbers that points at /quartermaster', async ($, on) => {
+  const world = await startSession($, on, seedDueRound)
+  world.isRowPlaced = false
+
+  await endTurn($)
+
+  expect(world.toasts).toEqual([
+    'Quartermaster: a round is due, 5 sessions worked in and 6 friction events in the last 30 days, with no round on record. Run a round or Later in /quartermaster.',
+  ])
+})
+
+test('a pause shows nothing when another session offered the round within the day, or a Later is still running', async ($, on) => {
+  const world = await startSession($, on, files => {
+    seedDueRound(files)
+    files.set(ROUND_RECORD, JSON.stringify({ lastOfferAt: '2026-11-16T08:00:00.000Z', lastOfferSession: 'another', latersInARow: 0 }))
+  })
+  await endTurn($)
+  world.files.set(ROUND_RECORD, JSON.stringify({ lastLaterAt: '2026-11-15T08:00:00.000Z', latersInARow: 2 }))
+  await endTurn($)
+
+  expect(world.placedRows).toEqual([])
+  expect(world.toasts).toEqual([])
+})
+
+test('an applied change three sessions old is a review row in the pane, and Review queues the review skill', async ($, on) => {
+  const world = await startSession($, on, files => {
+    seedAppliedChange(files, [])
+    for (let session = 0; session < 3; session++) sessionFile(files, `2026-11-1${session + 1}`, `w${session}`, turnLines(`2026-11-1${session + 1}`, 2))
+  })
+  expect(lastStatus(world)).toBe('Quartermaster: 1 change to review (/quartermaster)')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect((await ui.find({ type: 'Text', text: /^Add a script for/ }))?.text).toBe('Add a script for: npm run build (P-0007) has had 3 sessions since it landed and no verdict yet.')
+  await ui.press({ key: 'run-review' })
+
+  expect(world.ran).toEqual(['/quartermaster:review '])
+  await endTurn($)
+  expect(world.placedRows).toEqual([])
+  await ui.unmount()
+})
+
+test('/quartermaster in text lists a due round and how to answer it in words', async ($, on) => {
+  const world = await startSession($, on, seedDueRound)
+  world.isPlaced = false
+
+  const answer = await runQuartermasterCommand($)
+
+  expect(answer.text).toBe(
+    ['Quartermaster inbox in repo:', 'A round is due:', `- ${ROUND_SENTENCE}`, '', 'Answer in this chat: "run a round", "review" or "later".'].join('\n'),
+  )
 })
 
 test('the inbox names the project from the checkout that holds a session worktree, and never by a slash', () => {

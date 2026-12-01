@@ -264,7 +264,18 @@ function countingBase(root, fileName, verifiedAt, standing) {
 function countCardCommits(root, fileName, { verifiedAt, standing }, paths) {
   const base = paths.length > 0 ? countingBase(root, fileName, verifiedAt, standing) : null;
   const commits = base ? countCommitsSince(root, fileName, base.sha, paths) : null;
-  return { commits, countedFrom: commits === null ? null : base.source };
+  return { commits, countedFrom: commits === null ? null : base.source, since: commits > 0 ? base.sha : null };
+}
+
+// A long list of patterns would make a diff command no one reads: the session re-derives such a card instead.
+const MOST_PATHSPECS_IN_A_DIFF_COMMAND = 12;
+
+// Quoted for any shell: a pathspec carries parentheses and stars.
+function diffCommands(since, paths) {
+  const pathspecs = since ? paths.flatMap(cardPathspecs) : [];
+  if (pathspecs.length === 0 || pathspecs.length > MOST_PATHSPECS_IN_A_DIFF_COMMAND) return { diffStatCommand: null, diffCommand: null };
+  const range = `${since}..HEAD -- ${pathspecs.map((pathspec) => `"${pathspec}"`).join(" ")}`;
+  return { diffStatCommand: `git diff --stat ${range}`, diffCommand: `git diff ${range}` };
 }
 
 // Seen: one card was over the limit in a checkout with Windows line endings and under it in another, so the size is
@@ -278,12 +289,14 @@ export function assessCard(root, fileName) {
   const { paths: declaredPaths, verifiedAt } = parseCard(text);
   const { loadable: paths, neverLoaded } = classifyPatterns(declaredPaths);
   const standing = stampStanding(root, verifiedAt);
-  const { commits, countedFrom } = countCardCommits(root, fileName, { verifiedAt, standing }, paths);
+  const { commits, countedFrom, since } = countCardCommits(root, fileName, { verifiedAt, standing }, paths);
   return {
     card: fileName,
     status: commits === 0 ? "fresh" : "stale",
     commits,
     countedFrom,
+    since,
+    ...diffCommands(since, paths),
     reason: staleReason({ paths, neverLoaded, standing, commits }),
     emptyGlobs: paths.filter((glob) => !matchesAnyFile(root, glob)),
     neverLoaded,
@@ -297,8 +310,9 @@ export function listCardFiles(root) {
   return readdirSync(directory).filter((name) => name.endsWith(".md")).sort();
 }
 
-function findingNotes({ withEmptyGlobs, withNeverLoaded, withOversize, indexMissing }) {
+function findingNotes({ unusable, withEmptyGlobs, withNeverLoaded, withOversize, indexMissing }) {
   const countedNotes = [
+    [unusable, "cannot be checked (stamp or paths unusable)"],
     [withEmptyGlobs, "point at files that are gone"],
     [withNeverLoaded, "use a path pattern Claude Code never loads"],
     [withOversize, `over ${CARD_BYTE_LIMIT / 1024} KB`],
@@ -309,18 +323,22 @@ function findingNotes({ withEmptyGlobs, withNeverLoaded, withOversize, indexMiss
   return notes.map((note) => `, ${note}`).join("");
 }
 
-export function formatLine({ total, stale, ...findings }) {
+export function formatLine({ total, changed, ...findings }) {
   if (total === 0) return "Codebase map: no areas yet.";
   const notes = findingNotes(findings);
-  if (stale === 0 && notes === "") return `Codebase map: all ${total} areas up to date.`;
-  return `Codebase map: ${stale} of ${total} areas out of date${notes}. /codebase-mapper:refresh updates them.`;
+  if (changed === 0 && notes === "") return "Codebase map: no area changed since its last check.";
+  return `Codebase map: ${changed} of ${total} areas changed since their last check${notes}. /codebase-mapper:refresh checks them.`;
 }
 
 export function mapStatus(root) {
   const cards = listCardFiles(root).map((fileName) => assessCard(root, fileName));
+  const changed = cards.filter((card) => card.commits > 0).length;
+  const unusable = cards.filter((card) => card.status === "stale" && !(card.commits > 0)).length;
   const counts = {
     total: cards.length,
-    stale: cards.filter((card) => card.status === "stale").length,
+    changed,
+    unusable,
+    stale: changed + unusable,
     withEmptyGlobs: cards.filter((card) => card.emptyGlobs.length > 0).length,
     withNeverLoaded: cards.filter((card) => card.neverLoaded.length > 0).length,
     withOversize: cards.filter((card) => card.oversize).length,

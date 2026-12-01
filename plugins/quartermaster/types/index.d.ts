@@ -56,10 +56,30 @@ export type QuartermasterReasonIsKept = boolean
 /** What went wrong with the last press, shown in the pane until the next press works or Back is pressed. */
 export type QuartermasterPressProblem = string
 
+/**
+ * What piled up since the last improvement round: sessions a person worked in and friction events (permission
+ * denials, corrections, interrupts). `hasRoundOnRecord` is false when no round was recorded in the project.
+ */
+export type QuartermasterRoundEvidence = { sessions: number; friction: number; hasRoundOnRecord: boolean }
+
+/**
+ * What is due and not silenced by a Later: `round` when an improvement round is due, `reviews` the applied changes
+ * three sessions old with no verdict. Shown in the pane and the status entry.
+ */
+export type QuartermasterOffer = {
+  round?: QuartermasterRoundEvidence
+  reviews: { id: string; title: string }[]
+}
+
+/** What the row placed at a pause says once it was answered; empty while it waits. */
+export type QuartermasterPauseAnswer = string
+
 declare module 'claude-code' {
   interface PluginState {
     quartermaster: {
       inbox: QuartermasterInbox
+      offer: QuartermasterOffer
+      pauseAnswer: QuartermasterPauseAnswer
       candidates: QuartermasterCandidate[]
       records: QuartermasterRecords
       view: QuartermasterInboxView
