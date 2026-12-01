@@ -56,7 +56,8 @@ import { proposedTicketsOf, withoutProposedTickets } from '../proposed-tickets'
 import { replyWithBoardPlaced } from '../chat-ending'
 import type { ChatEnding } from '../chat-ending'
 import { NO_PROVIDERS, routedKindsOf } from '../routing'
-import { idsOfLastBoardRead, readBoard, readBoardConfig, readProviders, readStoriesAndCheckout, readStory, readTicket, writeBoardDecision } from '../store'
+import { boardFolderOf, idsOfLastBoardRead, readBoard, readBoardConfig, readOptionalText, readProviders, readStoriesAndCheckout, readStory, readTicket, writeBoardDecision } from '../store'
+import { wholeReturnOf } from '../agent-returns'
 import type { BoardChange, BoardLocation } from '../store'
 import { inIdOrder, minuteStamp, oneLine, withChangedTickets } from '../tickets'
 import type { Story, Ticket } from '../tickets'
@@ -78,7 +79,7 @@ import {
   ticketDetail,
   waitingFromEarlierSessionsOf,
 } from './board-view'
-import type { BoardNotice, FinishedRun } from './board-view'
+import type { BoardNotice, FinishedRun, StoredReturn } from './board-view'
 import { finishedAgentDetail, transcriptOf } from './finished-agents'
 import { DECISIONS_KEY, drawBoardPane } from './pane'
 import type { BoardPaneActions } from './pane'
@@ -101,8 +102,8 @@ const NOTIFICATION_TITLE = 'Sidequest'
 
 // The host only follows a state name declared in the file that uses it, so each file names its own. The shape tags
 // decline what an earlier version stored, which outlives a reload: change one in every file when its fields change.
-const cardsOnBoard = atom({ plugin: 'sidequest', key: 'cards' } as const, null, { shape: 'cards-11' })
-const openTicket = atom({ plugin: 'sidequest', key: 'openTicket' } as const, null, { shape: 'ticket-detail-8' })
+const cardsOnBoard = atom({ plugin: 'sidequest', key: 'cards' } as const, null, { shape: 'cards-12' })
+const openTicket = atom({ plugin: 'sidequest', key: 'openTicket' } as const, null, { shape: 'ticket-detail-9' })
 const openStory = atom({ plugin: 'sidequest', key: 'openStory' } as const, null, { shape: 'story-detail-7' })
 const ticketForm = atom({ plugin: 'sidequest', key: 'ticketForm' } as const, NO_TICKET_FORM, { shape: 'ticket-form-4' })
 const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-6' })
@@ -132,10 +133,35 @@ type HumanWriteOf = (ticket: Ticket, stamp: string) => HumanWrite | undefined
 
 const storyOf = (ticket: Ticket, stories: readonly Story[]): Story | undefined => stories.find(story => story.id === ticket.story)
 
-const refreshedDetail = (detail: TicketDetail | null, tickets: readonly Ticket[], stories: readonly Story[], routing: readonly RoutedKind[]): TicketDetail | null => {
+// The report is read from its file when the ticket opens or its return changes; a missing or unreadable file shows
+// the ticket without it.
+// Only a file in this board's own returns folder is read, whatever the ticket's head line says.
+async function reportPathOf($: EngineInterface, ticket: Ticket | undefined): Promise<string | undefined> {
+  return ticket === undefined ? undefined : wholeReturnOf(ticket, boardFolderOf(await boardLocation($)))?.path
+}
+
+async function storedReturnOf($: EngineInterface, ticket: Ticket | undefined): Promise<StoredReturn | undefined> {
+  const path = await reportPathOf($, ticket)
+  if (path === undefined) return undefined
+  const text = await readOptionalText($, path)
+
+  return text === undefined ? undefined : { text, path }
+}
+
+// A write that leaves the return as it was keeps the report already read, so a redraw reads no file.
+async function keptStoredReturn($: EngineInterface, detail: TicketDetail | null, ticket: Ticket | undefined): Promise<StoredReturn | undefined> {
+  const kept = detail?.storedReturn
+  if (kept !== undefined && kept.path === (await reportPathOf($, ticket))) return kept
+
+  return storedReturnOf($, ticket)
+}
+
+type DetailFacts = { stories: readonly Story[]; routing: readonly RoutedKind[]; stored: StoredReturn | undefined }
+
+const refreshedDetail = (detail: TicketDetail | null, tickets: readonly Ticket[], facts: DetailFacts): TicketDetail | null => {
   const ticket = detail ? tickets.find(one => one.id === detail.id) : undefined
 
-  return ticket ? ticketDetail(ticket, storyOf(ticket, stories), routing) : null
+  return ticket ? ticketDetail(ticket, storyOf(ticket, facts.stories), facts.routing, facts.stored) : null
 }
 
 const changedProposedIn = (detail: StoryDetail): Set<string> => new Set(detail.proposedTickets.filter(ticket => ticket.changed).map(ticket => ticket.id))
@@ -161,11 +187,13 @@ export async function showTickets($: EngineInterface, tickets: readonly Ticket[]
   const workAround = { ...storiesAndCheckout, touched: ticketsTouchedThisSession() }
   const cards = boardCards(openWork, config, plainWorkAt(lookup, lookup.lookedAt), workAround, agentWritesOf(lookup))
   const routing = routedKindsOf(config, providers, openWork.map(ticket => ticket.category))
+  const shownDetail = await read($, openTicket)
+  const stored = await keptStoredReturn($, shownDetail, tickets.find(ticket => ticket.id === shownDetail?.id)).catch(() => undefined)
   await publishSummary($, tickets, storiesAndCheckout.stories)
   await update($, cardsOnBoard, () => cards)
   await update($, routingInForce, () => routing)
   await update($, whatYouCouldDo, () => whatThePersonCouldDo(openWork))
-  await update($, openTicket, detail => refreshedDetail(detail, tickets, storiesAndCheckout.stories, routing))
+  await update($, openTicket, detail => refreshedDetail(detail, tickets, { stories: storiesAndCheckout.stories, routing, stored }))
   await update($, storiesToOpen, () => storiesToRead(storiesAndCheckout.stories, tickets, now))
   await update($, openStory, detail => refreshedStory(detail, storiesAndCheckout.stories, tickets))
 
@@ -185,8 +213,8 @@ async function storyOfTicket($: EngineInterface, location: BoardLocation, ticket
 async function showTicketDetail($: EngineInterface, id: string): Promise<void> {
   const location = await boardLocation($)
   const ticket = await readTicket($, location, id)
-  const [story, routing] = await Promise.all([storyOfTicket($, location, ticket), read($, routingInForce)])
-  await update($, openTicket, () => (ticket ? ticketDetail(ticket, story, routing) : null))
+  const [story, routing, stored] = await Promise.all([storyOfTicket($, location, ticket), read($, routingInForce), storedReturnOf($, ticket).catch(() => undefined)])
+  await update($, openTicket, () => (ticket ? ticketDetail(ticket, story, routing, stored) : null))
 }
 
 async function closeTicketDetail($: EngineInterface): Promise<void> {

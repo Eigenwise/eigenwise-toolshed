@@ -384,7 +384,11 @@ export const cardsBeingChecked = (content: CardsAndWork): BoardCard[] => {
 // means for work built in the main checkout. Built work that is being reviewed and proven has a section of its own.
 const BEING_CHECKED = 'Being checked'
 
-const beingCheckedRows = (content: PaneContent): SectionRow[] => reviewCards(content).map(card => ticketRow(card, 'plain', card.title, ''))
+// A return the board moved on by itself while nobody had read it, on a built row or a done one.
+const NOT_READ_ASIDE = 'not read yet'
+
+const beingCheckedRows = (content: PaneContent): SectionRow[] =>
+  reviewCards(content).map(card => (card.isReturnedNotRead === true ? ticketRow(card, 'plain', card.title, NOT_READ_ASIDE, true) : ticketRow(card, 'plain', card.title, '')))
 
 const nextRows = (content: PaneContent): SectionRow[] => [
   ...withStatus(content.cards, 'ready').map(readyRow),
@@ -409,9 +413,15 @@ const recentDoneCards = (content: PaneContent): BoardCard[] =>
 // its room and the title gives way; the ticket view has the words.
 const UNVERIFIED_ASIDE = 'unverified'
 
-const doneAside = (card: BoardCard): string => (card.isUnverified === true ? UNVERIFIED_ASIDE : '')
+// One aside, the one that most changes what done means: nobody read it, then nobody checked it. Something left
+// uncertain gets none: an agent nearly always reports some doubt, and a mark on most rows means nothing.
+const finishedAside = (card: BoardCard): string => {
+  if (card.isReturnedNotRead === true) return NOT_READ_ASIDE
 
-const doneRows = (content: PaneContent): SectionRow[] => recentDoneCards(content).map(card => ticketRow(card, 'dim', card.title, doneAside(card), true))
+  return card.isUnverified === true ? UNVERIFIED_ASIDE : ''
+}
+
+const doneRows = (content: PaneContent): SectionRow[] => recentDoneCards(content).map(card => ticketRow(card, 'dim', card.title, finishedAside(card), true))
 
 const section = (name: string, tone: SectionTone, rows: readonly SectionRow[]): PaneLine[] =>
   rows.length === 0 ? [] : [label(name, tone), ...rows]
@@ -526,7 +536,7 @@ const interruptedWhat = (card: BoardCard, now: number): WhatACardIs => {
   return { ...plainly(card, state, ago), tone }
 }
 
-const doneWhat = (card: BoardCard): WhatACardIs => dimmed(plainly(card, 'done', doneAside(card)))
+const doneWhat = (card: BoardCard): WhatACardIs => dimmed(plainly(card, 'done', finishedAside(card)))
 
 const whatEachCardIs = (content: PaneContent): WhatACardIs[] => [
   ...waitingWhat(content, false),

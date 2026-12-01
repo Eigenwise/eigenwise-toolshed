@@ -27,6 +27,12 @@
         "proof": "BRIEF_FOLDER = 'briefs'"
       },
       {
+        "path": ".sidequest/returns/<id>-<agent>.md",
+        "what": "An agent's whole last message, kept when the board records its return, so a report cut on its way to the session can be read in full. Cut at 200,000 characters.",
+        "shared": "Personal. Kept out of git.",
+        "proof": "RETURNS_FOLDER = 'returns'"
+      },
+      {
         "path": ".git/info/exclude",
         "what": "A line for `.sidequest/`, added by the write that first creates the board, so the board stays out of git. Not added when git already tracks or ignores the folder. A line for `.claude/worktrees/`, added by the first start that puts an agent in a worktree, so those folders stay out of `git status`. Not added when this file or the root `.gitignore` already lists it.",
         "shared": "Personal. Never committed.",

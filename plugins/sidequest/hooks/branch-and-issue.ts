@@ -22,16 +22,33 @@ export const trackerKeysInBranch = (branch: string): string[] =>
 const isTrackerKey = (key: string | undefined, isBoardTicketId: (id: string) => boolean): key is string =>
   key !== undefined && !isBoardTicketId(key)
 
-export const trackerKeyFor = (title: string, branch: string | undefined, isBoardTicketId: (id: string) => boolean): string | undefined => {
-  const fromTitle = trackerKeyAtTitleStart(title)
+// Whose work a new ticket is, for the key in the branch name: the branch's own build work, or a ticket whose story's
+// title names the key. Seen in a real run: a research ticket about ordering other tickets, filed while a feature
+// branch was checked out, took that branch's key, and the next create warned that another open ticket had the same key.
+export type BranchWork = { isBuildWork: boolean; storyTitle?: string }
 
-  return isTrackerKey(fromTitle, isBoardTicketId) ? fromTitle : trackerKeysInBranch(branch ?? '').find(key => isTrackerKey(key, isBoardTicketId))
+const ANY_WORK_OF_THE_BRANCH: BranchWork = { isBuildWork: true }
+
+// Whole keys only: a story that names PROJ-12 does not name PROJ-1.
+const isWorkOfTheKey = (key: string, work: BranchWork): boolean => work.isBuildWork || trackerKeysInBranch(work.storyTitle ?? '').includes(key)
+
+export const trackerKeyFor = (
+  title: string,
+  branch: string | undefined,
+  isBoardTicketId: (id: string) => boolean,
+  work: BranchWork = ANY_WORK_OF_THE_BRANCH,
+): string | undefined => {
+  const fromTitle = trackerKeyAtTitleStart(title)
+  if (isTrackerKey(fromTitle, isBoardTicketId)) return fromTitle
+
+  return trackerKeysInBranch(branch ?? '').find(key => isTrackerKey(key, isBoardTicketId) && isWorkOfTheKey(key, work))
 }
 
-// What the session gave wins; a hand edit is never overwritten because this only runs on create.
-export const withBranchAndIssue = (ticket: Ticket, checkedOutBranch: string | undefined, isBoardTicketId: (id: string) => boolean): Ticket => {
+// What the session gave wins; a hand edit is never overwritten because this only runs on create. The branch is kept
+// whoever's work it is: it says where the ticket was filed, and nothing reads a key into it.
+export const withBranchAndIssue = (ticket: Ticket, checkedOutBranch: string | undefined, isBoardTicketId: (id: string) => boolean, work?: BranchWork): Ticket => {
   const branch = ticket.branch ?? checkedOutBranch
-  const issue = ticket.issue ?? trackerKeyFor(ticket.title, branch, isBoardTicketId)
+  const issue = ticket.issue ?? trackerKeyFor(ticket.title, branch, isBoardTicketId, work)
 
   return { ...ticket, ...(branch === undefined ? {} : { branch }), ...(issue === undefined ? {} : { issue }) }
 }

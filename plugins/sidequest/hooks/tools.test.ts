@@ -815,7 +815,7 @@ test('a routed agent that returns gets its result, checked and uncertain on the 
 
   expect(afterReturn).toContain(
     [
-      '- 2026-11-16T10:02Z returned build run after 4m, agent agent-1',
+      '- 2026-11-16T10:02Z returned build run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1',
       '- 2026-11-16T10:02Z result Uploads retry three times.',
       '- 2026-11-16T10:02Z checked `npm test` exit 0',
       '- 2026-11-16T10:02Z uncertain did not try a real flaky network',
@@ -876,8 +876,8 @@ test('two agents of one category on one ticket each keep their own block, whoeve
   expect(returnBlocksIn(firstThenSecond)).toBe(2)
   expect(firstThenSecond).toContain('result Uploads retry three times.')
   expect(firstThenSecond).toContain('result Uploads back off.')
-  expect(firstThenSecond).toContain('returned build run after 4m, agent agent-1')
-  expect(firstThenSecond).toContain('returned build run after 4m, agent agent-2')
+  expect(firstThenSecond).toContain('returned build run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1')
+  expect(firstThenSecond).toContain('returned build run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-2.md, agent agent-2')
 })
 
 test('two agents of one category keep their own block when the later spawned one returns first', async ($, on) => {
@@ -961,7 +961,7 @@ test('an answer with none of the fields is kept as the result, and an interrupte
   const ticket = files.get(`${TICKETS}/REPO-1.md`) ?? ''
 
   expect(ticket).toContain(
-    '- 2026-11-16T10:02Z returned build run, interrupted after 4m, agent agent-1\n- 2026-11-16T10:02Z result I got halfway through the retry code.\n- 2026-11-16T10:02Z checked not recorded',
+    '- 2026-11-16T10:02Z returned build run, interrupted after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1\n- 2026-11-16T10:02Z result I got halfway through the retry code.\n- 2026-11-16T10:02Z checked not recorded',
   )
   expect(ticket).toContain('status: doing')
   expect(ticket).not.toContain('finished')
@@ -1029,7 +1029,7 @@ test('a return nobody recorded is moved by the board at the end of the second ma
   expect(status()).toBe('review')
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('- 2026-11-16T10:02Z finished done, recorded by the board because finish was not called')
   expect(await summary()).not.toContain('is back and its result is not recorded')
-  expect(toasts).toContain('Finished: Retry failed uploads (REPO-1), being checked')
+  expect(toasts).toContain('Finished: Retry failed uploads (REPO-1), returned, not read yet')
 })
 
 test('the now view tells the session to end its turn while an agent runs, and to call finish once it is back, after the part it pastes', async ($, on) => {

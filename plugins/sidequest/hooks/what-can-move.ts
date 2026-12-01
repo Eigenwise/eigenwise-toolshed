@@ -218,6 +218,7 @@ export const whatCanMoveText = (
   theirs: CommittedLastBySomeoneElse = NO_ONE_ELSE_COMMITTED_LAST,
   touched: ReadonlySet<string> = new Set(),
   storiesAndCheckout: StoriesAndCheckout = NO_STORIES,
+  boardFolder?: string,
 ): string => {
   const running = inIdOrder(tickets.filter(ticket => ticket.status === 'doing' && !interrupted.has(ticket.id)))
   const moves: WhatMoves = { tickets, config, stamp, interrupted, theirs: theirsThatStopped(theirs, interrupted), running, ...startableTickets(tickets, config) }
@@ -228,15 +229,15 @@ export const whatCanMoveText = (
     ...(isNothingRunning ? ['Nothing is running.'] : []),
     ...workLines,
     ...personPart(running, moves.free, tickets, config, Date.parse(stamp)),
-    ...sessionOnlyLines(tickets, running),
+    ...sessionOnlyLines(tickets, running, boardFolder),
   ].join('\n')
 }
 
 const isStillOut = (ticket: Ticket): boolean => !isReturnedNotRecorded(ticket)
 
 // The view is pasted to the person, so what only the session acts on comes last, under the marker that keeps it out.
-const sessionOnlyLines = (tickets: readonly Ticket[], running: readonly Ticket[]): string[] => {
-  const lines = [...finishNowLines(tickets), ...(running.some(isStillOut) ? [END_YOUR_TURN_LINE] : [])]
+const sessionOnlyLines = (tickets: readonly Ticket[], running: readonly Ticket[], boardFolder: string | undefined): string[] => {
+  const lines = [...finishNowLines(tickets, boardFolder), ...(running.some(isStillOut) ? [END_YOUR_TURN_LINE] : [])]
 
   return lines.length === 0 ? [] : [NOT_TO_PASTE, ...lines]
 }
