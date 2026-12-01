@@ -3,23 +3,31 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 const STALE_OUTPUT = JSON.stringify({
-  stale: 2,
+  stale: 3,
+  changed: 2,
+  unusable: 1,
   withOversize: 0,
-  line: 'map: 2 of 7 cards stale',
+  line: 'Codebase map: 2 of 4 areas changed since their last check, 1 cannot be checked (stamp or paths unusable).',
   cards: [
-    { card: 'billing.md', status: 'stale', commits: 2 },
+    { card: 'billing.md', status: 'stale', commits: 2, since: '1111111111aa1111111111aa1111111111aa1111' },
     { card: 'upload.md', status: 'fresh', commits: 0 },
-    { card: 'import.md', status: 'stale', commits: 1 },
+    { card: 'import.md', status: 'stale', commits: 1, since: '2222222222bb2222222222bb2222222222bb2222' },
+    { card: 'ledger.md', status: 'stale', commits: null },
   ],
 })
+const STALE_LINE = 'Codebase map: 1 card cannot be checked, it has no usable verified-at or paths: "ledger".'
+const CHECK_COULD_NOT_RUN_LINE = 'Codebase map: the status check could not run, so no card is being checked against what changed.'
 const FRESH_OUTPUT = JSON.stringify({ stale: 0, withOversize: 0, line: 'Codebase map: no area changed since its last check.', cards: [{ card: 'api.md', status: 'fresh', commits: 0 }] })
 const SESSION_LINE =
-  'Codebase map: The code under these areas changed since their cards were last checked: "billing", "import". The cards may still be true. Before you work in one of them, you can offer the person /codebase-mapper:refresh, which checks each card against its diff.'
+  'Codebase map: code under "billing" from 1111111111aa, "import" from 2222222222bb changed since their cards were last checked. ' +
+  'Before you rely on one of these cards or work in its area, check it yourself: git diff --stat <that commit>..HEAD -- <the paths on the card>, then the hunks that bear on what the card says. ' +
+  'Every claim holds: call mcp__codebase-mapper__record_check with those cards. Correct a card only where a claim no longer holds, and set its verified-at to HEAD. ' +
+  'Never ask the person; say one line only when you changed a card.'
 const processResult = (stdout: string) => ({
   value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
 })
 
-test('session start returns before the status script finishes, then shows one stale line', async ($, on) => {
+test('session start returns before the status script finishes, then shows one plain line for a card that cannot be checked', async ($, on) => {
   const statusLines: Array<string | undefined> = []
   const seenArgv: string[][] = []
   let finishScript: () => void = () => undefined
@@ -52,13 +60,13 @@ test('session start returns before the status script finishes, then shows one st
   finishScript()
   await lineWasShown
 
-  expect(statusLines).toEqual(['map: 2 of 7 cards stale'])
+  expect(statusLines).toEqual([STALE_LINE])
   expect(seenArgv[0]?.[0]).toBe('node')
   expect(seenArgv[0]?.[1]?.endsWith('/scripts/map-status.mjs')).toBe(true)
   expect(seenArgv[0]?.slice(-2)).toEqual(['--root', '/repo'])
 })
 
-test('session start still resolves with the working directory when the status script cannot run, and clears the line', async ($, on) => {
+test('session start still resolves with the working directory when the status script cannot run, and says plainly it could not run', async ($, on) => {
   const statusLines: Array<string | undefined> = []
 
   on('fs.exists', () => ({ value: true }))
@@ -77,7 +85,7 @@ test('session start still resolves with the working directory when the status sc
   for (let turn = 0; turn < 500; turn++) await Promise.resolve()
 
   expect(started).toEqual({ cwd: '/repo' })
-  expect(statusLines).toEqual([undefined])
+  expect(statusLines).toEqual([CHECK_COULD_NOT_RUN_LINE])
 })
 
 test('a project with no card folder starts no process', async ($, on) => {
@@ -104,14 +112,19 @@ test('a project with no card folder starts no process', async ($, on) => {
   for (let turn = 0; turn < 10; turn++) await Promise.resolve()
 
   const portablePaths = checkedPaths.map(path => path.replaceAll('\\', '/').replace(/^[A-Za-z]:/, ''))
-  expect(portablePaths).toEqual(['/repo/.claude/rules/map', '/repo/.claude/.codebase-info'])
+  // Once for the line, once for the tool that records a check: both only look.
+  expect(portablePaths).toEqual(['/repo/.claude/rules/map', '/repo/.claude/rules/map', '/repo/.claude/.codebase-info'])
   expect(processStarts).toBe(0)
 })
+
+// The plugin's folder differs per machine: the line names the status script by it.
+const withPluginFolderAsInTheTests = (line: string): string =>
+  line.replaceAll(/node "[^"]*\/scripts\/map-status\.mjs"/g, 'node "/plugin/scripts/map-status.mjs"')
 
 const recordingContexts = (on: On): (readonly string[] | undefined)[] => {
   const contexts: (readonly string[] | undefined)[] = []
   on('prompt.submit', (_, e) => {
-    contexts.push(e.context)
+    contexts.push(e.context?.map(withPluginFolderAsInTheTests))
 
     return { text: e.text }
   })
@@ -200,6 +213,27 @@ test('with areas out of date the first prompt carries one line naming them, and 
   expect(script.starts).toBe(1)
 })
 
+const CHANGED_ONLY_OUTPUT = JSON.stringify({
+  stale: 2,
+  changed: 2,
+  unusable: 0,
+  withOversize: 0,
+  line: 'Codebase map: 2 of 12 areas changed since their last check. /codebase-mapper:refresh checks them.',
+  cards: [
+    { card: 'billing.md', status: 'stale', commits: 2 },
+    { card: 'import.md', status: 'stale', commits: 1 },
+  ],
+})
+
+test('areas that merely changed put no line in front of the person', async ($, on) => {
+  const script = statusScriptAnswering(on, CHANGED_ONLY_OUTPUT)
+
+  await startSession($)
+  await script.nextStatus()
+
+  expect(script.statusLines).toEqual([undefined])
+})
+
 test('with nothing out of date the first prompt carries nothing', async ($, on) => {
   const contexts = recordingContexts(on)
   statusScriptAnswering(on, FRESH_OUTPUT)
@@ -260,8 +294,6 @@ test('a broken status check tells the session nothing and the prompt still goes 
 
   expect(contexts).toEqual([undefined])
 })
-
-const STALE_LINE = 'map: 2 of 7 cards stale'
 
 // Waits for the line under the prompt to be set again, or for long enough that it would have been.
 const statusSetOrQuiet = (script: StatusScript) =>
@@ -406,12 +438,10 @@ test('an ordinary session with no refresh computes nothing at any turn end', asy
   expect(script.starts).toBe(1)
 })
 
-const outOfDateOutput = (stale: number, total: number) =>
+// Cards that cannot be checked, the one finding that still shows the person a line.
+const outOfDateOutput = (uncheckable: number, total: number) =>
   JSON.stringify({
-    stale,
-    withOversize: 0,
-    line: stale === 0 ? 'Codebase map: no area changed since its last check.' : `Codebase map: ${stale} of ${total} areas changed since their last check.`,
-    cards: Array.from({ length: total }, (_, index) => ({ card: `area-${index}.md`, status: index < stale ? 'stale' : 'fresh', commits: index < stale ? 1 : 0 })),
+    cards: Array.from({ length: total }, (_, index) => ({ card: `area-${index}.md`, status: index < uncheckable ? 'stale' : 'fresh', commits: index < uncheckable ? null : 0 })),
   })
 
 const finishTurnAndWait = async ($: Engine, script: StatusScript) => {
@@ -439,7 +469,7 @@ test('a refresh of eight areas with eight scouts and four prompts from the perso
   }
 
   expect(script.statusLines.at(-1)).toBe(undefined)
-  expect(script.statusLines.slice(-2)).toEqual(['Codebase map: 1 of 8 areas changed since their last check.', undefined])
+  expect(script.statusLines.slice(-2)).toEqual(['Codebase map: 1 card cannot be checked, it has no usable verified-at or paths: "area-0".', undefined])
 })
 
 test('an agent that was working before the refresh does not keep it due', async ($, on) => {
@@ -475,7 +505,7 @@ test('two scouts that finish during one turn and report in turns of their own: t
   expect(script.statusLines.at(-1)).toBe(undefined)
 })
 
-test('a check that breaks after a refresh clears the line and never keeps the old one', async ($, on) => {
+test('a check that breaks after a refresh says it could not run and never keeps the old line', async ($, on) => {
   const script = statusScriptAnswering(on, [STALE_OUTPUT, 'not json'])
 
   await startSession($)
@@ -484,7 +514,7 @@ test('a check that breaks after a refresh clears the line and never keeps the ol
   await finishTurn($)
   await statusSetOrQuiet(script)
 
-  expect(script.statusLines).toEqual([STALE_LINE, undefined])
+  expect(script.statusLines).toEqual([STALE_LINE, CHECK_COULD_NOT_RUN_LINE])
 })
 
 const FIRST_COMMIT = 'a'.repeat(40)
@@ -583,4 +613,157 @@ test('a project with no map reads nothing from .git at a turn end', async ($, on
   await settle()
 
   expect(readPaths).toEqual([])
+})
+
+type RecordingRepository = { written: Map<string, string>; registered: string[] }
+
+// A mapped checkout on FIRST_COMMIT with two cards, whose writes the test keeps.
+const mappedCheckout = (on: On, seeded: ReadonlyMap<string, string> = new Map()): RecordingRepository => {
+  const repository: RecordingRepository = { written: new Map(seeded), registered: [] }
+  const portable = (path: string) => path.replaceAll('\\', '/').replace(/^[A-Za-z]:/, '')
+  const cardFiles = ['/repo/.claude/rules/map/billing.md', '/repo/.claude/rules/map/import.md']
+  on('fs.exists', (_, e) => ({ value: portable(e.path) === '/repo/.claude/rules/map' || cardFiles.includes(portable(e.path)) }))
+  on('fs.read', (_, e) => {
+    const path = portable(e.path)
+    if (path === '/repo/.git/HEAD') return { value: 'ref: refs/heads/main\n' }
+    if (path === '/repo/.git/refs/heads/main') return { value: `${FIRST_COMMIT}\n` }
+    const text = repository.written.get(path)
+
+    return text === undefined ? { deny: `ENOENT ${e.path}` } : { value: text }
+  })
+  on('fs.write', (_, e) => {
+    repository.written.set(portable(e.path), e.text)
+
+    return { value: undefined }
+  })
+  on('tool.register', (_, e) => {
+    repository.registered.push(e.name)
+
+    return { value: { tool: `mcp__codebase-mapper__${e.name}` } }
+  })
+  on('process.run', async () => processResult(FRESH_OUTPUT))
+  on('ui.status', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  return repository
+}
+
+const RECORD_FILE = '/repo/.claude/codebase-mapper/checked.json'
+const resultText = (answer: { result?: unknown }): string => (typeof answer.result === 'string' ? answer.result : '')
+
+test('a mapped project gets the tool that records a check', async ($, on) => {
+  const repository = mappedCheckout(on)
+
+  await startSession($)
+
+  expect(repository.registered).toEqual(['record_check'])
+})
+
+test('a project with no map gets no such tool', async ($, on) => {
+  const registered: string[] = []
+  on('fs.exists', () => ({ value: false }))
+  on('fs.read', (_, e) => ({ deny: `ENOENT ${e.path}` }))
+  on('tool.register', (_, e) => {
+    registered.push(e.name)
+
+    return { value: { tool: `mcp__codebase-mapper__${e.name}` } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await startSession($)
+
+  expect(registered).toEqual([])
+})
+
+test('the tool records the checked cards up to the current commit, in a folder that keeps itself out of git', async ($, on) => {
+  const repository = mappedCheckout(on)
+  await startSession($)
+
+  const answer = await $.tool.call({ tool: 'mcp__codebase-mapper__record_check', cards: ['billing', '.claude/rules/map/import.md'] })
+
+  expect(resultText(answer)).toBe(`Recorded as checked up to ${FIRST_COMMIT.slice(0, 12)}: billing.md, import.md.`)
+  expect(JSON.parse(repository.written.get(RECORD_FILE) ?? '{}')).toEqual({ checkedUpTo: { 'billing.md': FIRST_COMMIT, 'import.md': FIRST_COMMIT } })
+  expect(repository.written.get('/repo/.claude/codebase-mapper/.gitignore')?.endsWith('\n*\n')).toBe(true)
+})
+
+test('the tool keeps earlier checks, names a card that does not exist and records nothing for it', async ($, on) => {
+  const earlier = JSON.stringify({ checkedUpTo: { 'import.md': SECOND_COMMIT } })
+  const repository = mappedCheckout(on, new Map([[RECORD_FILE, earlier]]))
+  await startSession($)
+
+  const answer = await $.tool.call({ tool: 'mcp__codebase-mapper__record_check', cards: ['billing.md', 'gone.md'] })
+
+  expect(resultText(answer)).toBe(`Recorded as checked up to ${FIRST_COMMIT.slice(0, 12)}: billing.md. No such card under .claude/rules/map/: gone.md. Nothing recorded for it.`)
+  expect(JSON.parse(repository.written.get(RECORD_FILE) ?? '{}')).toEqual({ checkedUpTo: { 'import.md': SECOND_COMMIT, 'billing.md': FIRST_COMMIT } })
+})
+
+test("a subagent's call to record a check is refused and writes nothing", async ($, on) => {
+  const repository = mappedCheckout(on)
+  await startSession($)
+
+  const answer = await $.tool.call({ tool: 'mcp__codebase-mapper__record_check', cards: ['billing.md'], agentId: 'scout-1' })
+
+  expect(answer).toEqual({ deny: 'A subagent does not record map checks: return what you found, and the main session records it.' })
+  expect(repository.written.has(RECORD_FILE)).toBe(false)
+})
+
+test('the record tool answers with a result the host accepts, for a record, an unknown card and no card', async ($, on) => {
+  mappedCheckout(on)
+  await startSession($)
+
+  const answers = [
+    await $.tool.call({ tool: 'mcp__codebase-mapper__record_check', cards: ['billing.md'] }),
+    await $.tool.call({ tool: 'mcp__codebase-mapper__record_check', cards: ['gone.md'] }),
+    await $.tool.call({ tool: 'mcp__codebase-mapper__record_check', cards: [] }),
+  ]
+
+  for (const answer of answers) {
+    expect(answer.deny).toBeUndefined()
+    expect(typeof answer.result).toBe('string')
+  }
+})
+
+test("after a reload the new module's first computation with nothing to say clears the plugin's line", async ($, on) => {
+  const script = statusScriptAnswering(on, FRESH_OUTPUT)
+
+  await startSession($)
+  await script.nextStatus()
+
+  expect(script.statusLines).toEqual([undefined])
+})
+
+test("a team lead's own turn end follows the checkout, and a teammate's does not", async ($, on) => {
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, [STALE_OUTPUT, FRESH_OUTPUT])
+
+  await startSession($)
+  await script.nextStatus()
+  commit.current = SECOND_COMMIT
+  await finishTurn($, 'teammate-1')
+  await settle()
+  expect(script.starts).toBe(1)
+
+  await finishTurnAndWait($, script)
+  expect(script.starts).toBe(2)
+  expect(script.statusLines).toEqual([STALE_LINE, undefined])
+})
+
+test('a session that moved to another folder gets the line of that folder at its next turn end', async ($, on) => {
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, [STALE_OUTPUT, FRESH_OUTPUT])
+  const folder = { current: '/repo' }
+  on('session.cwd', () => ({ value: folder.current }))
+
+  await startSession($)
+  await script.nextStatus()
+  await finishTurn($)
+  await settle()
+  expect(script.starts).toBe(1)
+
+  folder.current = '/repo/.claude/worktrees/fix'
+  await finishTurnAndWait($, script)
+  expect(script.starts).toBe(2)
+  expect(script.statusLines).toEqual([STALE_LINE, undefined])
 })

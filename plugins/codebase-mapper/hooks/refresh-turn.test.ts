@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { agentStatesOf, ComputationsAfterRefresh, isRefreshCommand, isRefreshSkill } from './refresh-turn'
-import { NewestComputation } from './stale-line'
+import { NewestComputation } from './person-line'
 
 test('the refresh skill is known by either spelling, and no other skill is', async () => {
   expect(isRefreshSkill({ skill: 'codebase-mapper:refresh' })).toBe(true)

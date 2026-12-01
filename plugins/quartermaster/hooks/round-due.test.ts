@@ -66,7 +66,7 @@ test('below both thresholds no round is due', () => {
 test('only what came after the last round counts', () => {
   const record: RoundRecord = { lastRoundAt: '2026-11-15T00:00:00.000Z', latersInARow: 0 }
 
-  expect(roundEvidence(frictionEvents(9), workedSessions(9), record)).toEqual({ sessions: 0, friction: 0, hasRoundOnRecord: true })
+  expect(roundEvidence(frictionEvents(9), workedSessions(9), record)).toEqual({ sessions: 0, friction: 0, inTheWay: { blocked: 0, corrections: 0, interrupts: 0 }, hasRoundOnRecord: true })
 })
 
 test('within a day of the last round nothing is due, unless twice as much piled up and four hours passed', () => {
@@ -178,7 +178,7 @@ test('a change is due for a review three sessions after it landed, until a revie
 test('nothing is in sight while a Later silences the offer', () => {
   const sources = { events: frictionEvents(9), turns: workedSessions(9), changes: [], now: NOW }
 
-  expect(offerInSight({ ...sources, record: NO_ROUND_YET }).round).toEqual({ sessions: 9, friction: 9, hasRoundOnRecord: false })
+  expect(offerInSight({ ...sources, record: NO_ROUND_YET }).round).toEqual({ sessions: 9, friction: 9, inTheWay: { blocked: 9, corrections: 0, interrupts: 0 }, hasRoundOnRecord: false })
   expect(offerInSight({ ...sources, record: withLater(NO_ROUND_YET, NOW) })).toEqual({ reviews: [] })
 })
 

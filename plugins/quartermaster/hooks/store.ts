@@ -11,6 +11,8 @@ import { impressionLine, parseImpressions } from './impressions'
 import type { Impression } from './impressions'
 import { notInTheFuture, parseRoundRecord, serializeRoundRecord } from './round-due'
 import type { RoundRecord } from './round-due'
+import { INSIGHTS_FILE, parseInsights } from './insights'
+import type { Insights } from './insights'
 
 /** `size` in bytes where the host gives it, so a file already emptied is not written again. */
 export type DirectoryEntry = { name: string; kind: 'file' | 'dir' | 'other'; size?: number }
@@ -226,6 +228,10 @@ export const addRejections = async (files: FileSystem, cwd: string, added: reado
 }
 
 const roundRecordPath = (cwd: string): string => `${quartermasterDirectory(cwd)}/round.json`
+
+/** The last look at how the work went, or undefined before the first: one read, never a process. */
+export const readInsights = async (files: FileSystem, cwd: string): Promise<Insights | undefined> =>
+  parseInsights(await readIfPresent(files, `${quartermasterDirectory(cwd)}/${INSIGHTS_FILE}`).catch(() => undefined))
 
 /** A moment ahead of `now` is moved back to now and written, so the clock runs from there and the offer is never held back for good. */
 export const readRoundRecord = async (files: FileSystem, cwd: string, now: number): Promise<RoundRecord> => {

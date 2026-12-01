@@ -20,7 +20,7 @@ It is also kept small on purpose. Seven findings at most, one yes or no each, an
 /quartermaster:resupply
 ```
 
-Or press **Draft a fix** on a line in `/quartermaster`. Or wait for the offer: once 4 sessions you worked in or 6 friction events (blocked calls, corrections, interrupts) piled up since the last round, Claude is told it is due and that you are shown it, so it does not ask you in words, and at the next pause a row shows both numbers with **Run a round** and **Later**. Later, or a no in words, backs it off for a day, then two, doubling up to a week. An offer you ignore comes back after a day, then two, then four, a week at most, and any answer starts over. Where a candidate has a template, Quartermaster's code drafts the proposal itself at a session's start, at most one new one a day on your machine. Today that is a skill nobody ran in 30 days, drafted as one `skillOverrides` entry that keeps it for you to type and stops Claude starting it by itself. A command you type by hand, a command you approved at the permission prompt in three separate sessions, an error that keeps coming back and a command Claude was blocked on wait for this skill. Code never drafts a permission rule.
+Or press **Draft a fix** on a line in `/quartermaster`. Or wait for the offer: once 4 sessions you worked in or 6 friction events (blocked calls, corrections, interrupts) piled up since the last round, Claude is told it is due and that you are shown it, so it does not ask you in words, and at the next pause a row says what an improvement round is, how many sessions you worked in and what got in the way (blocked commands, times you corrected Claude, turns you interrupted), with **Run the round** and **Later**. Later, or a no in words, backs it off for a day, then two, doubling up to a week. An offer you ignore comes back after a day, then two, then four, a week at most, and any answer starts over. Where a candidate has a template, Quartermaster's code drafts the proposal itself at a session's start, at most one new one a day on your machine. Today that is a skill nobody ran in 30 days, drafted as one `skillOverrides` entry that keeps it for you to type and stops Claude starting it by itself. A command you type by hand, a command you approved at the permission prompt in three separate sessions, an error that keeps coming back and a command Claude was blocked on wait for this skill. Code never drafts a permission rule.
 
 ## What happens
 
@@ -38,11 +38,17 @@ Or press **Draft a fix** on a line in `/quartermaster`. Or wait for the offer: o
 
    A measurement nothing can take yet. Work you do by hand that a script or skill should own. A skill or rule that underperforms. Knowledge worked out again and again. Then plain friction, like repeated permission prompts.
 
-4. **It brings up to seven findings, best first.**
+4. **It researches, then has the findings checked.**
 
-   Each one says whether your history shows it or Quartermaster inferred it, and gets one yes or no from you. A yes drafts a proposal with one target, the evidence, a check that can be counted with today's number, the exact change and a one-step rollback. Nothing to build is a fine answer.
+   For a finding that could end in a plugin or a connector, at most the top three, it searches the marketplaces you already added (local files), reads the candidate's context cost with `claude plugin details`, and makes a couple of web lookups: is it maintained, does it do what it says, is something better regarded available, what do people report. This is the one part of a round that uses the network, and it sends generic capability words only, like "image resize". Never a project name, a path, a ticket key or a quote from your history. No web tools means no research, and the proposal says `unresearched`. A rule, a permission or an edit of a local skill gets none. Once a round it also reads the host's changelog for one thing that fits your project.
 
-5. **You decide in the inbox.**
+   Then a second reader that did not write the findings gets them, and none of the reasoning, and tries to knock each one down: is the evidence really there, does something you already have cover it, would it cost more context than it saves. What fails is dropped or downgraded, and the round says so in a line. You wait for one pass only.
+
+5. **It brings up to seven findings, best first.**
+
+   Each one says whether your history shows it or Quartermaster inferred it, and gets one yes or no from you. A yes drafts a proposal with one target, the evidence, a check that can be counted with today's number, the exact change and a one-step rollback. For an install the body also lists the candidates it weighed, the one it chose and why, and its cost. Nothing to build is a fine answer.
+
+6. **You decide in the inbox.**
 
    Type `/quartermaster`. A candidate you have not drafted yet sits under "Noticed in this project". There you can press **Draft a fix**, **Later** or **Ignore in this project**.
 

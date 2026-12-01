@@ -17,7 +17,9 @@ import { appendDayEvents, projectEventsDirectory, readEventsSince, readProposals
 import type { Proposal } from '../../plugins/quartermaster/hooks/proposals.ts'
 import { proposalCard } from '../../plugins/quartermaster/hooks/views/inbox.ts'
 import type { Candidate } from '../../plugins/quartermaster/hooks/views/inbox.ts'
-import { inboxPane } from '../../plugins/quartermaster/hooks/views/inbox-pane.tsx'
+import { inboxPane, roundOfferRow } from '../../plugins/quartermaster/hooks/views/inbox-pane.tsx'
+import { parseInsights } from '../../plugins/quartermaster/hooks/insights.ts'
+import { offerHint } from '../../plugins/quartermaster/hooks/views/insights-words.ts'
 import type { InboxActions } from '../../plugins/quartermaster/hooks/views/inbox-pane.tsx'
 import { readOptions, renderPlans, scan } from '../../plugins/quartermaster/scripts/upgrade-scan.mjs'
 import type { QuartermasterInboxView } from '../../plugins/quartermaster/types/index.d.ts'
@@ -46,6 +48,10 @@ const NO_PRESSES: InboxActions = {
   notNow: nothing,
   never: nothing,
   back: nothing,
+  runRound: nothing,
+  runReview: nothing,
+  showInsights: nothing,
+  lookAgain: nothing,
 }
 
 const eventsOn = (day: string): SensedEvent[] => [
@@ -182,4 +188,45 @@ export function upgradeScan(projectFolder: string, homeFolder: string): string {
   const printed = renderPlans([scan(options)], false, madeUp.FIRST_MINUTE)
 
   return terminalWindow('Terminal', terminalLines(SCAN_TYPED, withScratchPathsHidden(printed, projectFolder, homeFolder)))
+}
+
+export const NARROW_COLUMNS = 46
+export const WIDE_COLUMNS = 120
+
+export type InsightsDrawings = {
+  insightsNarrow: string
+  insightsWide: string
+  dueInPaneNarrow: string
+  dueInPaneWide: string
+  dueRowNarrow: string
+  dueRowWide: string
+}
+
+// The row placed at a pause is drawn in a block as wide as the columns it was given; the app draws its own transcript around it.
+const placedRow = (columns: number, inside: string): string =>
+  terminalWindow('claude', `<div style="width: ${columns}ch">${inside}</div>`)
+
+/** How the work went and the due round, from the plugin's own view code and a made-up last look, at 46 and 120 columns. */
+export async function quartermasterInsights(projectFolder: string, now: number): Promise<InsightsDrawings> {
+  await seedTheEvents(projectFolder)
+  const candidates = await candidatesIn(projectFolder, now)
+  const script: Proposal = { ...madeUp.PROPOSAL, evidence: [candidateOfKind(candidates, 'script').fingerprint] }
+  for (const proposal of [script, { ...madeUp.REVIEWED_CHANGE, evidence: [...madeUp.REVIEWED_CHANGE.evidence] }]) await writeProposal(diskFiles, projectFolder, proposal)
+  const { proposals } = await readProposals(diskFiles, projectFolder)
+  const records = { proposals: proposals.map(proposalCard), rejected: ['permission:npm publish'], setAsideForNow: [] }
+  const insights = parseInsights(JSON.stringify(madeUp.LAST_LOOK))
+  const content = { records, candidates, insights, now }
+  const drawn = (columns: number, view: QuartermasterInboxView, offer = { reviews: [] }) =>
+    terminalWindow('claude', paneFrame('Quartermaster', columns, elementHtml(inboxPane(HOST_ELEMENTS, { ...content, view, offer }, NO_PRESSES))))
+  const due = { round: madeUp.DUE_ROUND, reviews: [] }
+  const row = (columns: number) => placedRow(columns, elementHtml(roundOfferRow(HOST_ELEMENTS, madeUp.DUE_ROUND, '', NO_PRESSES, offerHint(insights))))
+
+  return {
+    insightsNarrow: drawn(NARROW_COLUMNS, { insights: true }),
+    insightsWide: drawn(WIDE_COLUMNS, { insights: true }),
+    dueInPaneNarrow: drawn(NARROW_COLUMNS, {}, due),
+    dueInPaneWide: drawn(WIDE_COLUMNS, {}, due),
+    dueRowNarrow: row(NARROW_COLUMNS),
+    dueRowWide: row(WIDE_COLUMNS),
+  }
 }

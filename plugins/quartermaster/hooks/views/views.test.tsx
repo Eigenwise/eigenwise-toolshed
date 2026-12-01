@@ -713,16 +713,20 @@ const seedDueRound = (files: Map<string, string>): void => {
 }
 
 const ROUND_RECORD = `${QUARTERMASTER_FOLDER}/round.json`
-const ROUND_SENTENCE = '5 sessions worked in and 6 friction events in the last 30 days, with no round on record. Nothing was analysed yet.'
+const ROUND_SENTENCE = 'No round has run here yet. In the last 30 days: 5 sessions you worked in. 6 times something got in the way: 6 turns you interrupted.'
+const ROUND_EXPLAINED =
+  'Quartermaster reads what your recent sessions were for and proposes changes to your setup, one at a time. Nothing changes without your yes.'
 const PAUSE_ROW = { plugin: 'quartermaster', component: 'Placed', props: { id: 'round-offer', plugin: 'quartermaster' }, surface: 'terminal' } as const
 
-test('a due round is a row in the pane with both numbers, the status entry names it, and Run a round queues resupply and records it', async ($, on) => {
+test('a due round is a row in the pane that says what a round is and what got in the way, the status entry names it, and Run the round queues resupply and records it', async ($, on) => {
   const world = await startSession($, on, seedDueRound)
-  expect(lastStatus(world)).toBe('Quartermaster: a round is due, 5 sessions and 6 friction events (/quartermaster)')
+  expect(lastStatus(world)).toBe('Quartermaster: time for an improvement round, 5 sessions, 6 things in the way (/quartermaster)')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  expect((await ui.find({ type: 'Text', text: 'A round is due' }))?.text).toBe('A round is due')
+  expect((await ui.find({ type: 'Text', text: 'Time for an improvement round' }))?.text).toBe('Time for an improvement round')
+  expect((await ui.find({ type: 'Text', text: ROUND_EXPLAINED }))?.text).toBe(ROUND_EXPLAINED)
   expect((await ui.find({ type: 'Text', text: ROUND_SENTENCE }))?.text).toBe(ROUND_SENTENCE)
+  expect((await ui.find({ key: 'run-round' }))?.text).toBe('Run the round')
   expect((await ui.find({ key: 'round-later' }))?.text).toBe('Later')
   await ui.press({ key: 'run-round' })
 
@@ -759,13 +763,14 @@ test('a due round is the one thing shown at a pause: a row with both buttons, on
   expect(JSON.parse(world.files.get(ROUND_RECORD) ?? '{}').lastOfferAt).toBe('2026-11-16T10:00:00.000Z')
 
   const row = await $.ui.mount(PAUSE_ROW)
-  expect((await row.find({ type: 'Text', text: /^Quartermaster: a round is due/ }))?.text).toBe(`Quartermaster: a round is due. ${ROUND_SENTENCE}`)
-  expect((await row.find({ key: 'run-round' }))?.text).toBe('Run a round')
+  expect((await row.find({ type: 'Text', text: /^Quartermaster: time/ }))?.text).toBe('Quartermaster: time for an improvement round')
+  expect((await row.find({ type: 'Text', text: ROUND_SENTENCE }))?.text).toBe(ROUND_SENTENCE)
+  expect((await row.find({ key: 'run-round' }))?.text).toBe('Run the round')
   await endTurn($)
   expect(world.placedRows).toEqual(['round-offer'])
   await row.press({ key: 'round-later' })
 
-  expect((await row.find({ type: 'Text', text: /^Quartermaster: Later/ }))?.text).toBe('Quartermaster: Later: no reminder about a round until 2026-11-17.')
+  expect((await row.find({ type: 'Text', text: /^Quartermaster: Later/ }))?.text).toBe('Quartermaster: Later: no reminder about an improvement round until 2026-11-17.')
   expect(await row.find({ key: 'run-round' })).toBe(undefined)
   await row.unmount()
 })
@@ -777,7 +782,7 @@ test('where no row can be placed, the pause shows a toast with both numbers that
   await endTurn($)
 
   expect(world.toasts).toEqual([
-    'Quartermaster: a round is due, 5 sessions worked in and 6 friction events in the last 30 days, with no round on record. Run a round or Later in /quartermaster.',
+    `Quartermaster: time for an improvement round. ${ROUND_SENTENCE} Run the round or Later in /quartermaster.`,
   ])
 })
 
@@ -818,7 +823,13 @@ test('/quartermaster in text lists a due round and how to answer it in words', a
   const answer = await runQuartermasterCommand($)
 
   expect(answer.text).toBe(
-    ['Quartermaster inbox in repo:', 'A round is due:', `- ${ROUND_SENTENCE}`, '', 'Answer in this chat: "run a round", "review" or "later".'].join('\n'),
+    [
+      'Quartermaster inbox in repo:',
+      'Time for an improvement round:',
+      `- ${ROUND_EXPLAINED} ${ROUND_SENTENCE}`,
+      '',
+      'Answer in this chat: "run the round", "review" or "later".',
+    ].join('\n'),
   )
 })
 
@@ -827,4 +838,182 @@ test('the inbox names the project from the checkout that holds a session worktre
   expect(projectNameOf('/home/me/repo/.claude/worktrees/agent-1')).toBe('repo')
   expect(projectNameOf('/home/me/repo/')).toBe('repo')
   expect(projectNameOf('/')).toBe(UNNAMED_PROJECT)
+})
+
+const INSIGHTS_PATH = `${QUARTERMASTER_FOLDER}/private/insights.json`
+
+const LOOK = {
+  version: 1,
+  made: '2026-11-14T09:00:00.000Z',
+  scope: 'project',
+  window: { from: '2026-10-20', to: '2026-11-14', sessions: 31, workedIn: 12, days: 30, sessionLimit: 40, boundBy: 'days' },
+  work: {
+    heaviest: [{ title: 'Ingest rewrite', ask: 'Rewrite the ingest', toolCalls: 812, prompts: 44, goal: { condition: 'the ingest drops no rows', met: false } }],
+    goalsSet: 2,
+    goalsLookedAt: 2,
+    goalsMet: 1,
+    unmetGoals: ['the ingest drops no rows'],
+  },
+  areas: [
+    { name: 'src/ingest', count: 57 },
+    { name: 'tests/ingest', count: 19 },
+  ],
+  cost: {
+    corrections: 9,
+    correctionThemes: [
+      { name: 'scope', count: 5 },
+      { name: 'other', count: 4 },
+    ],
+    correctionQuotes: [{ quote: 'no, only the parser', theme: 'scope' }],
+    blocked: 7,
+    blockedTools: [{ name: 'Bash', count: 7 }],
+    interrupts: 3,
+    toolErrors: 21,
+  },
+  use: { plugins: [{ name: 'sidequest', count: 240 }], skills: [{ name: 'sidequest:run', count: 6 }], carriedPlugins: ['playwright'], carriedSkills: [], listsAreWhole: true },
+}
+
+const seedLook = (files: Map<string, string>, look: object = LOOK): void => {
+  files.set(INSIGHTS_PATH, JSON.stringify(look))
+}
+
+const REVIEWED: Proposal = {
+  ...SEEDED,
+  id: 'P-0003',
+  kind: 'setting',
+  target: 'the build cache',
+  status: 'useful',
+  body: '## What\nTurn on the cache.\n\n## Review, 2026-11-12\n\nRung: useful.\n\nVerdict: keep. The person said so.',
+}
+
+const textsIn = async (ui: { findAll: (query: { type: 'Text' }) => Promise<{ text?: string }[]> }): Promise<string[]> =>
+  (await ui.findAll({ type: 'Text' })).map(found => found.text ?? '')
+
+test('How the work went opens from the list and leads with what would help, then what changed, then the facts, every number from the file', async ($, on) => {
+  await startSession($, on, files => {
+    seedCandidate(files)
+    seedProposal(files)
+    seedProposal(files, REVIEWED)
+    files.set(`${QUARTERMASTER_FOLDER}/rejected.md`, '- `script:make lint` 2026-11-02: not needed\n')
+    seedLook(files)
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect((await ui.find({ key: 'insights' }))?.text).toBe('How the work went, looked at 2 days ago')
+  await ui.press({ key: 'insights' })
+  const texts = await textsIn(ui)
+  const headings = ['What would make it better', 'What changed since last time', 'What the work was for', 'Where it landed', 'What got in the way', 'What you use']
+
+  expect(texts[0]).toBe('How the work went')
+  expect(texts[1]).toBe('Looked at 2 days ago: 2026-10-20 to 2026-11-14, 31 sessions, 12 you worked in.')
+  expect(headings.map(heading => texts.indexOf(heading))).toEqual([...headings.map(heading => texts.indexOf(heading))].sort((first, second) => first - second))
+  expect(headings.every(heading => texts.includes(heading))).toBe(true)
+  expect((await ui.find({ key: 'P-0007' }))?.text).toBe('Add a script for: npm run build')
+  expect((await ui.find({ key: FINGERPRINT }))?.text).toBe(SENTENCE)
+  expect(texts).toContain('P-0003 Change setting: the build cache')
+  expect(texts).toContain('used, and its check moved the right way. Last review 2026-11-12: keep.')
+  expect(texts).toContain('script:make lint')
+  expect(texts.slice(texts.indexOf('Goals set and never met'), texts.indexOf('Goals set and never met') + 4)).toEqual([
+    'Goals set and never met',
+    '- the ingest drops no rows',
+    'Ingest rewrite',
+    '812 tool calls, 44 prompts, goal not met',
+  ])
+  expect(texts).toContain('██████████ 57 src/ingest')
+  expect(texts).toContain('███░░░░░░░ 19 tests/ingest')
+  expect(texts).toContain('9 times you corrected Claude, 7 blocked tool calls, 3 turns you interrupted, 21 failed tool calls.')
+  expect(texts).toContain('"no, only the parser" (scope)')
+  expect(texts).toContain('██████████ 240 sidequest')
+  expect(texts).toContain('playwright')
+
+  await ui.press({ key: 'P-0007' })
+  expect(await ui.find({ key: 'approve' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a section with nothing to say is left out, and a thin history says so in one line', async ($, on) => {
+  const thin = {
+    ...LOOK,
+    window: { ...LOOK.window, sessions: 3, workedIn: 2 },
+    work: { heaviest: [{ title: 'A quick fix', ask: '', toolCalls: 12, prompts: 3, goal: null }], goalsSet: 0, goalsMet: 0, unmetGoals: [] },
+  }
+  await startSession($, on, files => seedLook(files, thin))
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'insights' })
+  const texts = await textsIn(ui)
+
+  expect(texts).toContain('Only 2 sessions you worked in, too few to read much from yet.')
+  expect(texts).toContain('What the work was for')
+  for (const leftOut of ['What would make it better', 'What changed since last time', 'Goals set and never met', 'Where it landed', 'What got in the way', 'What you use']) {
+    expect({ leftOut, isShown: texts.includes(leftOut) }).toEqual({ leftOut, isShown: false })
+  }
+  await ui.unmount()
+})
+
+test('at 46 columns the buttons of How the work went wrap, none holds a line break, and every bar line fits', async ($, on) => {
+  await startSession($, on, files => seedLook(files))
+  const ui = await $.ui.mount({ ...NARROW_PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'insights' })
+  const buttons = (await ui.findAll({ type: 'Button' })).filter(button => ['look-again', 'back'].includes(button.key ?? ''))
+  const bars = (await textsIn(ui)).filter(text => /^[█░]{10} /.test(text))
+
+  expect((await ui.find({ key: 'insights-answers' }))?.props.flexWrap).toBe('wrap')
+  expect(buttons.map(button => button.text)).toEqual(['Look again', 'Back'])
+  expect(bars.length).toBe(7)
+  for (const bar of bars) expect({ bar, fits: bar.length <= 46 }).toEqual({ bar, fits: true })
+  await ui.unmount()
+})
+
+test('Look again queues the insights skill, and with no look yet the row in the list takes the first one', async ($, on) => {
+  const world = await startSession($, on, () => undefined)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect((await ui.find({ key: 'insights' }))?.text).toBe('How the work went: press to start the insights skill for a first look')
+  await ui.press({ key: 'insights' })
+  expect(world.ran).toEqual(['/quartermaster:insights '])
+
+  seedLook(world.files)
+  await runQuartermasterCommand($)
+  await ui.press({ key: 'insights' })
+  await ui.press({ key: 'look-again' })
+  expect(world.ran).toEqual(['/quartermaster:insights ', '/quartermaster:insights '])
+  await ui.press({ key: 'back' })
+  expect(await ui.find({ key: 'insights' })).toBeDefined()
+  await ui.unmount()
+})
+
+const resultText = (answer: { result?: unknown }): string => (typeof answer.result === 'string' ? answer.result : '')
+
+test('show-insights opens the pane on How the work went, and answers with the same in text where no pane can be placed', async ($, on) => {
+  const world = await startSession($, on, () => undefined)
+  const showIt = () => $.tool.call({ tool: 'mcp__quartermaster__proposal', operation: 'show-insights' })
+
+  expect(resultText(await showIt())).toMatch(/^There is no look at how the work went yet/)
+  seedLook(world.files)
+  expect(resultText(await showIt())).toMatch(/^Opened How the work went in the \/quartermaster pane/)
+  world.isPlaced = false
+  const text = resultText(await showIt())
+
+  expect(text).toMatch(/^No pane could be placed here, so show the person this:/)
+  expect(text).toContain('How the work went. Looked at 2 days ago: 2026-10-20 to 2026-11-14, 31 sessions, 12 you worked in.')
+  expect(text).toContain('What got in the way:\n  9 times you corrected Claude, 7 blocked tool calls, 3 turns you interrupted, 21 failed tool calls.')
+})
+
+test('a due round adds one line from the last look that makes it concrete, and none without one', async ($, on) => {
+  const world = await startSession($, on, files => {
+    seedDueRound(files)
+    seedLook(files)
+  })
+  const ui = await $.ui.mount({ ...NARROW_PANE, surface: 'terminal' })
+
+  const hint = 'A goal set and never met: "the ingest drops no rows"'
+
+  expect(await textsIn(ui)).toContain(hint)
+  expect((await ui.find({ key: 'round-answers' }))?.props.flexWrap).toBe('wrap')
+  world.files.delete(INSIGHTS_PATH)
+  await runQuartermasterCommand($)
+  expect(await textsIn(ui)).not.toContain(hint)
+  await ui.unmount()
 })

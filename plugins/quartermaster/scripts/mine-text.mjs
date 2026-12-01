@@ -1,3 +1,4 @@
+import { plainLine } from './plain-text.mjs';
 import { LONGEST_MASKED_COMMAND, maskSecrets } from './secret-masking.mjs';
 
 export const TITLE_LIMIT = 120;
@@ -35,7 +36,7 @@ const MASKED_STRETCH = LONGEST_MASKED_COMMAND - 100;
 
 /** Text cut to a limit with what looks like a secret masked the way the plugin masks a command, so no secret is printed whole or cut. */
 export function maskedClip(text, limit) {
-  const value = maskSecrets(String(text ?? '').slice(0, MASKED_STRETCH)).replace(/\s+/g, ' ').trim();
+  const value = plainLine(maskSecrets(String(text ?? '').slice(0, MASKED_STRETCH)));
   return value.length > limit ? `${value.slice(0, limit)}...` : value;
 }
 

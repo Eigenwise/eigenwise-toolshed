@@ -1,4 +1,5 @@
 import type { AgentStatus, PromptSubmitInput, SkillPromptInput } from 'claude-code'
+import { isMainConversation } from './main-conversation'
 
 const REFRESH_SKILL = 'codebase-mapper:refresh'
 
@@ -64,7 +65,7 @@ export class ComputationsAfterRefresh {
 
   /** True when a computation is due at this turn end, and counts it. */
   takeTurnEnd(turn: { agentId?: string }): boolean {
-    if (turn.agentId !== undefined || this.computationsLeft === 0) return false
+    if (!isMainConversation(turn) || this.computationsLeft === 0) return false
     this.computationsLeft -= 1
 
     return true
