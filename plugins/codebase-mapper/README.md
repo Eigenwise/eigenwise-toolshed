@@ -22,13 +22,13 @@ The index has no `paths` frontmatter, so it is always loaded, and it comes back 
 
 A card has `paths` frontmatter with the globs of its area. Claude Code loads it the first time a file in that area is touched. Cards stay under 2.5 KB. Each one records `verified-at: <commit sha>`, the commit it was last checked against.
 
-No process runs per tool call; one background process runs at session start, after a refresh at each main turn end until the agents it started have reported (40 at most), and once more at a main turn end after a commit or a branch switch, and only where the card folder `.claude/rules/map` exists. The session hears from the hooks once, beside your first prompt after the check finished, and only when areas changed since their last check. `CLAUDE.md` is never touched.
+The map keeps itself current: a session working in an area that changed checks that card against the diff by itself and asks you nothing. No process runs per tool call; one background process runs at session start, after a refresh at each main turn end until the agents it started have reported (40 at most), and once more at a main turn end after a commit or a branch switch, and only where the card folder `.claude/rules/map` exists. `CLAUDE.md` is never touched.
 
 ## Skills
 
 **`map`** creates the map. It investigates first, reading the repo itself or, for a large one, sending read-only scouts in parallel (routed to the cheap tier when Sidequest is installed, plain Explore agents otherwise). Then it proposes the areas and key flows in one message, with a recommended answer, and you confirm or correct. Only then does it write the index and cards and show you the diff. For a new project it asks two or three questions and writes a lean starting map.
 
-**`refresh`** keeps it honest. It runs the status script and, for each card whose area changed, shows the diff since the card's stamp, compares the card's claims with it, edits the lines that no longer hold and moves `verified-at`. A card that cannot be checked that way (no usable stamp, or a diff too large to read) is re-derived from the code. It shows the diff. Both skills leave the files in your working tree and never commit. Subagents never write the map.
+**`refresh`** is the full pass, when you ask for one. For each card whose area changed it reads the diff since the card's last check and compares the card's claims with it: a card that still holds gets its check recorded, a line that no longer holds is edited and `verified-at` moved. A card that cannot be checked that way (no usable stamp, or a diff too large to read) is re-derived from the code. It shows the diff. Both skills leave the files in your working tree and never commit. Subagents never write the map.
 
 ## What changed since a card was last checked
 
@@ -44,6 +44,8 @@ A card has changes since its last check by every commit under its globs since it
 
 Because each card has its own commit and its own globs, checking one card never vouches for another.
 
+A check that changed nothing needs no commit. The plugin's `record_check` tool writes the card and the commit it was checked up to into `.claude/codebase-mapper/checked.json`, on this machine only, in a folder that keeps itself out of git, and the count starts from whichever is later in history: the stamp or that record. A recorded commit this history does not hold is ignored. The tool is the plugin's own code, so it asks nobody; a subagent's call is refused.
+
 A card with commits also carries what the fast check needs, so nobody has to guess: `since` (the commit to compare from), `diffStatCommand` and `diffCommand` (`git diff [--stat] <since>..HEAD -- <its paths>`, with the card's patterns written as git pathspecs). Both are null for a card with more than 12 patterns. The `status` value stays `stale` in the JSON for a card with changes and for one that cannot be checked; `changed` and `unusable` count the two, and the line says each in its own words.
 
 The check runs from the folder that holds `.claude`, found by walking up from the working directory (or `--root`) to the git top level, so a project in a subfolder of a larger repository is judged by its own commits.
@@ -52,7 +54,7 @@ It also reports cards whose globs match no file, cards with a `./` pattern (the 
 
 ```
 node plugins/codebase-mapper/scripts/map-status.mjs            # JSON
-node plugins/codebase-mapper/scripts/map-status.mjs --line     # Codebase map: 2 of 7 areas changed since their last check. /codebase-mapper:refresh checks them.
+node plugins/codebase-mapper/scripts/map-status.mjs --line     # a one-line summary, such as: Codebase map: 2 of 7 areas changed since their last check.
 node plugins/codebase-mapper/scripts/map-status.mjs --root <dir>
 ```
 
@@ -60,20 +62,73 @@ The check hands each pattern to git as a glob pathspec, so negation is not read.
 
 ## The session line
 
-The plugin's hooks run in-process from one module: at session start, at each prompt, at every skill's start (acting only on this plugin's refresh) and at each main turn's end. At session start, where the card folder exists, it starts the status script in the background, never waiting for it, so the session opens at normal speed. If any area changed since its last check or any card is over 2.5 KB, it pins one line under the prompt, for example `Codebase map: 2 of 7 areas changed since their last check. /codebase-mapper:refresh checks them.`; the other findings wait for `refresh`. When areas changed, the session reads one line naming up to three of them (the script lists the rest) beside the first prompt you type after the script finished, so it can offer a refresh before working there. A prompt before that goes in without it, later prompts and a session that draws nowhere (`claude -p`) get nothing, a `/codebase-mapper:` command drops it, and nothing writes a file. The line under the prompt is computed when the host starts the session's process (a launch, a resume from the command line, a plugin reload; resuming or clearing a conversation inside a running session computes nothing), and after a refresh at main turn ends: while an agent the refresh started still works or has just finished, then at the first quiet one and one more, 40 at most; only the newest computation sets it, and with nothing to say, or when the script fails, it is cleared. The session's line is a snapshot of the session start and is not told again, also not after a cleared conversation. A commit or a branch switch is seen at the next main turn end: the hook reads the checkout's current commit from the files under `.git` (a linked worktree's `.git` file and a detached head included; nothing is done when they cannot be read), and only when it differs from the commit the line was last computed for does it run the status script once and update or clear the line. A turn with the same commit starts no process. Nothing is read on a tool call.
+The hooks run in-process from one module. At session start, where the card folder exists, they start the status script in the background, never waiting for it.
+
+When areas changed since their last check, the session reads one line beside the first prompt you type after the script finished. It names up to three areas, each with the commit to diff from, and tells the session: before you rely on one of these cards or work in its area, check it with `git diff`; every claim holds, record it with `record_check`; correct a card only where a claim no longer holds and move its stamp; never ask the person. A prompt before the script finished goes in without it, later prompts and a session that draws nowhere (`claude -p`) get nothing, and a `/codebase-mapper:` command drops it. Areas nobody works in stay unchecked and cost nothing.
+
+You see a line under the prompt only for what no session can put right on its own: the status check could not run, or a card cannot be checked at all (no usable `verified-at` or paths). It says so in plain words. It is computed at session start, at main turn ends after a refresh until its agents have reported (40 at most), and at a main turn end after a commit or a branch switch, seen in the files under `.git` with no process when nothing moved. Only the newest computation sets it; with nothing to say it is cleared.
 
 ## In a team
 
 The map is committed like code. Everyone who clones the repository gets it, with or without this plugin, because Claude Code loads rules files by itself.
 
-- **Who keeps a card up.** Whoever changes an area checks that area's card in the same change, the way they would update a test: compare the card with their own diff (`git diff <verified-at> -- <its paths>`), edit any line that no longer holds, and move `verified-at` to `HEAD`. With the plugin `refresh` does the same for cards that changed under someone else. The card is loaded while they work there, so an agent sees it next to the code. A stamp is never moved on a card nobody checked.
+- **Who keeps a card up.** The session that works in an area. The index tells every session, with or without the plugin, to check the card against `git diff <verified-at> -- <its paths>`, correct only a line that no longer holds and move `verified-at` to `HEAD` in the same commit as its change. A card that still holds stays as it is; with the plugin the check is recorded on that machine. A stamp is never moved on a card nobody checked.
+- **What Claude Code asks.** In the default permission mode Claude Code asks before a file under `.claude/` is edited, so you are asked when a card is corrected. That is why a session corrects a card only when a claim no longer holds. A check that changed nothing asks nothing.
 - **When.** In the change that makes the card untrue. A card changed in the same commit as its area reads fresh once that commit lands, by merge, squash or rebase.
-- **Nothing forces it.** No hook holds up a commit or a turn over a changed card. The session line only says how many cards changed since their last check, and only to people who have the plugin. A card nobody kept up stays a few commits behind until someone works in that area again.
+- **Nothing forces it.** No hook holds up a commit or a turn over a changed card, and nobody sees a warning about one. A card stays a few commits behind until someone works in that area again.
 - **Conflicts.** Different areas never conflict: each card is its own file. Two people who refresh the same card do, at least on its `verified-at` line. The way out is to take either side and refresh that card.
+
+## Keeping the map current from CI
+
+In most teams the session that works in an area keeps its card up, and that is enough. A scheduled job is for a team where cards keep colliding because many branches touch them at once, or where few people run the plugin. It runs the refresh on a clean checkout and opens one pull request with the cards it corrected.
+
+```yaml
+name: Codebase map
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          plugin_marketplaces: "https://github.com/Eigenwise/eigenwise-toolshed.git"
+          plugins: "codebase-mapper@eigenwise-toolshed"
+          prompt: "/codebase-mapper:refresh Correct the cards only. Do not commit and do not push."
+          claude_args: "--permission-mode bypassPermissions --max-turns 30"
+      - name: Open a pull request when a card changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet -- .claude/rules && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "codebase-map-${{ github.run_id }}"
+          git add .claude/rules
+          git commit -m "Bring the codebase map in line with the code"
+          git push origin HEAD
+          gh pr create --fill --base "${{ github.event.repository.default_branch }}"
+```
+
+- **The whole history.** `fetch-depth: 0` is required. The map counts commits since each card's `verified-at`, and a shallow checkout does not hold those commits.
+- **The plugin comes from the action's inputs.** `plugin_marketplaces` and `plugins` install it for the run. A job does not take plugins from the repository's own settings.
+- **The permission mode.** Claude Code protects the `.claude/` folder: in an unattended run it refuses to edit a card under `.claude/rules/` in every mode but `bypassPermissions`, also when an allow rule names the folder. A throwaway runner is where that mode belongs. What the run can reach is set by the job's `permissions` block and by `--max-turns`.
+- **Signing in.** `ANTHROPIC_API_KEY` is an API key, billed as API usage, and the right choice for a secret a team shares. With a Claude subscription, run `claude setup-token` once, store the token it prints as the secret `CLAUDE_CODE_OAUTH_TOKEN` and pass it as `claude_code_oauth_token` instead; that token belongs to the person who made it and the runs count against their plan. The action also signs in through Bedrock, Vertex or Foundry with its `use_bedrock`, `use_vertex` and `use_foundry` inputs.
+- **The pull request.** Claude only corrects the cards; the last step commits them and opens the pull request, and does nothing when no card changed. The repository setting "Allow GitHub Actions to create and approve pull requests" has to be on. A pull request opened with the job's own token does not start other workflows.
 
 ## What it does not do
 
-No acknowledgment line, no Stop hook, no per-turn documentation check, no hash manifest, no automatic refresh. The map changes only when you ask for a refresh and say yes to the diff.
+No acknowledgment line, no Stop hook, no per-turn documentation check, no hash manifest, no warning about changed areas, no full refresh nobody asked for. A card changes only when a session found a claim on it that no longer holds, or when you run `refresh`.
 
 ## Moving from an older map
 

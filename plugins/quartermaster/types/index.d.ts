@@ -44,8 +44,8 @@ export type QuartermasterRecords = {
   setAsideUntil?: Record<string, string>
 }
 
-/** Which detail the inbox pane shows; neither set means the list. */
-export type QuartermasterInboxView = { proposal?: string; candidate?: string }
+/** Which detail the inbox pane shows: a proposal, a noticed line or How the work went; none set means the list. */
+export type QuartermasterInboxView = { proposal?: string; candidate?: string; insights?: boolean }
 
 /** What the person has typed so far as the reason for rejecting the proposal on screen. */
 export type QuartermasterRejectionReason = string
@@ -60,7 +60,13 @@ export type QuartermasterPressProblem = string
  * What piled up since the last improvement round: sessions a person worked in and friction events (permission
  * denials, corrections, interrupts). `hasRoundOnRecord` is false when no round was recorded in the project.
  */
-export type QuartermasterRoundEvidence = { sessions: number; friction: number; hasRoundOnRecord: boolean }
+export type QuartermasterRoundEvidence = {
+  sessions: number
+  friction: number
+  /** The friction split by kind; absent in an offer an older build published. */
+  inTheWay?: { blocked: number; corrections: number; interrupts: number }
+  hasRoundOnRecord: boolean
+}
 
 /**
  * What is due and not silenced by a Later: `round` when an improvement round is due, `reviews` the applied changes

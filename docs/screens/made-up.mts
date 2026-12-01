@@ -222,3 +222,70 @@ export const EARLIER_SESSIONS = [
 ]
 export const USAGE_SEED = 41
 export const CLAUDE_VERSION = '2.1.400'
+
+// The last look at how the work went in the same project, as scripts/insights-summary.mjs would write it after the
+// three days of thumbnail work and the PAY-41 run. Every count is made up.
+export const LAST_LOOK = {
+  version: 1,
+  made: '2026-11-16T10:40:00Z',
+  scope: 'project',
+  window: { from: '2026-10-18', to: '2026-11-16', sessions: 19, workedIn: 11, days: 30, sessionLimit: 40, boundBy: 'days', isCut: false },
+  work: {
+    heaviest: [
+      { title: 'Retry failed uploads (PAY-41)', ask: "Let's do PAY-41", toolCalls: 412, prompts: 9, goal: null },
+      { title: 'Portrait thumbnails come out sideways', ask: '', toolCalls: 268, prompts: 31, goal: { condition: 'every thumbnail in the test album is upright', met: false } },
+      { title: 'Why does build:thumbs take four minutes?', ask: '', toolCalls: 154, prompts: 22, goal: null },
+    ],
+    goalsSet: 2,
+    goalsMet: 1,
+    unmetGoals: ['every thumbnail in the test album is upright'],
+  },
+  areas: [
+    { name: 'src/thumbnails', count: 96 },
+    { name: 'src/upload', count: 71 },
+    { name: 'test/upload', count: 38 },
+    { name: 'scripts/build', count: 12 },
+  ],
+  cost: {
+    corrections: 6,
+    correctionThemes: [
+      { name: 'scope', count: 4 },
+      { name: 'verification', count: 2 },
+    ],
+    correctionQuotes: [{ quote: 'no, only the portrait ones, leave the panoramas alone', theme: 'scope' }],
+    blocked: 4,
+    blockedTools: [{ name: 'Bash', count: 4 }],
+    interrupts: 2,
+    toolErrors: 17,
+  },
+  use: {
+    plugins: [
+      { name: 'sidequest', count: 188 },
+      { name: 'quartermaster', count: 23 },
+    ],
+    skills: [
+      { name: 'sidequest:plan', count: 3 },
+      { name: 'sidequest:run', count: 2 },
+    ],
+    carriedPlugins: ['playwright'],
+    carriedSkills: [],
+    listsAreWhole: true,
+  },
+}
+
+// An earlier change the same project applied, with the review skill's verdict line under it.
+export const REVIEWED_CHANGE = {
+  id: 'P-0000',
+  kind: 'rule',
+  target: '.claude/rules/thumbnails.md',
+  status: 'useful',
+  authority: 'ask',
+  expect: 'thumbnails rebuilt by hand per week',
+  baseline: 6,
+  created: '2026-11-02',
+  evidence: ['script:npm run build:thumbs'],
+  body: '## What\nA rule for src/thumbnails/.\n\n## Review, 2026-11-11\n\nRung: useful.\n\nVerdict: keep.',
+} as const
+
+// What piled up since no round ran: the due row's counts.
+export const DUE_ROUND = { sessions: 30, friction: 2, inTheWay: { blocked: 1, corrections: 1, interrupts: 0 }, hasRoundOnRecord: false }

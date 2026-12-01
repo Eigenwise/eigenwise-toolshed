@@ -25,7 +25,7 @@ import { homeOf } from './home'
 import { tellAboutOlderToolshedForAll } from './register-older-notice'
 import { stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
-import { refreshAtTurnEnd, registerViews, showRoundAtPause, showWholeCommandsInPane, startInbox } from './views/register-views'
+import { refreshAtTurnEnd, registerViews, showInsights, showRoundAtPause, showWholeCommandsInPane, startInbox } from './views/register-views'
 
 let memory: Promise<SessionMemory> | undefined
 
@@ -387,6 +387,7 @@ export const registerCore = (on: On): void => {
   on('tool.call', { tool: 'mcp__quartermaster__proposal' }, async ($, e) => {
     const input = toolInputOf(e)
     if (e.agentId !== undefined && stringField(input, 'operation') !== 'list') return SUBAGENT_WRITE
+    if (stringField(input, 'operation') === 'show-insights') return { result: await showInsights($) }
     const session = await memoryOf($)
     const now = await $.clock.now()
     const answer = await runProposalOperation(input, {

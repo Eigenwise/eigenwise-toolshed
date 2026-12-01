@@ -1,1 +1,1 @@
-Codebase map: 2 of 3 areas changed since their last check. /codebase-mapper:refresh checks them.
+Codebase map: 1 card cannot be checked, it has no usable verified-at or paths: "import".

@@ -14,7 +14,7 @@ export const isWaiting = (card: Pick<ProposalCard, 'status'>): boolean => WAITIN
 export const WAITING_HEADING = 'Waiting on you'
 export const SET_ASIDE_HEADING = 'Set aside with Later'
 export const NOTICED_HEADING = 'Noticed in this project'
-export const ROUND_HEADING = 'A round is due'
+export const ROUND_HEADING = 'Time for an improvement round'
 export const REVIEW_HEADING = 'A review is due'
 export const NOTICED_HINT = 'Press one to have a fix drafted, or to stop hearing about it.'
 export const NOTHING_TO_SHOW =
@@ -252,7 +252,7 @@ export type DueInWords = { round?: string; reviews: readonly string[] }
 
 const NOTHING_DUE: DueInWords = { reviews: [] }
 
-const ANSWER_THE_OFFER_IN_THIS_CHAT = 'Answer in this chat: "run a round", "review" or "later".'
+const ANSWER_THE_OFFER_IN_THIS_CHAT = 'Answer in this chat: "run the round", "review" or "later".'
 
 const dueLines = (due: DueInWords): string[] => [
   ...section(ROUND_HEADING, due.round === undefined ? [] : [due.round]),

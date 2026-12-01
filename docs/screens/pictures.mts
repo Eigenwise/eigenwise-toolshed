@@ -4,8 +4,8 @@
 // SCREENSHOTS-NEEDED.md instead.
 import type { PictureSize } from './browser.mts'
 import * as madeUp from './made-up.mts'
-import { olderToolshedNotice, quartermasterInbox, seedOlderProject, upgradeScan } from './quartermaster-screens.mts'
-import type { InboxDrawings } from './quartermaster-screens.mts'
+import { olderToolshedNotice, quartermasterInbox, quartermasterInsights, seedOlderProject, upgradeScan } from './quartermaster-screens.mts'
+import type { InboxDrawings, InsightsDrawings } from './quartermaster-screens.mts'
 import { usagePage } from './usage-page.mts'
 import { boardOnly, minutesLater, opened, sessionWithTheBoard, storyIdOf, ticketIdOf } from './sidequest-screens.mts'
 import { playTheStory } from './sidequest-story.mts'
@@ -265,6 +265,53 @@ const quartermasterFrames = (inbox: InboxDrawings): Frame[] => [
 const numbered = (frames: readonly Frame[]): Picture[] =>
   frames.map(({ name, ...frame }, index) => ({ ...frame, file: `${String(index + 1).padStart(2, '0')}-${name}.png` }))
 
+const INSIGHTS_DRAWN_BY = "Rendered from Quartermaster's own pane code, with a made-up last look and made-up proposals. " + DOCS_OWN
+
+const insightsPictures = (drawn: InsightsDrawings): Picture[] => [
+  {
+    file: 'quartermaster-insights-46.png',
+    alt: 'How the work went in a 46-column Quartermaster pane: the age line, Look again and Back, what would make it better, what changed with its last review, then the facts as text bars.',
+    caption: 'How the work went, in a narrow pane: what you can act on first, then why.',
+    drawnBy: INSIGHTS_DRAWN_BY,
+    html: drawn.insightsNarrow,
+  },
+  {
+    file: 'quartermaster-insights-120.png',
+    alt: 'How the work went in a 120-column Quartermaster pane, the same sections with more room.',
+    caption: 'The same view in a wide pane.',
+    drawnBy: INSIGHTS_DRAWN_BY,
+    html: drawn.insightsWide,
+  },
+  {
+    file: 'quartermaster-round-due-pane-46.png',
+    alt: 'The Quartermaster pane at 46 columns with Time for an improvement round at the top: what a round is, what piled up, one line from the last look, and Run the round and Later.',
+    caption: 'The improvement round, offered in plain words.',
+    drawnBy: INSIGHTS_DRAWN_BY,
+    html: drawn.dueInPaneNarrow,
+  },
+  {
+    file: 'quartermaster-round-due-pane-120.png',
+    alt: 'The same offer in a 120-column pane.',
+    caption: 'The same offer in a wide pane.',
+    drawnBy: INSIGHTS_DRAWN_BY,
+    html: drawn.dueInPaneWide,
+  },
+  {
+    file: 'quartermaster-round-due-row-46.png',
+    alt: 'The row placed in the transcript at a pause, 46 columns wide: Quartermaster: time for an improvement round, the explanation, the counts, one line from the last look and the buttons.',
+    caption: 'The row placed at a pause, narrow.',
+    drawnBy: INSIGHTS_DRAWN_BY,
+    html: drawn.dueRowNarrow,
+  },
+  {
+    file: 'quartermaster-round-due-row-120.png',
+    alt: 'The same row, 120 columns wide.',
+    caption: 'The row placed at a pause, wide.',
+    drawnBy: INSIGHTS_DRAWN_BY,
+    html: drawn.dueRowWide,
+  },
+]
+
 const UPGRADE_FOLDERS = { home: 'upgrade/home', project: `upgrade/${madeUp.UPGRADE_PROJECT}` }
 
 function upgradePictures(scratchFolder: string): Picture[] {
@@ -312,5 +359,7 @@ export async function picturesOf(scratchFolder: string): Promise<Picture[]> {
   const inbox = await quartermasterInbox(`${scratchFolder}/quartermaster/${madeUp.SIDEQUEST_PROJECT}`, momentAt(story, 'done').now + AFTER_THE_RUN)
   const walkThrough = numbered([...planningFrames(story), ...buildFrames(story), ...finishFrames(story), ...quartermasterFrames(inbox)])
 
-  return [...walkThrough, ...upgradePictures(scratchFolder), usagePicture(scratchFolder, story)]
+  const insights = await quartermasterInsights(`${scratchFolder}/quartermaster-insights/${madeUp.SIDEQUEST_PROJECT}`, momentAt(story, 'done').now + AFTER_THE_RUN)
+
+  return [...walkThrough, ...upgradePictures(scratchFolder), usagePicture(scratchFolder, story), ...insightsPictures(insights)]
 }

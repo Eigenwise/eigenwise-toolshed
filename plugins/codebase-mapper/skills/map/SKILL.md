@@ -26,7 +26,7 @@ A third kind of file exists only when an older map held guidance a person wrote:
 - Where the commands live (build, test, run), if the repo does not say so already.
 - Last, this line word for word, so a session that edits a card by hand keeps it true:
 
-  Changing an area, or editing its card in `.claude/rules/map/` by hand: check the card against `git diff <verified-at> -- <its paths>`, fix any line that no longer holds, then set `verified-at` to `git rev-parse HEAD` and keep it under 2.5 KB; never move it on a card nobody checked.
+  Working in an area that has a card in `.claude/rules/map/`, or editing that card by hand: check the card against `git diff <verified-at> -- <its paths>` yourself, never asking the person; correct only a line that no longer holds and set `verified-at` to `git rev-parse HEAD` in the same commit as your change, under 2.5 KB; leave a card that still holds as it is (the codebase-mapper plugin's `record_check` tool records that check on this machine); never stamp a card nobody checked.
 
 **Card** (`map/<area>.md`), 2.5 KB at most, line endings counted as one character:
 
@@ -58,7 +58,7 @@ Rules for a card: write facts you checked in the code, with file paths. No incid
    - Large repo (hundreds of source files): send read-only scouts in parallel, one per top-level area or package. If Sidequest is installed, tag each spawn `[route:explore]` so it runs on the cheap tier. Otherwise use plain Explore agents. Each scout returns its area's purpose, entry points, key files, neighbours and traps. Scouts never write.
 4. **Propose, then ask.** Put the proposal in one message: the areas with their globs, the key flows, anything you could not tell. Ask the person to confirm or correct, with your recommended answer first so "yes" accepts it. One round. If they hand it over ("you decide"), take your recommendation and say so.
 5. **Write.** You, the main session, write the index and the cards. Fill `verified-at` with the current `git rev-parse HEAD`. Run `node "${CLAUDE_SKILL_DIR}/../../scripts/map-status.mjs"` and fix any card whose globs match no file or that is over size.
-6. **Show the diff** (`git status` and `git diff`, or the new files). Do not commit. With an older map, list every one of its documents and where it went: a lead for which card, copied to which guide, or left out and why. Nothing disappears without a line. Say that the cards load when a file in their area is touched, and that `refresh` checks the ones whose area changed against the diff since their stamp.
+6. **Show the diff** (`git status` and `git diff`, or the new files). Do not commit. With an older map, list every one of its documents and where it went: a lead for which card, copied to which guide, or left out and why. Nothing disappears without a line. Say that the cards load when a file in their area is touched, that a session working in an area checks that card against its diff by itself, and that `refresh` checks every changed one when asked.
 7. **Old map.** If `.claude/.codebase-info/` existed, ask whether to remove it now that the map is native. Delete it only on a yes.
 
 ## Sizing

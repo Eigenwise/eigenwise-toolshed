@@ -27,9 +27,21 @@ import {
 } from './inbox'
 import type { Candidate, ProposalCard, ReasonInTheField, Records } from './inbox'
 import type { QuartermasterInboxView } from '../../types'
-import { NO_ROUND_DUE_NOW, WHAT_REVIEW_BUTTONS_DO, WHAT_ROUND_BUTTONS_DO, reviewRowSentence, roundRowSentence } from '../offer-words'
+import {
+  NO_ROUND_DUE_NOW,
+  ROUND_EXPLAINED,
+  RUN_THE_ROUND,
+  WHAT_REVIEW_BUTTONS_DO,
+  WHAT_ROUND_LATER_DOES,
+  reviewRowSentence,
+  roundRowSentence,
+} from '../offer-words'
 import { NOTHING_TO_OFFER, hasSomethingToOffer } from '../round-due'
 import type { ChangeToReview, Offer, RoundEvidence } from '../round-due'
+import { ageLine, insightsRowLabel, isThin, thinLine } from '../insights'
+import type { Insights } from '../insights'
+import { BETTER_HEADING, BETTER_HINT, INSIGHTS_HEADING, LOOK_AGAIN_DOES, changedSection, factSections, offerHint } from './insights-words'
+import type { FactLine, FactSection } from './insights-words'
 
 export type InboxElements = Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Input' | 'Markdown'>
 
@@ -53,6 +65,8 @@ export type InboxActions = RoundOfferActions & {
   notNow: (fingerprint: string) => void
   never: (fingerprint: string) => void
   back: () => void
+  showInsights: () => void
+  lookAgain: () => void
 }
 
 export type InboxContent = {
@@ -65,6 +79,9 @@ export type InboxContent = {
   reason?: ReasonInTheField
   /** The whole command behind an approval candidate's label, which only the person sees. */
   wholeCommands?: ReadonlyMap<string, string>
+  /** The last look at how the work went, read from its file, and the clock that says how old it is. */
+  insights?: Insights
+  now?: number
 }
 
 const NO_COMMANDS: ReadonlyMap<string, string> = new Map()
@@ -100,21 +117,36 @@ const setAsideRow = ({ Text }: InboxElements, card: ProposalCard, records: Recor
 
 const roundButtons = ({ Box, Button }: Pick<InboxElements, 'Box' | 'Button'>, actions: RoundOfferActions) => (
   <Box key="round-answers" flexDirection="row" flexWrap="wrap" columnGap={1}>
-    <Button key="run-round" variant="primary" onPress={actions.runRound}>Run a round</Button>
+    <Button key="run-round" variant="primary" onPress={actions.runRound}>{RUN_THE_ROUND}</Button>
     <Button key="round-later" onPress={actions.later}>Later</Button>
   </Box>
 )
 
-const roundSection = (elements: InboxElements, round: RoundEvidence | undefined, actions: RoundOfferActions) => {
+const hintLine = ({ Text }: Pick<InboxElements, 'Text'>, hint: string) => (hint === '' ? null : <Text key="round-hint">{hint}</Text>)
+
+/** What a round is, what piled up and, from the last look, one line that makes it concrete; then the buttons. */
+const roundOffer = (elements: Pick<InboxElements, 'Box' | 'Text' | 'Button'>, round: RoundEvidence, hint: string, actions: RoundOfferActions) => {
+  const { Text } = elements
+
+  return [
+    <Text key="round-explained">{ROUND_EXPLAINED}</Text>,
+    <Text key="round-counts">{roundRowSentence(round)}</Text>,
+    hintLine(elements, hint),
+    roundButtons(elements, actions),
+    <Text key="round-later-does" dimColor>
+      {WHAT_ROUND_LATER_DOES}
+    </Text>,
+  ]
+}
+
+const roundSection = (elements: InboxElements, round: RoundEvidence | undefined, hint: string, actions: RoundOfferActions) => {
   const { Box, Text } = elements
   if (round === undefined) return null
 
   return (
     <Box key="round" flexDirection="column" marginBottom={1}>
       <Text bold>{ROUND_HEADING}</Text>
-      <Text>{roundRowSentence(round)}</Text>
-      {roundButtons(elements, actions)}
-      <Text dimColor>{WHAT_ROUND_BUTTONS_DO}</Text>
+      {roundOffer(elements, round, hint, actions)}
     </Box>
   )
 }
@@ -138,23 +170,32 @@ const reviewSection = (elements: InboxElements, reviews: readonly ChangeToReview
   )
 }
 
-/** The row placed in the transcript at a pause: the two numbers and the buttons, then what was answered. */
+/** The row placed in the transcript at a pause: what a round is, the counts and the buttons, then what was answered. */
 export const roundOfferRow = (
   elements: Pick<InboxElements, 'Box' | 'Text' | 'Button'>,
   round: RoundEvidence | undefined,
   answered: string,
   actions: RoundOfferActions,
+  hint = '',
 ) => {
   const { Box, Text } = elements
   if (answered !== '' || round === undefined) return <Text dimColor>{`Quartermaster: ${answered === '' ? NO_ROUND_DUE_NOW : answered}`}</Text>
 
   return (
     <Box flexDirection="column">
-      <Text>{`Quartermaster: a round is due. ${roundRowSentence(round)}`}</Text>
-      {roundButtons(elements, actions)}
+      <Text bold>{`Quartermaster: ${ROUND_HEADING.toLowerCase()}`}</Text>
+      {roundOffer(elements, round, hint, actions)}
     </Box>
   )
 }
+
+const insightsRow = ({ Box, Button }: InboxElements, content: InboxContent, actions: InboxActions) => (
+  <Box key="insights-row" flexDirection="column" marginTop={1}>
+    <Button key="insights" plain onPress={content.insights === undefined ? actions.lookAgain : actions.showInsights}>
+      {insightsRowLabel(content.insights, content.now ?? Date.now())}
+    </Button>
+  </Box>
+)
 
 export const inboxList = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
   const { Box, Text } = elements
@@ -170,12 +211,77 @@ export const inboxList = (elements: InboxElements, content: InboxContent, action
     <Box flexDirection="column">
       {problemLine(elements, content.problem)}
       {isEmpty && <Text dimColor>{NOTHING_TO_SHOW}</Text>}
-      {roundSection(elements, offer.round, actions)}
+      {roundSection(elements, offer.round, offerHint(content.insights), actions)}
       {reviewSection(elements, offer.reviews, actions)}
       {section(elements, WAITING_HEADING, waiting)}
       {section(elements, SET_ASIDE_HEADING, setAside)}
       {section(elements, NOTICED_HEADING, noticed)}
       {noticed.length > 0 && <Text dimColor>{NOTICED_HINT}</Text>}
+      {insightsRow(elements, content, actions)}
+    </Box>
+  )
+}
+
+const factLine = ({ Text }: InboxElements, line: FactLine, key: string) => (
+  <Text key={key} bold={line.style === 'bold'} dimColor={line.style === 'dim'}>
+    {line.text}
+  </Text>
+)
+
+const factSection = (elements: InboxElements, drawn: FactSection) => {
+  const { Box, Text } = elements
+
+  return (
+    <Box key={drawn.heading} flexDirection="column" marginTop={1}>
+      <Text bold>{drawn.heading}</Text>
+      {drawn.lines.map((line, index) => factLine(elements, line, `${drawn.heading}-${index}`))}
+    </Box>
+  )
+}
+
+const betterSection = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
+  const { Box, Text } = elements
+  const waiting = proposalsInSight(content.records).map(card => proposalRow(elements, card, actions))
+  const noticed = noticedCandidates(content.candidates, content.records).map(candidate =>
+    candidateRow(elements, candidate, actions, content.wholeCommands ?? NO_COMMANDS),
+  )
+  if (waiting.length + noticed.length === 0) return null
+
+  return (
+    <Box key="better" flexDirection="column" marginTop={1}>
+      <Text bold>{BETTER_HEADING}</Text>
+      {waiting}
+      {noticed}
+      <Text dimColor>{BETTER_HINT}</Text>
+    </Box>
+  )
+}
+
+const insightsAnswers = ({ Box, Button }: InboxElements, actions: InboxActions) => (
+  <Box key="insights-answers" flexDirection="row" flexWrap="wrap" columnGap={1}>
+    <Button key="look-again" variant="primary" onPress={actions.lookAgain}>
+      Look again
+    </Button>
+    <Button key="back" hotkey="b" role="dismiss" onPress={actions.back}>
+      Back
+    </Button>
+  </Box>
+)
+
+/** How the work went: the loop first (what would help, what changed and whether it helped), then the facts behind it. */
+export const insightsView = (elements: InboxElements, insights: Insights, content: InboxContent, actions: InboxActions) => {
+  const { Box, Text } = elements
+  const sections = [...changedSection(content.records.proposals, content.records.rejected), ...factSections(insights)]
+
+  return (
+    <Box flexDirection="column">
+      <Text bold>{INSIGHTS_HEADING}</Text>
+      <Text dimColor>{ageLine(insights, content.now ?? Date.now())}</Text>
+      {isThin(insights) && <Text key="thin">{thinLine(insights)}</Text>}
+      {insightsAnswers(elements, actions)}
+      <Text dimColor>{LOOK_AGAIN_DOES}</Text>
+      {betterSection(elements, content, actions)}
+      {sections.map(drawn => factSection(elements, drawn))}
     </Box>
   )
 }
@@ -282,6 +388,7 @@ export const candidateDetail = (elements: InboxElements, candidate: Candidate, a
 
 /** A detail whose record has gone (applied, rejected elsewhere) falls back to the list. */
 export const inboxPane = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
+  if (content.view.insights === true && content.insights !== undefined) return insightsView(elements, content.insights, content, actions)
   const card = content.records.proposals.find(proposal => proposal.id === content.view.proposal)
   if (card !== undefined) return proposalDetail(elements, card, content.candidates, actions, content.problem, content.reason)
   const candidate = content.candidates.find(noticed => noticed.fingerprint === content.view.candidate)

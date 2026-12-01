@@ -21,6 +21,7 @@ The **board** is Sidequest's list of work in a project. Each piece of work on it
 | Quartermaster's records, `.claude/quartermaster/` | **Personal.** The folder has its own `.gitignore`. | Delete that file to share what was tried, kept and rejected. |
 | Quartermaster's evidence, in your home folder | **Personal.** Never in the repository. | Nothing to change. |
 | Rules and the codebase map, `.claude/rules/` | **Shared.** Committed like code. | They work for teammates with no plugin installed. |
+| The map's checks on this machine, `.claude/codebase-mapper/` | **Personal.** The folder has its own `.gitignore`. | Nothing to change: a check that changed no card needs no commit. |
 | Your plugin choices, `.claude/settings.local.json` | **Personal.** Not committed. | See below. |
 | The team's plugin choices, `.claude/settings.json` | **Shared.** Committed. | A team decision. |
 
@@ -152,9 +153,15 @@ The reviewer can only read. It answers pass or hold. A pass runs the check in a 
 
 The map is plain files under `.claude/rules/`. Commit it and everyone gets it, with or without the plugin.
 
-**Who keeps a card up?** Whoever changes an area updates that area's card in the same change, the way they would update a test. The card is loaded while they work there, so it is right next to the code.
+**Who keeps a card up?** The session that works in an area. The index's last line tells every session to check the card against its diff, correct only a line that no longer holds and move its stamp in the same commit as the change. A card that still holds stays as it is, so nothing is committed for a check that found nothing.
+
+**What does a teammate without the plugin see?** Nothing changes for them. The cards are plain rules, loaded when they touch an area, and the index's line applies to their sessions too. They get no line about changed areas, and neither does anyone with the plugin.
+
+**What does Claude Code ask?** In the default permission mode it asks before a file under `.claude/` is edited, so whoever is at the keyboard is asked when a card is corrected. A check that changed nothing asks nothing.
 
 **What forces it?** Nothing. No hook holds up a commit over a changed card. A card nobody kept up stays a few commits behind until someone works there again.
+
+**Can a job keep it up instead?** Yes, for a team where cards keep colliding or few people run the plugin: a scheduled job runs the refresh on a clean checkout and opens one pull request with the cards it corrected. The [plugin's README](https://github.com/Eigenwise/eigenwise-toolshed/tree/main/plugins/codebase-mapper#keeping-the-map-current-from-ci) has the workflow, how it signs in and why it needs the whole history.
 
 **Review and conflicts.** A card change shows in the diff beside the code it describes. One file per area keeps conflicts small.
 
