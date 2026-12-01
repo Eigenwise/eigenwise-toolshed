@@ -2,7 +2,9 @@ import type { CommandRunResult, EngineInterface, Hook, On } from 'claude-code'
 
 import { runProposalOperation } from '../proposal-tool'
 import type { Workspace } from '../proposal-tool'
-import { addRejections, changeRoundRecord, forgetStoredProposals, readImpressions, readProposals, readRejections, recordImpression } from '../store'
+import { addRejections, changeRoundRecord, forgetStoredProposals, readImpressions, readInsights, readProposals, readRejections, recordImpression } from '../store'
+import type { Insights } from '../insights'
+import { insightsText, offerHint } from './insights-words'
 import { NOTHING_TO_OFFER, laterSilenceEndsOn, withLater, withRoundStarted } from '../round-due'
 import type { Offer, RoundEvidence } from '../round-due'
 import { REVIEW_SKILL, ROUND_SKILL, ROUND_STARTED_ANSWER, dueInWords, laterAnswer, offerStatus, roundToast } from '../offer-words'
@@ -70,6 +72,17 @@ let wholeCommands: ReadonlyMap<string, string> = new Map()
 export function showWholeCommandsInPane(commands: ReadonlyMap<string, string>): void {
   wholeCommands = commands
 }
+
+// The last look at how the work went, read from its file when the pane opens or the view is asked for, never per tool call.
+let lastLook: Insights | undefined
+
+async function readLastLook($: EngineInterface): Promise<Insights | undefined> {
+  lastLook = await readInsights(filesOf($), await $.session.cwd()).catch(() => undefined)
+
+  return lastLook
+}
+
+export const INSIGHTS_SKILL = 'quartermaster:insights'
 
 function waitEndDays(fingerprints: readonly string[], impressions: readonly Impression[]): Record<string, string> {
   const days = fingerprints.map(fingerprint => [fingerprint, waitEndsOn(fingerprint, impressions)] as const)
@@ -288,6 +301,12 @@ async function offerLater($: EngineInterface): Promise<void> {
   await answerOffer($, () => NOTHING_TO_OFFER, laterAnswer(laterSilenceEndsOn(record)))
 }
 
+async function showInsightsView($: EngineInterface): Promise<void> {
+  await readLastLook($)
+  await $.state.set(pressProblemRef, '')
+  await $.state.set(viewRef, { insights: true })
+}
+
 function roundOfferActionsFor($: EngineInterface): RoundOfferActions {
   return {
     runRound: () => void runRound($).catch(error => $.ui.toast(`Quartermaster could not start the round: ${errorText(error)}`)),
@@ -322,6 +341,8 @@ function actionsFor($: EngineInterface): InboxActions {
     notNow: fingerprint => void notNow($, fingerprint),
     never: fingerprint => void neverHere($, fingerprint),
     back: () => void $.state.set(pressProblemRef, '').then(() => $.state.set(viewRef, {})),
+    showInsights: () => void showInsightsView($),
+    lookAgain: () => void runSkill($, { command: INSIGHTS_SKILL, args: '' }),
   }
 }
 
@@ -329,9 +350,10 @@ function actionsFor($: EngineInterface): InboxActions {
 export async function startInbox($: EngineInterface): Promise<void> {
   await $.command.register({
     name: 'quartermaster',
-    description: "Quartermaster's suggested fixes for you to answer, and what it noticed in this project",
+    description: "Quartermaster's suggested fixes for you to answer, what it noticed in this project, and how the work went",
     immediate: true,
   })
+  await readLastLook($)
   await refreshRecords($)
 }
 
@@ -345,12 +367,28 @@ async function openInbox($: EngineInterface): Promise<CommandRunResult> {
   await $.state.set(viewRef, {})
   await $.state.set(pressProblemRef, '')
   forgetStoredProposals()
+  await readLastLook($)
   const records = await refreshRecords($)
   const opened = await $.ui.open({ id: PANE, title: 'Quartermaster' }).catch(() => undefined)
 
   const candidates = await currentCandidates($)
 
   return opened?.isPlaced === true ? {} : { text: inboxText(records, candidates, projectNameOf(await $.session.cwd()), dueInWords(await currentOffer($))) }
+}
+
+const NO_LOOK_YET =
+  'There is no look at how the work went yet: run the plugin script scripts/insights-summary.mjs first, as the insights skill says.'
+
+/** Opens the pane on How the work went, for the insights skill; the same in text where no pane can be placed. */
+export async function showInsights($: EngineInterface): Promise<string> {
+  const insights = await readLastLook($)
+  if (insights === undefined) return NO_LOOK_YET
+  const records = await refreshRecords($)
+  await $.state.set(viewRef, { insights: true })
+  const text = insightsText(insights, records, await currentCandidates($), await $.clock.now())
+  const opened = await $.ui.open({ id: PANE, title: 'Quartermaster' }).catch(() => undefined)
+
+  return opened?.isPlaced === true ? `Opened How the work went in the /quartermaster pane. It shows:\n\n${text}` : `No pane could be placed here, so show the person this:\n\n${text}`
 }
 
 /** The /quartermaster command and the inbox pane. */
@@ -368,6 +406,8 @@ export const registerViews = (on: On): void => {
       problem: (await $.state.get(pressProblemRef)).value ?? '',
       reason: await reasonInTheField($),
       wholeCommands,
+      insights: lastLook,
+      now: await $.clock.now(),
     }
 
     return inboxPane($.ui.resolve(e), content, actionsFor($))
@@ -377,6 +417,6 @@ export const registerViews = (on: On): void => {
     if (e.props.plugin !== 'quartermaster' || e.props.id !== PAUSE_ROW) return next(e)
     const answered = (await $.state.get(pauseAnswerRef)).value ?? ''
 
-    return roundOfferRow($.ui.resolve(e), (await currentOffer($)).round, answered, roundOfferActionsFor($))
+    return roundOfferRow($.ui.resolve(e), (await currentOffer($)).round, answered, roundOfferActionsFor($), offerHint(lastLook))
   }).catch(($, e, next) => next(e))
 }

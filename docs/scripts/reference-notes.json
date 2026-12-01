@@ -59,6 +59,12 @@
         "proof": "quartermaster/changes"
       },
       {
+        "path": ".claude/quartermaster/insights.json",
+        "what": "The last look at how the work went: the window, the heaviest sessions, goals never met, areas, what got in the way, what is used. Written by `/quartermaster:insights`, read by the pane.",
+        "shared": "Personal by default.",
+        "proof": "insights.json"
+      },
+      {
         "path": ".claude/quartermaster/rejected.md",
         "what": "What you said no to, with your reason. Never proposed again.",
         "shared": "Personal by default.",
@@ -95,6 +101,12 @@
         "what": "Guidance a person wrote in an older map, such as a style guide or a how-to, kept in its own words with `paths` frontmatter. Written only when an older map held some. Refresh never touches it.",
         "shared": "Committed like code.",
         "proof": ".claude/rules/guides/<name>.md"
+      },
+      {
+        "path": ".claude/codebase-mapper/checked.json",
+        "what": "Cards a session checked against their diff and found still true, with the commit each check went up to. The map counts changes from the later of a card's stamp and this record, so a check that changed nothing needs no commit.",
+        "shared": "Personal. The folder has its own `.gitignore`.",
+        "proof": "checked.json"
       }
     ],
     "live-rules": [
@@ -149,6 +161,14 @@
         "what": "The mining pass of every round: what your past sessions were for (titles, opening asks, goals, corrections, clipped) and where they hit friction. Prints one JSON object under 24 KB, on this machine only, never whole prompts or file contents."
       },
       {
+        "file": "scripts/catalog.mjs",
+        "what": "Searches the plugins in every marketplace added on this machine for a few generic capability words and prints the best matches as bounded JSON with the install command. `--installed` lists what is installed. Local files only, writes nothing."
+      },
+      {
+        "file": "scripts/insights-summary.mjs",
+        "what": "Runs the mining and writes `.claude/quartermaster/insights.json`, the small summary How the work went in `/quartermaster` draws. Numbers, names and a clipped, masked quote; on this machine only. `--all-projects` for every project."
+      },
+      {
         "file": "scripts/inspect-facts.mjs",
         "what": "The facts behind `inspect`: this project's plugin rows, and cancelled hooks in the newest transcript."
       },
@@ -180,7 +200,7 @@
     "codebase-mapper": [
       {
         "file": "scripts/map-status.mjs",
-        "what": "Says which map cards changed since their last check and the diff command to check each. `--line` prints one line, the default is JSON."
+        "what": "Says which map cards changed since their last check, counted from the later of the card's stamp and a check recorded on this machine, and the diff command to check each. `--line` prints a one-line summary, the default is JSON."
       }
     ],
     "live-rules": [

@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 export const CARD_DIRECTORY = ".claude/rules/map";
 export const INDEX_FILE = ".claude/rules/codebase-map.md";
 export const CARD_BYTE_LIMIT = 2560;
+export const CHECK_RECORD_FILE = ".claude/codebase-mapper/checked.json";
 // Git takes no abbreviation of a commit id shorter than four characters, and a SHA-256 id has 64.
 const COMMIT_ID_SHAPE = /^[0-9a-f]{4,64}$/i;
 const BRACE_ALTERNATIVES = /\{([^{}]*,[^{}]*)\}/;
@@ -261,8 +262,23 @@ function countingBase(root, fileName, verifiedAt, standing) {
   return stamped ? { sha: stamped, source: "card-commit" } : null;
 }
 
-function countCardCommits(root, fileName, { verifiedAt, standing }, paths) {
-  const base = paths.length > 0 ? countingBase(root, fileName, verifiedAt, standing) : null;
+// Seen: a person asked three days running why his map was behind, and the only way to say "checked, still true" was a
+// one-line pull request moving stamps on cards that were right. So a session that checked a card and changed nothing
+// records the commit it checked up to on this machine, and the count starts from whichever is later in history.
+// A recorded commit this history does not hold says nothing, and a stamp moved past it wins.
+function isCommitId(value) {
+  return typeof value === "string" && COMMIT_ID_SHAPE.test(value);
+}
+
+function laterOfStampAndCheck(root, base, checkedUpTo) {
+  if (!base || !isCommitId(checkedUpTo)) return base;
+  const isLaterOnThisHistory = isAncestor(root, base.sha, checkedUpTo) && isAncestor(root, checkedUpTo, "HEAD");
+  return isLaterOnThisHistory ? { sha: checkedUpTo, source: "checked-here" } : base;
+}
+
+function countCardCommits(root, fileName, { verifiedAt, standing, checkedUpTo }, paths) {
+  const stampBase = paths.length > 0 ? countingBase(root, fileName, verifiedAt, standing) : null;
+  const base = laterOfStampAndCheck(root, stampBase, checkedUpTo);
   const commits = base ? countCommitsSince(root, fileName, base.sha, paths) : null;
   return { commits, countedFrom: commits === null ? null : base.source, since: commits > 0 ? base.sha : null };
 }
@@ -284,12 +300,13 @@ export function cardSize(text) {
   return Buffer.byteLength(text.replace(/\r\n/g, "\n"), "utf8");
 }
 
-export function assessCard(root, fileName) {
+export function assessCard(root, fileName, checks = readChecks(root)) {
   const text = readFileSync(join(root, CARD_DIRECTORY, fileName), "utf8");
   const { paths: declaredPaths, verifiedAt } = parseCard(text);
   const { loadable: paths, neverLoaded } = classifyPatterns(declaredPaths);
   const standing = stampStanding(root, verifiedAt);
-  const { commits, countedFrom, since } = countCardCommits(root, fileName, { verifiedAt, standing }, paths);
+  const checkedUpTo = Object.hasOwn(checks, fileName) ? checks[fileName] : null;
+  const { commits, countedFrom, since } = countCardCommits(root, fileName, { verifiedAt, standing, checkedUpTo }, paths);
   return {
     card: fileName,
     status: commits === 0 ? "fresh" : "stale",
@@ -302,6 +319,17 @@ export function assessCard(root, fileName) {
     neverLoaded,
     oversize: cardSize(text) > CARD_BYTE_LIMIT,
   };
+}
+
+/** What this machine recorded as checked and still true: card file name to the commit the check went up to. */
+export function readChecks(root) {
+  try {
+    const record = JSON.parse(readFileSync(join(root, CHECK_RECORD_FILE), "utf8"));
+    const checkedUpTo = record?.checkedUpTo;
+    return typeof checkedUpTo === "object" && checkedUpTo !== null ? checkedUpTo : {};
+  } catch {
+    return {};
+  }
 }
 
 export function listCardFiles(root) {
@@ -331,7 +359,8 @@ export function formatLine({ total, changed, ...findings }) {
 }
 
 export function mapStatus(root) {
-  const cards = listCardFiles(root).map((fileName) => assessCard(root, fileName));
+  const checks = readChecks(root);
+  const cards = listCardFiles(root).map((fileName) => assessCard(root, fileName, checks));
   const changed = cards.filter((card) => card.commits > 0).length;
   const unusable = cards.filter((card) => card.status === "stale" && !(card.commits > 0)).length;
   const counts = {

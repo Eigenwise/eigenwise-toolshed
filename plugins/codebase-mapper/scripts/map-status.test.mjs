@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   CARD_BYTE_LIMIT,
+  CHECK_RECORD_FILE,
   cardPathspec,
   cardSize,
   expandBraces,
@@ -733,7 +734,7 @@ describe("the size limit and the line about hand edits, as the skills and the RE
   const read = (relativePath) => readFileSync(join(pluginFolder, relativePath), "utf8");
   const limitInWords = `${CARD_BYTE_LIMIT / 1024} KB`;
   const handEditLine =
-    "Changing an area, or editing its card in `.claude/rules/map/` by hand: check the card against `git diff <verified-at> -- <its paths>`, fix any line that no longer holds, then set `verified-at` to `git rev-parse HEAD` and keep it under 2.5 KB; never move it on a card nobody checked.";
+    "Working in an area that has a card in `.claude/rules/map/`, or editing that card by hand: check the card against `git diff <verified-at> -- <its paths>` yourself, never asking the person; correct only a line that no longer holds and set `verified-at` to `git rev-parse HEAD` in the same commit as your change, under 2.5 KB; leave a card that still holds as it is (the codebase-mapper plugin's `record_check` tool records that check on this machine); never stamp a card nobody checked.";
 
   test("both skills and the README name the script's limit and no other", () => {
     for (const page of ["skills/map/SKILL.md", "skills/refresh/SKILL.md", "README.md"]) {
@@ -743,7 +744,10 @@ describe("the size limit and the line about hand edits, as the skills and the RE
   });
 
   test("both skills carry the index's line about hand edits word for word", () => {
-    assert.ok(handEditLine.includes(`keep it under ${limitInWords}`));
+    assert.ok(handEditLine.includes(`under ${limitInWords}`));
+    assert.ok(handEditLine.includes("never asking the person"));
+    assert.ok(handEditLine.includes("in the same commit as your change"));
+    assert.ok(handEditLine.includes("`record_check`"));
     for (const page of ["skills/map/SKILL.md", "skills/refresh/SKILL.md"]) assert.ok(read(page).includes(handEditLine), page);
   });
 });
@@ -1053,5 +1057,74 @@ describe("the words a person and the session read", () => {
     for (const page of ["plugins/codebase-mapper/skills/map/SKILL.md", "plugins/codebase-mapper/skills/refresh/SKILL.md", "docs/src/content/docs/why/codebase-mapper.mdx"]) {
       assert.match(read(page), /nobody checked|never (move|stamp)/i, page);
     }
+  });
+});
+
+describe("a check recorded on this machine", () => {
+  let repository;
+  let stampedAt;
+  let checkedAt;
+  const recordChecks = (checkedUpTo) => repository.writeIn(CHECK_RECORD_FILE, JSON.stringify({ checkedUpTo }));
+  const card = (verifiedAt) => `---\npaths:\n  - "src/app/**"\nverified-at: ${verifiedAt}\n---\nBody.\n`;
+
+  before(() => {
+    repository = openScratchRepository("map-status-checked-here-");
+    repository.writeIn("src/app/main.ts", "one\n");
+    stampedAt = repository.commitAll("code");
+    repository.writeIn(".claude/rules/codebase-map.md", "# Map\n");
+    repository.writeIn(".claude/rules/map/app.md", card(stampedAt));
+    repository.writeIn(`${CHECK_RECORD_FILE.replace(/[^/]+$/, "")}.gitignore`, "*\n");
+    repository.commitAll("map");
+    repository.writeIn("src/app/main.ts", "two\n");
+    checkedAt = repository.commitAll("first change");
+  });
+
+  after(() => rmSync(repository.root, { recursive: true, force: true }));
+
+  test("counts from the recorded commit when it is later than the stamp", () => {
+    recordChecks({ "app.md": checkedAt });
+    assert.equal(repository.cardNamed("app").commits, 0);
+    repository.writeIn("src/app/main.ts", "three\n");
+    repository.commitAll("second change");
+    const app = repository.cardNamed("app");
+    assert.equal(app.commits, 1);
+    assert.equal(app.countedFrom, "checked-here");
+    assert.equal(app.since, checkedAt);
+    assert.ok(app.diffCommand.startsWith(`git diff ${checkedAt}..HEAD`), app.diffCommand);
+  });
+
+  test("a recorded commit the repository does not hold is ignored", () => {
+    recordChecks({ "app.md": "f".repeat(40) });
+    assert.equal(repository.cardNamed("app").countedFrom, "verified-at");
+    assert.equal(repository.cardNamed("app").commits, 2);
+  });
+
+  test("a recorded commit on another branch is ignored", () => {
+    repository.git("checkout", "-q", "-b", "elsewhere");
+    repository.writeIn("src/app/main.ts", "elsewhere\n");
+    const elsewhere = repository.commitAll("on another branch");
+    repository.git("checkout", "-q", "-");
+    recordChecks({ "app.md": elsewhere });
+    assert.equal(repository.cardNamed("app").countedFrom, "verified-at");
+  });
+
+  test("a record that is no record counts from the stamp", () => {
+    repository.writeIn(CHECK_RECORD_FILE, "not json");
+    assert.equal(repository.cardNamed("app").commits, 2);
+    recordChecks(["app.md"]);
+    assert.equal(repository.cardNamed("app").commits, 2);
+  });
+
+  test("a corrected card whose stamp moved needs no record, and an older record does not undo the stamp", () => {
+    repository.writeIn(".claude/rules/map/app.md", card(repository.git("rev-parse", "HEAD")));
+    recordChecks({ "app.md": checkedAt });
+    const app = repository.cardNamed("app");
+    assert.equal(app.commits, 0);
+    assert.equal(app.countedFrom, "verified-at");
+  });
+
+  test("the record's folder keeps itself out of git", () => {
+    assert.equal(repository.git("status", "--porcelain", "--", ".claude/codebase-mapper"), "");
+    assert.equal(repository.git("check-ignore", CHECK_RECORD_FILE), CHECK_RECORD_FILE);
   });
 });

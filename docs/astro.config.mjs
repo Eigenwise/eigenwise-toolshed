@@ -65,6 +65,7 @@ export default defineConfig({
                 { label: 'Outfit: set up a project', link: '/why/quartermaster/outfit/' },
                 { label: 'Resupply: one change at a time', link: '/why/quartermaster/resupply/' },
                 { label: 'Review: did it help?', link: '/why/quartermaster/review/' },
+                { label: 'How the work went', link: '/why/quartermaster/insights/' },
                 { label: 'Inspect: is it working?', link: '/why/quartermaster/inspect/' },
                 { label: 'Where it stops', link: '/why/quartermaster/boundaries/' },
               ],

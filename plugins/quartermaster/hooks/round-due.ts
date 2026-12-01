@@ -33,7 +33,10 @@ export const NO_ROUND_YET: RoundRecord = { latersInARow: 0 }
 /** Each session's main-turn end times, by the session's tag. */
 export type SessionTurns = ReadonlyMap<string, readonly string[]>
 
-export type RoundEvidence = { sessions: number; friction: number; hasRoundOnRecord: boolean }
+export type InTheWay = { blocked: number; corrections: number; interrupts: number }
+
+/** `inTheWay` is absent in an offer published by an older build. */
+export type RoundEvidence = { sessions: number; friction: number; inTheWay?: InTheWay; hasRoundOnRecord: boolean }
 
 /** An applied change that came from a candidate, with when its change record was made. */
 export type AppliedChange = { id: string; title: string; landedAt: string }
@@ -76,9 +79,20 @@ const FRICTION_KINDS: readonly string[] = ['denial', 'correction', 'interrupt']
 export const frictionSince = (events: readonly SensedEvent[], since: string | undefined): number =>
   events.filter(event => FRICTION_KINDS.includes(event.kind) && isAfter(event.at, since)).length
 
+const countOfKindSince = (events: readonly SensedEvent[], kind: string, since: string | undefined): number =>
+  events.filter(event => event.kind === kind && isAfter(event.at, since)).length
+
+/** The same friction split by kind, so the offer can say what got in the way. They add up to `friction`. */
+export const inTheWaySince = (events: readonly SensedEvent[], since: string | undefined): InTheWay => ({
+  blocked: countOfKindSince(events, 'denial', since),
+  corrections: countOfKindSince(events, 'correction', since),
+  interrupts: countOfKindSince(events, 'interrupt', since),
+})
+
 export const roundEvidence = (events: readonly SensedEvent[], turns: SessionTurns, record: RoundRecord): RoundEvidence => ({
   sessions: sessionsWorkedInSince(turns, record.lastRoundAt),
   friction: frictionSince(events, record.lastRoundAt),
+  inTheWay: inTheWaySince(events, record.lastRoundAt),
   hasRoundOnRecord: record.lastRoundAt !== undefined,
 })
 

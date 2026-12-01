@@ -40,7 +40,7 @@ Ask each as one question with your recommendation first, worded so "yes" accepts
 
 ## 4. Record and act
 
-Add the verdict and the counts it rests on to the proposal body with `operation: update`. Silence is recorded as silence, never as a keep.
+Add the verdict and the counts it rests on to the proposal body with `operation: update`, as a section `## Review, <day>` that ends in the line `Verdict: keep.`, `Verdict: improve.` or `Verdict: roll back.`: How the work went in `/quartermaster` reads that line. Silence is recorded as silence, never as a keep.
 
 - **keep**: move it to `useful` if it is not there yet.
 - **improve**: draft one new proposal (usually `skill-improvement`) on the same target, with the evidence of the change it improves, or, when that has no fingerprint, one of its own as the resupply skill's step 4 says, so it is reviewed in its turn. It goes to `/quartermaster` like any other.

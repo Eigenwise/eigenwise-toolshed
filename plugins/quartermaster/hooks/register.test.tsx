@@ -661,6 +661,7 @@ test('every operation of both tools answers with a result the host accepts', asy
     await proposal({ operation: 'rollback', id: 'P-0001' }),
     await proposal({ operation: 'round-later' }),
     await proposal({ operation: 'round-started' }),
+    await proposal({ operation: 'show-insights' }),
   ]
 
   const operations = PROPOSAL_TOOL.inputSchema.properties.operation.enum.map(operation => `proposal:${operation}`)
@@ -965,7 +966,7 @@ const seedWorkedSessions = (count: number) => (files: Map<string, string>): void
 
 const DUE_LINE =
   'Quartermaster: an improvement round is due in this project: 4 sessions worked in and 0 friction events in the last 30 days, with no round on record (friction is permission denials, corrections and interrupts), and nothing was analysed yet. ' +
-  'The person is shown the round with Run a round and Later at the pause (a note pointing at /quartermaster where no row can be placed) and in /quartermaster, so do not ask about it in words. ' +
+  'The person is shown the round with Run the round and Later at the pause (a note pointing at /quartermaster where no row can be placed) and in /quartermaster, so do not ask about it in words. ' +
   'Act only when they answer in words or bring it up: on a yes, run /quartermaster:resupply for the round. ' +
   "On a no, record it with the proposal tool's round-later, which backs the offer off. If they say nothing about it, record nothing."
 

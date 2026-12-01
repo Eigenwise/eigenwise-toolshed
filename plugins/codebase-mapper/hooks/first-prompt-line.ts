@@ -1,48 +1,33 @@
 import type { PromptSubmitInput } from 'claude-code'
 
-import type { CardStatus, MapStatus } from './stale-line'
+import { RECORD_CHECK_TOOL } from './check-record'
+import { hasChangesSinceLastCheck, namedAreas, quotedAreaName } from './person-line'
+import type { CardStatus, MapStatus } from './person-line'
 
-const AREAS_NAMED = 3
-const LONGEST_AREA_NAME = 40
+const COMMIT_ID_SHAPE = /^[0-9a-f]{4,64}$/i
+const SHOWN_COMMIT_LENGTH = 12
 
-// A card's file name is text from the repository, which anyone could have written: it goes in only cut short, on one
-// line and as a JSON string, so nothing in it can read as an instruction.
-const quotedAreaName = (cardFileName: string): string => {
-  const name = cardFileName.replace(/\.md$/, '').replace(/\s+/g, ' ').trim()
+// The commit each count starts from goes in the line, so the session diffs with git alone: running the status script
+// is a shell command a person in the default mode would be asked about.
+const areaWithItsStart = (card: CardStatus): string =>
+  typeof card.since === 'string' && COMMIT_ID_SHAPE.test(card.since)
+    ? `${quotedAreaName(card.card)} from ${card.since.slice(0, SHOWN_COMMIT_LENGTH)}`
+    : quotedAreaName(card.card)
 
-  return JSON.stringify(name.length > LONGEST_AREA_NAME ? `${name.slice(0, LONGEST_AREA_NAME)}...` : name)
-}
-
-const namedAreas = (cardFileNames: readonly string[], statusScript: string): string => {
-  const named = cardFileNames.slice(0, AREAS_NAMED).map(quotedAreaName).join(', ')
-  const more = cardFileNames.length - AREAS_NAMED
-
-  return more > 0 ? `${named} and ${more} more (node "${statusScript}" lists them all)` : named
-}
-
-const hasChangesSinceLastCheck = (card: CardStatus): boolean => card.status === 'stale' && (card.commits ?? 0) > 0
-
-const cannotBeChecked = (card: CardStatus): boolean => card.status === 'stale' && !hasChangesSinceLastCheck(card)
-
-const uncheckableSentence = (cardFileNames: readonly string[], statusScript: string): string =>
-  cardFileNames.length === 0 ? '' : `These cards have no usable stamp or paths and cannot be checked until that is fixed: ${namedAreas(cardFileNames, statusScript)}.`
-
-const changedSentence = (cardFileNames: readonly string[], statusScript: string): string =>
-  cardFileNames.length === 0
-    ? ''
-    : `The code under these areas changed since their cards were last checked: ${namedAreas(cardFileNames, statusScript)}. ` +
-      'The cards may still be true. Before you work in one of them, you can offer the person /codebase-mapper:refresh, which checks each card against its diff.'
-
-/** The one line the session reads beside the person's prompt, or nothing when no area changed and no card is unusable. */
+// The owner, on 2026-12-01: the map keeps itself current, nobody is asked. Every session with changed areas reads this
+// line, so it stays short; what a session does to an area it changes itself is in the index every session loads.
+/** The one line the session reads beside the person's prompt, or nothing when no area changed since its card's last check. */
 export const changedAreasLine = (status: MapStatus | undefined, statusScript: string): string | undefined => {
-  const cards = status?.cards ?? []
-  const changed = cards.filter(hasChangesSinceLastCheck).map(card => card.card)
-  const uncheckable = cards.filter(cannotBeChecked).map(card => card.card)
-  if (changed.length === 0 && uncheckable.length === 0) return undefined
+  const changed = (status?.cards ?? []).filter(hasChangesSinceLastCheck)
+  if (changed.length === 0) return undefined
+  const areas = namedAreas(changed, areaWithItsStart, count => `and ${count} more (node "${statusScript}" lists them)`)
 
-  const sentences = [changedSentence(changed, statusScript), uncheckableSentence(uncheckable, statusScript)].filter(sentence => sentence !== '')
-
-  return `Codebase map: ${sentences.join(' ')}`
+  return (
+    `Codebase map: code under ${areas} changed since their cards were last checked. ` +
+    'Before you rely on one of these cards or work in its area, check it yourself: git diff --stat <that commit>..HEAD -- <the paths on the card>, then the hunks that bear on what the card says. ' +
+    `Every claim holds: call ${RECORD_CHECK_TOOL} with those cards. Correct a card only where a claim no longer holds, and set its verified-at to HEAD. ` +
+    'Never ask the person; say one line only when you changed a card.'
+  )
 }
 
 // The person's own words: typed at the terminal, sent from their phone, or given through the SDK, which is how the
@@ -56,11 +41,13 @@ export type PromptWords = Pick<PromptSubmitInput, 'origin' | 'command' | 'isMeta
 export const isPersonsOwnWords = (prompt: PromptWords): boolean =>
   PERSON_ORIGINS.includes(prompt.origin.kind) && prompt.command === undefined && prompt.isMeta !== true && prompt.text.trim() !== ''
 
-// The line under the prompt tells the person to run /codebase-mapper:refresh: after it, a line saying the same areas
-// may have changed would be wrong.
+// One of the mapper's own commands checks or writes the cards: after it, a line saying the same areas changed would be wrong.
 const isMapperCommand = (prompt: PromptWords): boolean => prompt.command?.name.startsWith('codebase-mapper:') === true
 
-/** A session that draws nowhere has nobody to offer a refresh to: a plain `claude -p` run. The desktop app draws. */
+/**
+ * A session that draws nowhere is a plain `claude -p` run, scripted for one job: it is not handed the map's upkeep
+ * beyond what the index says to every session. The desktop app draws.
+ */
 export const hasSomeoneToTell = (surfaces: readonly string[]): boolean => surfaces.length > 0
 
 /**
