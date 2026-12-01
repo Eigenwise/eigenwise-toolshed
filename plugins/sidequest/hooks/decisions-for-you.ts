@@ -25,7 +25,7 @@ export const THE_RECOMMENDED_ANSWER = 'the recommended answer'
 const RECOMMENDED_OPTION = 0
 
 export const answerToDecision = (answers: readonly DecisionAnswer[], decision: number): DecisionAnswer =>
-  answers.find(answer => answer.decision === decision) ?? { decision, option: RECOMMENDED_OPTION, words: '' }
+  answers.find(answer => answer.decision === decision) ?? { decision, option: RECOMMENDED_OPTION, words: '', areWordsKept: false }
 
 export const isRecommendedAlone = (answer: DecisionAnswer): boolean => answer.option === RECOMMENDED_OPTION && answer.words.trim() === ''
 

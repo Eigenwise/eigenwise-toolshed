@@ -4,7 +4,7 @@ import { pullRequestWords, ticketHandle } from './branch-and-issue'
 import { alsoYoursText, forYouGapLines, optionLetter, optionText, parseForYou, WHAT_REACHES_THE_PERSON } from './for-you'
 import type { AlsoYours } from './for-you'
 import type { ForYou } from './for-you'
-import { isAnswerWithSession, ticketsWaitingOnThePerson, waitsOnHuman } from './human-answers'
+import { isAnswerWithSession, ticketsWaitingOnThePerson, waitsOnHuman, YES_BUILD_IT } from './human-answers'
 import { headedTickets, NO_STORIES, piecesOfWork, spansSeveralPieces, ticketNameUnder } from './pieces-of-work'
 import type { BoardWork, HeadedTickets, StoriesAndCheckout } from './pieces-of-work'
 import { hasComeBack, NO_PULL_REQUEST_STATES, pullRequestStateWords } from './team-work'
@@ -156,10 +156,12 @@ const unwrittenLine = (unwritten: readonly Ticket[]): string =>
 const answeredTicketNames = (tickets: readonly Ticket[]): string[] =>
   inIdOrder(tickets.filter(ticket => waitsOnHuman(ticket) && isAnswerWithSession(ticket))).map(ticket => `${ticket.id} (${oneLine(ticket.title)})`)
 
+const playbackAnswerName = (sent: string): string => (sent.startsWith(YES_BUILD_IT) ? 'the yes' : 'the correction')
+
 const answeredStoryNames = (stories: readonly Story[]): string[] =>
   stories.flatMap(story => [
     ...(story.decisionPicksSent === undefined ? [] : [`the decisions on ${story.id} (${oneLine(story.title)})`]),
-    ...(story.playbackAnswerSent === undefined ? [] : [`the yes on ${story.id} (${oneLine(story.title)})`]),
+    ...(story.playbackAnswerSent === undefined ? [] : [`${playbackAnswerName(story.playbackAnswerSent)} on ${story.id} (${oneLine(story.title)})`]),
   ])
 
 export const answeredOnTheBoardNames = (tickets: readonly Ticket[], stories: readonly Story[]): string[] => [
@@ -371,9 +373,9 @@ export const waitingAroundWrite = (
 
 // Numbered and named as the waiting view numbers and names them at this moment, so an answer like 2A taken from the
 // note lands on the same ticket in the view. A pull request that came back is not known at a write, so none count here.
-const nowWaitingBlocks = (ids: ReadonlySet<string>, tickets: readonly Ticket[], around: WaitingAround): string[] => {
+const nowWaitingBlocks = (ids: ReadonlySet<string>, tickets: readonly Ticket[], around: WaitingAround, isForTheChat = true): string[] => {
   const moment = { ...around, tickets }
-  const { numbered } = numberedWaiting(questionsAndReturns(moment, []).blocks, moment, true)
+  const { numbered } = numberedWaiting(questionsAndReturns(moment, []).blocks, moment, isForTheChat)
   const blocks = withHeadings(numbered.filter(block => ids.has(block.ticket.id)))
 
   return blocks.length === 0 ? blocks : [...projectLine(around.projectName), ...blocks]
@@ -394,4 +396,13 @@ export const nowWaitingNote = (nowWaiting: readonly Ticket[], tickets: readonly 
   const blocks = nowWaitingBlocks(new Set(nowWaiting.map(ticket => ticket.id)), tickets, around)
 
   return ['', WHAT_REACHES_THE_PERSON, ...forYouGapLines(nowWaiting), ...blocksToShow(blocks)].join('\n')
+}
+
+// A question that came due when another ticket moved was parked for the person by someone else, often days ago: the
+// chat has no context for it and the session did not write it. So it gets the waiting view's cold-read block, and none
+// of the lines that tell the session to take the recommended answer or fill in the ticket.
+export const cameDueNote = (cameDue: readonly Ticket[], tickets: readonly Ticket[], around: WaitingAround): string => {
+  const blocks = cameDue.length === 0 ? [] : nowWaitingBlocks(new Set(cameDue.map(ticket => ticket.id)), tickets, around, false)
+
+  return blocks.length === 0 ? '' : ['', ...blocksToShow(blocks)].join('\n')
 }

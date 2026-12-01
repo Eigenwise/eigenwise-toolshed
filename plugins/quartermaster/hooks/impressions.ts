@@ -1,9 +1,14 @@
 import { jsonLines } from './events'
 import { hasStringFields, isJsonObject } from './tool-input'
+import type { ToolInput } from './tool-input'
 
 export type ImpressionKind = 'shown' | 'review' | 'not-now' | 'never' | 'ignored'
 
-export type Impression = { at: string; fingerprint: string; kind: ImpressionKind }
+/**
+ * `proposal` and `evidenceCount` are set on a `shown` line: which proposal Claude was told about on a first prompt, and
+ * what its evidence counted then. A `shown` line with no answer after it is the person's silence, never a no.
+ */
+export type Impression = { at: string; fingerprint: string; kind: ImpressionKind; proposal?: string; evidenceCount?: number }
 
 export const FIRST_BACKOFF_DAYS = 3
 
@@ -40,8 +45,12 @@ export const isSetAsideForNow = (fingerprint: string, impressions: readonly Impr
   impressions.some(impression => impression.fingerprint === fingerprint && impression.kind === 'not-now') &&
   !mayOfferNow(fingerprint, impressions, now)
 
+const isAbsentOr = (value: unknown, type: 'string' | 'number'): boolean => value === undefined || typeof value === type
+
+const hasNamingFields = (value: ToolInput): boolean => isAbsentOr(value.proposal, 'string') && isAbsentOr(value.evidenceCount, 'number')
+
 const isImpression = (value: unknown): value is Impression =>
-  isJsonObject(value) && hasStringFields(value, ['fingerprint', 'at']) && IMPRESSION_KINDS.includes(String(value.kind))
+  isJsonObject(value) && hasStringFields(value, ['fingerprint', 'at']) && IMPRESSION_KINDS.includes(String(value.kind)) && hasNamingFields(value)
 
 export const parseImpressions = (text: string): Impression[] => jsonLines(text).filter(isImpression)
 

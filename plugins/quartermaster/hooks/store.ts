@@ -10,7 +10,8 @@ import type { Rejection } from './rejections'
 import { impressionLine, parseImpressions } from './impressions'
 import type { Impression } from './impressions'
 
-export type DirectoryEntry = { name: string; kind: 'file' | 'dir' | 'other' }
+/** `size` in bytes where the host gives it, so a file already emptied is not written again. */
+export type DirectoryEntry = { name: string; kind: 'file' | 'dir' | 'other'; size?: number }
 
 /** The slice of `$.fs` the store needs, so tests and logic never touch `$`. */
 export type FileSystem = {
@@ -86,12 +87,29 @@ export const appendDayEvents = async (
 
 const isDayFile = (name: string): boolean => /^\d{4}-\d{2}-\d{2}(\.[a-z0-9]+)?\.jsonl$/.test(name)
 
-const readEventsFrom = async (files: FileSystem, eventsDirectory: string, firstDay: string): Promise<SensedHistory> => {
-  const days = (await fileNamesIn(files, eventsDirectory)).filter(isDayFile).sort()
-  const inWindow = days.filter(name => name.slice(0, 10) >= firstDay)
+/** An unknown size counts as not empty, so on a host that gives none the old files are still emptied. */
+export type DayFileBeforeWindow = { path: string; size?: number }
+
+// Found by the listing made for reading, so emptying old files costs no second listing.
+export type StoredHistory = SensedHistory & { filesBeforeWindow: DayFileBeforeWindow[] }
+
+const dayFilesIn = async (files: FileSystem, directory: string): Promise<DirectoryEntry[]> =>
+  (await files.exists(directory))
+    ? (await files.list(directory)).filter(entry => entry.kind === 'file' && isDayFile(entry.name)).sort((left, right) => left.name.localeCompare(right.name))
+    : []
+
+const readEventsFrom = async (files: FileSystem, eventsDirectory: string, firstDay: string): Promise<StoredHistory> => {
+  const days = await dayFilesIn(files, eventsDirectory)
+  const inWindow = days.filter(entry => entry.name.slice(0, 10) >= firstDay).map(entry => entry.name)
+  const beforeWindow = days.filter(entry => entry.name.slice(0, 10) < firstDay)
   const texts = await Promise.all(inWindow.map(name => files.read(`${eventsDirectory}/${name}`)))
 
-  return { events: texts.flatMap(parseEventLines), reachesBeforeWindow: inWindow.length < days.length, sessionFiles: inWindow }
+  return {
+    events: texts.flatMap(parseEventLines),
+    reachesBeforeWindow: beforeWindow.length > 0,
+    sessionFiles: inWindow,
+    filesBeforeWindow: beforeWindow.map(entry => ({ path: `${eventsDirectory}/${entry.name}`, size: entry.size })),
+  }
 }
 
 /** Reads every folder given, so events saved to the project when the home folder refused a write are not lost. */
@@ -99,7 +117,7 @@ export const readEventsSince = async (
   files: FileSystem,
   eventsDirectories: readonly string[],
   firstDay: string,
-): Promise<SensedHistory> => {
+): Promise<StoredHistory> => {
   const histories = await Promise.all(
     [...new Set(eventsDirectories)].map(directory => readEventsFrom(files, directory, firstDay)),
   )
@@ -108,7 +126,21 @@ export const readEventsSince = async (
     events: histories.flatMap(history => history.events),
     reachesBeforeWindow: histories.some(history => history.reachesBeforeWindow),
     sessionFiles: histories.flatMap(history => history.sessionFiles ?? []),
+    filesBeforeWindow: histories.flatMap(history => history.filesBeforeWindow),
   }
+}
+
+/**
+ * The store can write but not delete, so a day file past the window is emptied: its name stays, which is what tells
+ * the retire detector the history reaches back that far, and its lines, whole commands among them, go. One write per
+ * file that is not empty yet, once: a file the listing shows at size 0 is left alone. A write that fails is left for
+ * the next session.
+ */
+export const emptyDayFilesBeforeWindow = async (files: FileSystem, beforeWindow: readonly DayFileBeforeWindow[]): Promise<number> => {
+  const stillHoldingLines = beforeWindow.filter(file => file.size !== 0)
+  const emptied = await Promise.all(stillHoldingLines.map(file => files.write(file.path, '').then(() => 1, () => 0)))
+
+  return emptied.reduce<number>((total, each) => total + each, 0)
 }
 
 export type StoredProposals = { proposals: Proposal[]; unreadable: { file: string; problems: string[] }[] }

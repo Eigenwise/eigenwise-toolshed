@@ -24,8 +24,11 @@ A third kind of file exists only when an older map held guidance a person wrote:
 - The areas, one line each: name, what it owns, its card.
 - The three to five key flows, each as a chain of areas or files ("request -> router -> billing -> ledger").
 - Where the commands live (build, test, run), if the repo does not say so already.
+- Last, this line word for word, so a session that edits a card by hand keeps it true:
 
-**Card** (`map/<area>.md`), about 2 KB at most:
+  Editing a card in `.claude/rules/map/` by hand: re-read its area in the code, set `verified-at` to `git rev-parse HEAD` and keep it under 2.5 KB.
+
+**Card** (`map/<area>.md`), 2.5 KB at most, line endings counted as one character:
 
 ```markdown
 ---
@@ -60,8 +63,8 @@ Rules for a card: write facts you checked in the code, with file paths. No incid
 
 ## Sizing
 
-A repo with a handful of areas needs a handful of cards. If you are past ten, merge areas. If a card cannot fit in 2 KB, the area is too big: split it by what an agent would want to read next.
+A repo with a handful of areas needs a handful of cards. If you are past ten, merge areas. If a card cannot fit in 2.5 KB, the area is too big: split it by what an agent would want to read next.
 
 ## Done
 
-The index is under 40 lines, every card has `paths` and `verified-at`, the status script shows no empty globs, and the person has seen the files.
+The index is under 40 lines and ends with the line about hand edits, every card has `paths` and `verified-at`, the status script shows no empty globs, and the person has seen the files.

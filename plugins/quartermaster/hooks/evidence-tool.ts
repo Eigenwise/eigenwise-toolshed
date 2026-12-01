@@ -1,10 +1,10 @@
 import { EVIDENCE_WINDOW_DAYS, detectCandidates, withoutRejected } from './detectors'
-import type { Candidate, SensedHistory } from './detectors'
+import type { Candidate } from './detectors'
 import type { SensedEvent } from './events'
 import { evidenceText, summarizeEvidence } from './evidence'
 import { rejectedFingerprints } from './rejections'
 import { projectEventsDirectory, readEventsSince, readRejections } from './store'
-import type { FileSystem } from './store'
+import type { FileSystem, StoredHistory } from './store'
 
 export { EVIDENCE_WINDOW_DAYS }
 
@@ -19,7 +19,7 @@ export type EvidenceSources = {
   now: number
 }
 
-export type CurrentEvidence = { history: SensedHistory; candidates: Candidate[] }
+export type CurrentEvidence = { history: StoredHistory; candidates: Candidate[] }
 
 export const firstDayOfWindow = (now: number): string => new Date(now - EVIDENCE_WINDOW_DAYS * DAY_MS).toISOString().slice(0, 10)
 

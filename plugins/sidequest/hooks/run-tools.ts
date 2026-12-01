@@ -3,6 +3,7 @@ import { isOpenWorkOnOtherBranch, otherBranchLine } from './branch-and-issue'
 import { blockerWaits } from './blocked-work'
 import { briefFor } from './brief'
 import type { BoardConfig } from './board-config'
+import { ticketsThatCameDue } from './human-answers'
 import { wasCutOffHere } from './interrupted-work'
 import { effortLevelOf, fallbackCategoryOf, isClaudeAlias, resolveRoute } from './routing'
 import type { ClaudeAlias, EffortLevel, Providers, Route } from './routing'
@@ -25,7 +26,7 @@ import type { TicketToolResult } from './ticket-tool'
 import { ignoredFieldsNote, isTextList, textOf } from './tool-input'
 import type { JsonRecord } from './tool-input'
 import { checkedSinceLastStart, NOTHING_WAS_CHECKED, saysNothingWasChecked } from './nothing-checked'
-import { nowWaitingNote, waitingAroundWrite } from './waiting-view'
+import { cameDueNote, nowWaitingNote, waitingAroundWrite } from './waiting-view'
 import { reviewRouteOf, waveAnswerText, waveEntryFor } from './wave-entry'
 import type { ReviewRoute } from './wave-entry'
 import { alongsideNote, startableTickets } from './what-can-move'
@@ -451,8 +452,14 @@ const finishLogLines = (fields: FinishFields, outcome: FinishOutcome, log: reado
 
 const UNCHECKED_NOTE =' Nothing was checked, so nobody has seen this work pass a check yet.'
 
-const finishWaitingNote = (finished: Ticket, files: BoardFiles, facts: FinishFacts, stamp: string): string =>
-  nowWaitingNote([finished], withChangedTickets(files.tickets, [finished]), waitingAroundWrite(files, facts.touchedThisSession ?? new Set(), [finished.id], stamp))
+const finishWaitingNote = (finished: Ticket, files: BoardFiles, facts: FinishFacts, stamp: string): string => {
+  const tickets = withChangedTickets(files.tickets, [finished])
+  const waiting = finished.status === 'needs-you' ? [finished] : []
+  const cameDue = ticketsThatCameDue(waiting, files, { tickets, stories: files.stories })
+  const around = waitingAroundWrite(files, facts.touchedThisSession ?? new Set(), [finished.id, ...cameDue.map(ticket => ticket.id)], stamp)
+
+  return `${nowWaitingNote(waiting, tickets, around)}${cameDueNote(cameDue, tickets, around)}`
+}
 
 export const finishTicket = (input: JsonRecord, files: BoardFiles, stamp: string, facts: FinishFacts = NO_FINISH_FACTS): TicketToolResult => {
   const ticket = findTicket(files, input)
@@ -463,7 +470,7 @@ export const finishTicket = (input: JsonRecord, files: BoardFiles, stamp: string
   const isUnchecked = isUncheckedFinish(fields, ticket, status)
   const lines = finishLogLines(fields, outcome, ticket.log, isUnchecked)
   const finished = lines.reduce((current, line) => appendLogLine(current, stamp, line), applyTicketPatch(ticket, { status, ...chosenBranchPatch(facts.existingBranch) }, stamp))
-  const waitingNote = status === 'needs-you' ? finishWaitingNote(finished, files, facts, stamp) : ''
+  const waitingNote = finishWaitingNote(finished, files, facts, stamp)
   const sameFiles = sameFilesNotice(ticket, facts.overlaps, files.tickets, facts.saidPairs)
   const uncheckedNote = isUnchecked ? UNCHECKED_NOTE : ''
   const notes = `${outcomeNote(fields.outcome, outcome)}${resultNote(fields)}${ignoredFieldsNote(input, FINISH_FIELDS)}${verifyNote(ticket, status, files)}${uncheckedNote}${waitingNote}${noticeOnItsOwnLine(sameFiles)}`

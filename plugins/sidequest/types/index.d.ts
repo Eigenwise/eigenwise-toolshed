@@ -149,12 +149,13 @@ export type DecisionForYou = { question: string; options: DecisionOptionShown[] 
 export type TicketForm = { id: string; picked: string; ticked: number[]; typed: string; remarkSent: string }
 
 // What the person did with one decision of a plan: the option picked, by index, null for none of them, and their own
-// words on it. A decision with no entry takes its recommended answer, A, and no words.
-export type DecisionAnswer = { decision: number; option: number | null; words: string }
+// words on it. A decision with no entry takes its recommended answer, A, and no words. `areWordsKept` is true once
+// Enter kept the words: the host empties its field on Enter, so the pane draws them under the field instead.
+export type DecisionAnswer = { decision: number; option: number | null; words: string; areWordsKept: boolean }
 
-// What the person did with one proposed ticket at the playback, by its id: dropped it, and their own words on it. A
-// ticket with no entry is built as it stands.
-export type ProposedTicketAnswer = { ticket: string; isDropped: boolean; words: string }
+// What the person did with one proposed ticket at the playback, by its id: dropped it, and their own words on it, kept
+// by Enter as a decision's are. A ticket with no entry is built as it stands.
+export type ProposedTicketAnswer = { ticket: string; isDropped: boolean; words: string; areWordsKept: boolean }
 
 // `typed` is what the person says about the plan as a whole, beside the decisions, or their correction at the playback.
 export type PlanForm = { id: string; answers: DecisionAnswer[]; ticketAnswers: ProposedTicketAnswer[]; typed: string; remarkSent: string }

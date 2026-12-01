@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { cardPathspec, expandBraces, formatLine, mapRoot, mapStatus, parseCard, repositoryRoot } from "./map-status.mjs";
+import {
+  CARD_BYTE_LIMIT,
+  cardPathspec,
+  cardSize,
+  expandBraces,
+  formatLine,
+  isDependencyOrTestFile,
+  mapRoot,
+  mapStatus,
+  parseCard,
+  repositoryRoot,
+} from "./map-status.mjs";
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "map-status.mjs");
 const gitEnvironment = {
@@ -617,6 +628,108 @@ describe("a card over the size limit", () => {
   });
 });
 
+describe("a card's size", () => {
+  let repository;
+  const lines = Array.from({ length: 86 },(_, index) => `- line ${String(index).padStart(3, "0")} of the card body.`);
+  const body = (lineEnding) => `---${lineEnding}paths:${lineEnding}  - lib/**${lineEnding}---${lineEnding}${lines.join(lineEnding)}${lineEnding}`;
+
+  before(() => {
+    repository = openScratchRepository("map-status-size-");
+    repository.writeIn("lib/store.ts", "one");
+    repository.commitAll("code");
+    repository.writeIn(".claude/rules/map/unix.md", body("\n"));
+    repository.writeIn(".claude/rules/map/windows.md", body("\r\n"));
+  });
+
+  after(() => rmSync(repository.root, { recursive: true, force: true }));
+
+  test("is the same with either kind of line ending, and this card is under the limit with both", () => {
+    assert.ok(body("\n").length < CARD_BYTE_LIMIT && body("\r\n").length > CARD_BYTE_LIMIT);
+    assert.equal(cardSize(body("\r\n")), cardSize(body("\n")));
+    assert.equal(repository.cardNamed("unix").oversize, false);
+    assert.equal(repository.cardNamed("windows").oversize, false);
+  });
+});
+
+describe("what counts as out of date", () => {
+  let repository;
+  let verified;
+
+  before(() => {
+    repository = openScratchRepository("map-status-what-counts-");
+    repository.writeIn("src/billing/ledger.ts", "one");
+    repository.writeIn("src/billing/package.json", '{"dependencies":{"money":"1.0.0"}}');
+    repository.writeIn("src/billing/package-lock.json", "{}");
+    repository.writeIn("src/billing/ledger.test.ts", "test one");
+    verified = repository.commitAll("code");
+    repository.writeIn(".claude/rules/codebase-map.md", "# Map\n");
+    repository.writeIn(".claude/rules/map/billing.md", `---\npaths:\n  - "src/billing/**"\nverified-at: ${verified}\n---\nBody.\n`);
+    repository.commitAll("map");
+  });
+
+  after(() => rmSync(repository.root, { recursive: true, force: true }));
+
+  test("a dependency bump, a lockfile-only change and a test-only change leave the card up to date", () => {
+    repository.writeIn("src/billing/package.json", '{"dependencies":{"money":"1.1.0"}}');
+    repository.writeIn("src/billing/package-lock.json", '{"bumped":true}');
+    repository.commitAll("bump money");
+    repository.writeIn("src/billing/package-lock.json", '{"bumped":"again"}');
+    repository.commitAll("refresh the lockfile");
+    repository.writeIn("src/billing/ledger.test.ts", "test two");
+    repository.writeIn("src/billing/tests/fixtures/rates.json", "{}");
+    repository.commitAll("more tests");
+    assert.equal(repository.cardNamed("billing").status, "fresh");
+    assert.equal(repository.cardNamed("billing").commits, 0);
+  });
+
+  test("a source file changed in the same commit as a lockfile still counts", () => {
+    repository.writeIn("src/billing/package-lock.json", '{"bumped":"for the code"}');
+    repository.writeIn("src/billing/ledger.ts", "two");
+    repository.commitAll("code and lockfile");
+    assert.equal(repository.cardNamed("billing").status, "stale");
+    assert.equal(repository.cardNamed("billing").commits, 1);
+  });
+});
+
+describe("isDependencyOrTestFile", () => {
+  test("knows the common manifests and lockfiles by name, at any depth", () => {
+    for (const path of ["package.json", "web/yarn.lock", "api/pyproject.toml", "go.sum", "crates/core/Cargo.toml", "Gemfile.lock"]) {
+      assert.equal(isDependencyOrTestFile(path), true, path);
+    }
+  });
+
+  test("knows test files by their folder or their name", () => {
+    const tests = ["tests/test_ledger.py", "src/__tests__/a.ts", "src/ledger.spec.ts", "pkg/ledger_test.go", "spec/ledger_spec.rb", "src/test/java/LedgerTest.java", "LedgerTests.cs"];
+    for (const path of tests) assert.equal(isDependencyOrTestFile(path), true, path);
+  });
+
+  test("anything else is code a card can be wrong about", () => {
+    for (const path of ["src/ledger.ts", "src/latest.ts", "src/contest/entry.py", "docs/package-guide.md", "src/ApiSpec.ts", "api/openapi.spec.yaml", "config/app.test.json"]) {
+      assert.equal(isDependencyOrTestFile(path), false, path);
+    }
+  });
+});
+
+describe("the size limit and the line about hand edits, as the skills and the README say them", () => {
+  const pluginFolder = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const read = (relativePath) => readFileSync(join(pluginFolder, relativePath), "utf8");
+  const limitInWords = `${CARD_BYTE_LIMIT / 1024} KB`;
+  const handEditLine =
+    "Editing a card in `.claude/rules/map/` by hand: re-read its area in the code, set `verified-at` to `git rev-parse HEAD` and keep it under 2.5 KB.";
+
+  test("both skills and the README name the script's limit and no other", () => {
+    for (const page of ["skills/map/SKILL.md", "skills/refresh/SKILL.md", "README.md"]) {
+      assert.ok(read(page).includes(limitInWords), page);
+      assert.doesNotMatch(read(page), /\b2 KB\b/, page);
+    }
+  });
+
+  test("both skills carry the index's line about hand edits word for word", () => {
+    assert.ok(handEditLine.endsWith(`${limitInWords}.`));
+    for (const page of ["skills/map/SKILL.md", "skills/refresh/SKILL.md"]) assert.ok(read(page).includes(handEditLine), page);
+  });
+});
+
 describe("cards whose index file is gone", () => {
   let repository;
 
@@ -687,13 +800,13 @@ describe("a card whose paths use braces", () => {
 
   before(() => {
     repository = openScratchRepository("map-status-braces-");
-    repository.writeIn("src/a/one.spec.ts", "1");
-    repository.writeIn("src/b/two.spec.ts", "2");
+    repository.writeIn("src/a/one.route.ts", "1");
+    repository.writeIn("src/b/two.route.ts", "2");
     repository.writeIn("lib/three.ts", "3");
     const verified = repository.commitAll("code");
     repository.writeIn(".claude/rules/codebase-map.md", "# Map\n");
-    repository.writeIn(".claude/rules/map/specs.md", `---\npaths:\n  - "src/{a,b}/**/*.spec.ts"\nverified-at: ${verified}\n---\nBody.\n`);
-    repository.writeIn(".claude/rules/map/inline.md", `---\npaths: ["src/{a,b}/**/*.spec.ts", "lib/**"]\nverified-at: ${verified}\n---\nBody.\n`);
+    repository.writeIn(".claude/rules/map/routes.md", `---\npaths:\n  - "src/{a,b}/**/*.route.ts"\nverified-at: ${verified}\n---\nBody.\n`);
+    repository.writeIn(".claude/rules/map/inline.md", `---\npaths: ["src/{a,b}/**/*.route.ts", "lib/**"]\nverified-at: ${verified}\n---\nBody.\n`);
     repository.writeIn(".claude/rules/map/gone.md", `---\npaths:\n  - "old/{a,b}/**"\nverified-at: ${verified}\n---\nBody.\n`);
     repository.commitAll("map");
   });
@@ -701,8 +814,8 @@ describe("a card whose paths use braces", () => {
   after(() => rmSync(repository.root, { recursive: true, force: true }));
 
   test("is not listed as pointing at files that are gone when the files exist", () => {
-    assert.deepEqual(repository.cardNamed("specs").emptyGlobs, []);
-    assert.equal(repository.cardNamed("specs").status, "fresh");
+    assert.deepEqual(repository.cardNamed("routes").emptyGlobs, []);
+    assert.equal(repository.cardNamed("routes").status, "fresh");
   });
 
   test("is still listed, as written, when no alternative matches a file", () => {
@@ -720,10 +833,10 @@ describe("a card whose paths use braces", () => {
   });
 
   test("a commit under one alternative makes the card out of date", () => {
-    repository.writeIn("src/b/two.spec.ts", "changed");
+    repository.writeIn("src/b/two.route.ts", "changed");
     repository.commitAll("change one alternative");
-    assert.equal(repository.cardNamed("specs").status, "stale");
-    assert.equal(repository.cardNamed("specs").commits, 1);
+    assert.equal(repository.cardNamed("routes").status, "stale");
+    assert.equal(repository.cardNamed("routes").commits, 1);
     assert.equal(repository.cardNamed("inline").commits, 1);
   });
 });

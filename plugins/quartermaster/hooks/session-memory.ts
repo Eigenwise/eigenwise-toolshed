@@ -1,17 +1,25 @@
-import { detectCandidates, withoutRejected } from './detectors'
+import { approvedCommandsByLabel } from './approved-commands'
+import { detectCandidates, wholeKindFingerprint, withoutRejected } from './detectors'
 import type { Candidate } from './detectors'
 import type { SensedEvent } from './events'
 import { projectSlug } from './events'
 import { currentEvidence, firstDayOfWindow } from './evidence-tool'
 import type { EvidenceSources } from './evidence-tool'
 import { rejectedFingerprints } from './rejections'
-import { appendDayEvents, eventsByDay, keepRecordsOutOfGit, projectEventsDirectory, readProposals, readRejections } from './store'
+import { appendDayEvents, emptyDayFilesBeforeWindow, eventsByDay, keepRecordsOutOfGit, projectEventsDirectory, readImpressions, readProposals, readRejections } from './store'
 import type { FileSystem, WrittenDayFiles } from './store'
 import { TurnBuffer } from './sensing'
 import { draftDueProposal } from './drafting'
+import { hasWaitingProposal, proposalToName } from './proposal-notice'
+import type { ProposalNotice } from './proposal-notice'
+import type { Proposal } from './proposals'
 import { seenBefore, updateFirstSeen } from './skills-first-seen'
 
 const WAITING_STATUSES: readonly string[] = ['draft', 'offered']
+
+// A proposal of a kind the person turned down for good is left as it is on disk, unanswered, and out of the count.
+const isWaitingOfKindStillWanted = (proposal: Proposal, rejected: ReadonlySet<string>): boolean =>
+  WAITING_STATUSES.includes(proposal.status) && !rejected.has(wholeKindFingerprint(proposal.kind))
 
 export const homeEventsDirectory = (home: string, cwd: string): string =>
   `${home}/.claude/quartermaster/events/${projectSlug(cwd)}`
@@ -23,7 +31,11 @@ export const eventsDirectoryFor = (home: string | undefined, cwd: string): strin
 export const impressionsPathFor = (home: string | undefined, cwd: string): string =>
   `${eventsDirectoryFor(home, cwd)}/impressions.jsonl`
 
-export type Published = { waiting: number; candidates: Candidate[] }
+/** `wholeCommands` is handed to the pane in memory and never set as state: a model reads the state, the person the pane. */
+export type Published = { waiting: number; candidates: Candidate[]; wholeCommands: ReadonlyMap<string, string> }
+
+const approvedCommandsIn = (events: readonly SensedEvent[]): Set<string> =>
+  new Set(events.flatMap(event => (event.kind === 'shell-command' && event.source === 'approved' ? [event.command] : [])))
 
 /** Where a session's draft and the day's agreement go, worked out from the home folder by the caller. */
 export type DraftingPlaces = { impressionsPath: string; draftsDirectory: string }
@@ -40,6 +52,7 @@ export class SessionMemory {
   private sessionFiles: readonly string[] = []
   private skillsThereAllWindow: readonly string[] = []
   private rejected = new Set<string>()
+  private approvedCommands = new Set<string>()
   private readonly writtenDayFiles: WrittenDayFiles = new Map()
 
   constructor(
@@ -72,8 +85,11 @@ export class SessionMemory {
     this.skillsThereAllWindow = seenBefore(firstSeen, this.installedSkills, firstDayOfWindow(now))
     const evidence = await currentEvidence(this.sources(now))
     this.window = [...evidence.history.events]
+    this.approvedCommands = approvedCommandsIn(this.window)
     this.reachesBeforeWindow = evidence.history.reachesBeforeWindow
     this.sessionFiles = evidence.history.sessionFiles ?? []
+    // Past the window nothing reads them, and they may hold whole commands: kept means kept 30 days.
+    await emptyDayFilesBeforeWindow(this.files, evidence.history.filesBeforeWindow)
     this.rejected = rejectedFingerprints(await readRejections(this.files, this.cwd))
 
     return this.published(now)
@@ -88,12 +104,34 @@ export class SessionMemory {
   async published(now: number): Promise<Published> {
     const { proposals } = await readProposals(this.files, this.cwd)
 
-    return { waiting: proposals.filter(proposal => WAITING_STATUSES.includes(proposal.status)).length, candidates: this.candidates(now) }
+    return {
+      waiting: proposals.filter(proposal => isWaitingOfKindStillWanted(proposal, this.rejected)).length,
+      candidates: this.candidates(now),
+      wholeCommands: approvedCommandsByLabel(this.window),
+    }
   }
 
   /** Called once, when the session starts: the candidates are already in memory, so it adds no read per tool call. */
   draftDueProposal(now: number, places: DraftingPlaces): Promise<string | undefined> {
     return draftDueProposal({ files: this.files, cwd: this.cwd, candidates: this.candidates(now), sessionTag: this.sessionTag, now, ...places })
+  }
+
+  /** Called once, when the session starts, after drafting: the first prompt then only takes what this found. */
+  async proposalToName(now: number, impressionsPath: string): Promise<ProposalNotice | undefined> {
+    const { proposals } = await readProposals(this.files, this.cwd)
+    if (!hasWaitingProposal(proposals)) return undefined
+    const impressions = await readImpressions(this.files, this.cwd, impressionsPath)
+    const evidence = { events: this.window, sessionFiles: this.sessionFiles }
+
+    return proposalToName({ proposals, candidates: this.candidates(now), impressions, rejected: this.rejected, ...evidence, now })
+  }
+
+  /**
+   * Asked only when a saved rule allowed a shell call, from what is in memory: the window read at the start and what
+   * this session sensed since, so a rule saved at the prompt a moment ago is seen on its next call.
+   */
+  wasApprovedBefore(command: string): boolean {
+    return this.approvedCommands.has(command) || approvedCommandsIn(this.buffer.pending()).has(command)
   }
 
   async refreshRejections(now: number): Promise<Published> {
@@ -131,6 +169,7 @@ export class SessionMemory {
   async flush(events: readonly SensedEvent[], now: number): Promise<string | undefined> {
     const firstDay = firstDayOfWindow(now)
     this.window = [...this.window, ...events].filter(event => event.at.slice(0, 10) >= firstDay)
+    for (const command of approvedCommandsIn(events)) this.approvedCommands.add(command)
     const errors: string[] = []
     for (const [day, dayEvents] of eventsByDay(events)) {
       const error = await this.writeDay(day, dayEvents)

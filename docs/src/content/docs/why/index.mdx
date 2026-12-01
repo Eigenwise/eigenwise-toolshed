@@ -23,7 +23,7 @@ Every plugin follows the same five rules.
 2. **Only the main session writes.** A helper agent gets a brief and returns one result. It never writes the board, the list of work. So there is one place where state changes, and you can follow it.
 3. **Git proves it.** The board records what was agreed and what happened. Branches, commits and pull requests are the proof.
 4. **You decide what gets built.** Once, after the agent has done its homework. How it gets built and shipped is never a question to you. A change to your setup is always offered first, one item at a time, and can be undone.
-5. **Faster, never heavier.** No process starts per tool call. Almost nothing is added to the conversation. Sidequest puts one line in the first prompt of a session, and again after a compaction, saying to load its skill. Nothing else is added while nothing is wrong. A signal comes before a gate.
+5. **Faster, never heavier.** No process starts per tool call. Almost nothing is added to the conversation. Sidequest puts one line in the first prompt of a session, and again after a compaction, saying to load its skill. Quartermaster puts one line there only when it has a new proposal for you. Nothing else is added while nothing is wrong. A signal comes before a gate.
 
 <Diagram
   direction="RIGHT"

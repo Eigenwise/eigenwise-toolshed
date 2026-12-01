@@ -39,7 +39,6 @@ const OLDER_ONLY_NAMES = [
   "sidequest:groom",
   "sidequest:user-story",
   "sidequest:verify-discipline",
-  "quartermaster:setup",
   "quartermaster:toolshed-doctor",
   "quartermaster:update-toolshed",
   "codebase-mapper:map-codebase",

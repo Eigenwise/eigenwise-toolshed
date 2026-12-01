@@ -3,7 +3,8 @@ import type { Color, Elements, RenderElement, RenderPropsOf } from 'claude-code'
 import type { DecisionForYou, DecisionOptionShown, FinishedAgentDetail, PlanForm, ProposedTicket, SayingYesToShown, SidequestSummary, StoryDetail, TicketDetail, TicketForm } from '../../types'
 import { DECISIONS_FOR_YOU, NO_OPTION, NONE_OF_THESE } from '../decisions-for-you'
 import { NOTHING_LEFT_TO_BUILD, YES_BUILD_IT } from '../human-answers'
-import { decisionAnswerIn, isEveryProposedTicketDropped, proposedTicketAnswerIn } from './answer-form'
+import { decisionAnswerIn, decisionsLeftOpenLine, isEveryProposedTicketDropped, keptWordsLine, proposedTicketAnswerIn } from './answer-form'
+import type { WordsInAField } from './answer-form'
 import { pressWords, ticketPresses, widgetCounts } from './board-view'
 import { ASIDE_GAP, cutToColumns, fittedRow, RAIL, readingScrollCue, storyScrollCue, withScrollCue } from './pane-sections'
 import type { PaneLine, RowPress, ScrollWindow, SectionRow, SectionTone } from './pane-sections'
@@ -32,18 +33,18 @@ export type BoardPaneActions = {
   pickAnswer: (id: string, label: string) => Promise<void>
   tickAlsoYours: (id: string, index: number) => Promise<void>
   typeTicketWords: (id: string, typed: string) => Promise<void>
-  sendTicketAnswer: (id: string) => Promise<void>
-  keepTicketWords: (id: string, typed: string) => Promise<void>
-  keepPlanWords: (id: string, typed: string) => Promise<void>
-  sendTicketRemark: (id: string) => Promise<void>
-  sendStoryRemark: (id: string) => Promise<void>
+  sendTicketAnswer: (id: string, entered?: string) => Promise<void>
+  sendTicketRemark: (id: string, entered?: string) => Promise<void>
+  sendStoryRemark: (id: string, entered?: string) => Promise<void>
   pickDecisionOption: (id: string, decision: number, option: number | null) => Promise<void>
   typeDecisionWords: (id: string, decision: number, typed: string) => Promise<void>
+  keepDecisionWords: (id: string, decision: number, typed: string) => Promise<void>
   typePlanWords: (id: string, typed: string) => Promise<void>
   toggleProposedTicketDrop: (id: string, ticket: string) => Promise<void>
   typeProposedTicketWords: (id: string, ticket: string, typed: string) => Promise<void>
-  sendPlanAnswers: (id: string) => Promise<void>
-  sendPlaybackCorrection: (id: string) => Promise<void>
+  keepProposedTicketWords: (id: string, ticket: string, typed: string) => Promise<void>
+  sendPlanAnswers: (id: string, entered?: string) => Promise<void>
+  sendPlaybackCorrection: (id: string, entered?: string) => Promise<void>
   sayYesToPlan: (id: string) => Promise<void>
   approveCheckpoint: (id: string) => Promise<void>
   viewAgent: (agentId: string) => Promise<void>
@@ -88,10 +89,15 @@ const SECOND_YES_WORDS = 'The same yes as at the top, with what you said on each
 const CORRECTION_LABEL = 'A correction, if any'
 const SEND_THE_CORRECTION = 'Send the correction'
 const PROPOSED_TICKET_WORDS_LABEL = 'Your words on this ticket, if any'
+const PROPOSED_TICKET_CARRIED_BY = 'your yes or the correction'
 const DROP_THIS_ONE = 'Drop this one'
 const DROPPED_ON_THE_YES = '(dropped on your yes)'
 const WITH_THE_SESSION = 'It is with the session now: it records it, or asks again here.'
-// What Enter does in every field on the board, drawn beside it while it has focus: Enter never sends, Send does.
+// What Enter does in a field, drawn beside it while it has focus. The host empties a field on Enter, so Enter in a
+// form's last field sends as the Send beside it does, with the text Enter came with, and in a field in the middle it
+// keeps the words and the pane draws them under the field. Seen by the owner on 30 November 2026, when Enter sent from
+// no field: Enter in the last field erased the words and sent nothing.
+const ENTER_SENDS = 'send'
 const ENTER_KEEPS = 'keep'
 
 const sentWords = (sent: string): string => `You sent: ${sent}`
@@ -374,11 +380,9 @@ type SayField = {
   typed: string
   remarkSent: string
   onInput: (typed: string) => Promise<void>
-  onKeep: (typed: string) => Promise<void>
-  onSend: () => Promise<void>
+  onSend: (entered?: string) => Promise<void>
 }
 
-// A half-typed remark reaches the session as surely as a half-typed answer, so here too Enter keeps and Send sends.
 const sayField = (drawing: Drawing, field: SayField): RenderElement => {
   const { Box, Button, Input, Text } = drawing.elements
 
@@ -388,21 +392,20 @@ const sayField = (drawing: Drawing, field: SayField): RenderElement => {
         key={field.key}
         label={field.label}
         value={field.typed}
-        submitLabel={ENTER_KEEPS}
+        submitLabel={ENTER_SENDS}
         onInput={typed => void field.onInput(typed)}
-        onSubmit={typed => void field.onKeep(typed)}
+        onSubmit={typed => void field.onSend(typed)}
       />
-      <Button key={field.sendKey} label="Send" onPress={field.onSend} />
+      <Button key={field.sendKey} label="Send" onPress={() => field.onSend()} />
       <Text dimColor>{field.remarkSent === '' ? field.whereWordsGo : field.remarkSent}</Text>
     </Box>
   )
 }
 
 // One field per ticket: one that waits on the person answers it, any other takes what they want to say about it.
-// In an answer's field Enter only keeps the words: observed in a real run, Enter sent a half-typed answer, the session
-// acted on it and the form came back blank. Send is the one way out, in all three forms.
 const answerField = (drawing: Drawing, detail: TicketDetail, form: TicketForm): RenderElement => {
   const { Input } = drawing.elements
+  const typeWords = (typed: string): Promise<void> => drawing.actions.typeTicketWords(detail.id, typed)
   if (!detail.takesAnswer) {
     return sayField(drawing, {
       key: 'say',
@@ -411,9 +414,8 @@ const answerField = (drawing: Drawing, detail: TicketDetail, form: TicketForm): 
       whereWordsGo: SAID_ABOUT_A_TICKET,
       typed: form.id === detail.id ? form.typed : '',
       remarkSent: form.id === detail.id ? form.remarkSent : '',
-      onInput: typed => drawing.actions.typeTicketWords(detail.id, typed),
-      onKeep: typed => drawing.actions.keepTicketWords(detail.id, typed),
-      onSend: () => drawing.actions.sendTicketRemark(detail.id),
+      onInput: typeWords,
+      onSend: entered => drawing.actions.sendTicketRemark(detail.id, entered),
     })
   }
 
@@ -423,9 +425,9 @@ const answerField = (drawing: Drawing, detail: TicketDetail, form: TicketForm): 
       label="Anything else"
       placeholder={ANSWER_PLACEHOLDER}
       value={form.id === detail.id ? form.typed : ''}
-      submitLabel={ENTER_KEEPS}
-      onInput={typed => void drawing.actions.typeTicketWords(detail.id, typed)}
-      onSubmit={typed => void drawing.actions.keepTicketWords(detail.id, typed)}
+      submitLabel={ENTER_SENDS}
+      onInput={typed => void typeWords(typed)}
+      onSubmit={typed => void drawing.actions.sendTicketAnswer(detail.id, typed)}
     />
   )
 }
@@ -710,7 +712,22 @@ const picksOf = (drawing: Drawing, planDecision: PlanDecision): RenderElement =>
   )
 }
 
-// Enter keeps the words and never sends, as in every field on the board.
+const keptWordsOf = (drawing: Drawing, key: string, field: WordsInAField, carriedBy: string): RenderElement | false => {
+  const { Text } = drawing.elements
+
+  return (
+    field.areWordsKept && (
+      <Text key={key} color="claude">
+        {keptWordsLine(field.words, carriedBy)}
+      </Text>
+    )
+  )
+}
+
+const fieldValueOf = (field: WordsInAField): string => (field.areWordsKept ? '' : field.words)
+
+const decisionCarriedBy = (story: StoryDetail): string => (story.proposedTickets.length > 0 ? 'Send or your yes' : 'Send')
+
 const decisionWordsField = (drawing: Drawing, { story, form, index }: PlanDecision): RenderElement => {
   const { Input } = drawing.elements
 
@@ -718,19 +735,24 @@ const decisionWordsField = (drawing: Drawing, { story, form, index }: PlanDecisi
     <Input
       key={`decision-${index}-words`}
       label={`Your words on ${index + 1}, if any`}
-      value={decisionAnswerIn(form, index).words}
+      value={fieldValueOf(decisionAnswerIn(form, index))}
       submitLabel={ENTER_KEEPS}
       onInput={typed => void drawing.actions.typeDecisionWords(story.id, index, typed)}
-      onSubmit={typed => void drawing.actions.typeDecisionWords(story.id, index, typed)}
+      onSubmit={typed => void drawing.actions.keepDecisionWords(story.id, index, typed)}
     />
   )
 }
 
-const answerOfDecision = (drawing: Drawing, planDecision: PlanDecision): RenderElement[] => {
-  const sentPick = planDecision.story.decisionPicksSent[planDecision.index]
+const answerOfDecision = (drawing: Drawing, planDecision: PlanDecision): (RenderElement | false)[] => {
+  const { story, form, index } = planDecision
+  const sentPick = story.decisionPicksSent[index]
   if (sentPick !== undefined) return [sentAnswerOf(drawing, planDecision, sentPick)]
 
-  return [picksOf(drawing, planDecision), decisionWordsField(drawing, planDecision)]
+  return [
+    picksOf(drawing, planDecision),
+    decisionWordsField(drawing, planDecision),
+    keptWordsOf(drawing, `decision-${index}-words-kept`, decisionAnswerIn(form, index), decisionCarriedBy(story)),
+  ]
 }
 
 const optionLines = (drawing: Drawing, option: DecisionOptionShown, index: number): RenderElement[] => {
@@ -759,6 +781,7 @@ const decisionOf = (drawing: Drawing, planDecision: PlanDecision): RenderElement
 // correction too.
 const decisionsForm = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement => {
   const { Box, Button, Input, Text } = drawing.elements
+  const typeWords = (typed: string): Promise<void> => drawing.actions.typePlanWords(story.id, typed)
 
   return (
     <Box key="decisions-form" flexDirection="column" gap={1}>
@@ -766,9 +789,9 @@ const decisionsForm = (drawing: Drawing, story: StoryDetail, form: PlanForm): Re
         key="decisions-words"
         label={WORDS_ABOUT_THE_PLAN}
         value={form.id === story.id ? form.typed : ''}
-        submitLabel={ENTER_KEEPS}
-        onInput={typed => void drawing.actions.typePlanWords(story.id, typed)}
-        onSubmit={typed => void drawing.actions.keepPlanWords(story.id, typed)}
+        submitLabel={ENTER_SENDS}
+        onInput={typed => void typeWords(typed)}
+        onSubmit={typed => void drawing.actions.sendPlanAnswers(story.id, typed)}
       />
       <Box flexDirection="column">
         <Button key="send-decisions" label="Send" onPress={() => drawing.actions.sendPlanAnswers(story.id)} />
@@ -881,8 +904,7 @@ const sayAboutThePlan = (drawing: Drawing, story: StoryDetail, form: PlanForm): 
     typed: form.id === story.id ? form.typed : '',
     remarkSent: form.id === story.id ? form.remarkSent : '',
     onInput: typed => drawing.actions.typePlanWords(story.id, typed),
-    onKeep: typed => drawing.actions.keepPlanWords(story.id, typed),
-    onSend: () => drawing.actions.sendStoryRemark(story.id),
+    onSend: entered => drawing.actions.sendStoryRemark(story.id, entered),
   })
 
 type PlaybackTicket = { story: StoryDetail; form: PlanForm; ticket: ProposedTicket }
@@ -893,18 +915,20 @@ const isAnswerSent = (story: StoryDetail): boolean => story.playbackAnswerSent !
 const proposedTitle = (ticket: ProposedTicket, isDropped: boolean): string =>
   [ticket.title, ticket.changed ? CHANGED_STEP : '', isDropped ? DROPPED_ON_THE_YES : ''].filter(part => part !== '').join(' ')
 
-// Each ticket answered on its own, as each decision is: a pick the person can take back and words of their own. Enter
-// keeps the words and never sends; the yes or the correction carries them.
+// Each ticket answered on its own, as each decision is: a pick the person can take back and words of their own, which
+// the yes or the correction carries.
 const proposedTicketAnswerOf = (drawing: Drawing, { story, form, ticket }: PlaybackTicket): RenderElement | false => {
   const { Box, Button, Input } = drawing.elements
   const answer = proposedTicketAnswerIn(form, ticket.id)
-  const keepWords = (typed: string): void => void drawing.actions.typeProposedTicketWords(story.id, ticket.id, typed)
+  const typeWords = (typed: string): void => void drawing.actions.typeProposedTicketWords(story.id, ticket.id, typed)
+  const keepWords = (typed: string): void => void drawing.actions.keepProposedTicketWords(story.id, ticket.id, typed)
 
   return (
     !isAnswerSent(story) && (
       <Box key={`proposed-${ticket.id}-answer`} flexDirection="column" marginTop={1}>
         <Button key={`proposed-${ticket.id}-drop`} label={ticked(answer.isDropped, DROP_THIS_ONE)} onPress={() => drawing.actions.toggleProposedTicketDrop(story.id, ticket.id)} />
-        <Input key={`proposed-${ticket.id}-words`} label={PROPOSED_TICKET_WORDS_LABEL} value={answer.words} submitLabel={ENTER_KEEPS} onInput={keepWords} onSubmit={keepWords} />
+        <Input key={`proposed-${ticket.id}-words`} label={PROPOSED_TICKET_WORDS_LABEL} value={fieldValueOf(answer)} submitLabel={ENTER_KEEPS} onInput={typeWords} onSubmit={keepWords} />
+        {keptWordsOf(drawing, `proposed-${ticket.id}-words-kept`, answer, PROPOSED_TICKET_CARRIED_BY)}
       </Box>
     )
   )
@@ -935,8 +959,10 @@ const proposedTicketsOf = (drawing: Drawing, story: StoryDetail, form: PlanForm)
   )
 }
 
+// Enter here sends the correction and never the yes, which only its own button sends.
 const correctionField = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement => {
   const { Box, Button, Input } = drawing.elements
+  const typeWords = (typed: string): Promise<void> => drawing.actions.typePlanWords(story.id, typed)
 
   return (
     <Box key="correction" flexDirection="column">
@@ -944,9 +970,9 @@ const correctionField = (drawing: Drawing, story: StoryDetail, form: PlanForm): 
         key="correction-words"
         label={CORRECTION_LABEL}
         value={form.id === story.id ? form.typed : ''}
-        submitLabel={ENTER_KEEPS}
-        onInput={typed => void drawing.actions.typePlanWords(story.id, typed)}
-        onSubmit={typed => void drawing.actions.keepPlanWords(story.id, typed)}
+        submitLabel={ENTER_SENDS}
+        onInput={typed => void typeWords(typed)}
+        onSubmit={typed => void drawing.actions.sendPlaybackCorrection(story.id, typed)}
       />
       <Button key="send-correction" label={SEND_THE_CORRECTION} onPress={() => drawing.actions.sendPlaybackCorrection(story.id)} />
     </Box>
@@ -990,7 +1016,7 @@ const yesWordsOf = (story: StoryDetail): string => {
 // An open decision's own words field serves as the correction too, so a view never has two.
 const yesToThePlanOf = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement => {
   const { Box } = drawing.elements
-  if (isAnswerSent(story)) return sentLines(drawing, 'playback-answer-sent', sentWords(story.playbackAnswerSent))
+  if (isAnswerSent(story)) return sentLines(drawing, 'playback-answer-sent', `${sentWords(story.playbackAnswerSent)}${decisionsLeftOpenLine(story)}`)
   const hasCorrectionField = story.decisionsForYou.length === 0
 
   return (

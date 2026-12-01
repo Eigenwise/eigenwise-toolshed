@@ -30,7 +30,7 @@ import type { Story, Ticket } from '../tickets'
 import { forYouLines, recommendedAnswer } from '../waiting-view'
 import { routedModelWords } from './routing-section'
 import { permissionWaitText, runningTicketCount } from './running-agents'
-import type { BoardActivity } from './running-agents'
+import type { BoardActivity, WaitingTicket } from './running-agents'
 import { tablesAsLines } from './tables-as-lines'
 
 export type FinishedRun = { id: string; outcome: string }
@@ -280,6 +280,9 @@ export const piecesWaitingOnYou = (cards: readonly BoardCard[], now: number, tou
   return waiting.some(card => card.piece === undefined) ? [...named, OTHER_TICKETS_NAME] : named
 }
 
+export const waitingFromEarlierSessionsOf = (cards: readonly BoardCard[], now: number, touchedHere: ReadonlySet<string>): WaitingTicket[] =>
+  cards.filter(card => isCardFromEarlierWork(card, touchedHere, now)).map(card => ({ id: card.id, question: card.question ?? '' }))
+
 const MOST_PIECES_NAMED = 3
 
 // With one piece of work in flight the person knows which it is, so only several are named.
@@ -299,14 +302,50 @@ const ticketsNeedYouWarning = (summary: PublishedSummary, activity: BoardActivit
 
 const plansNeedYouWarning = (summary: PublishedSummary): string => (plansWaiting(summary) > 0 ? plansNeedYouWords(plansWaiting(summary)) : '')
 
+const FULL_QUESTION = Number.POSITIVE_INFINITY
+// Fewer letters than this say nothing a person could recognise the question by.
+const SHORTEST_QUESTION_SHOWN = 12
+// As many ids as a 46-column band holds beside the count; the pane lists the rest.
+const MOST_EARLIER_TICKETS_NAMED = 3
+
+const earlierTicketIds = (waiting: readonly WaitingTicket[]): string => {
+  const named = waiting.slice(0, MOST_EARLIER_TICKETS_NAMED).map(ticket => ticket.id).join(', ')
+
+  return waiting.length > MOST_EARLIER_TICKETS_NAMED ? `${named} and ${waiting.length - MOST_EARLIER_TICKETS_NAMED} more` : named
+}
+
+// Seen in real use: the band said `1 waiting on you from earlier sessions` and the person had to ask a session which
+// ticket and what it asked. A question is cut to the room the band has; a ticket id never is.
+const questionCutTo = (question: string, room: number): string => {
+  if (room < SHORTEST_QUESTION_SHOWN) return ''
+
+  return question.length <= room ? question : `${question.slice(0, room - 3).trimEnd()}...`
+}
+
+const onlyEarlierTicket = (activity: BoardActivity): WaitingTicket | undefined => {
+  const waiting = activity.waitingFromEarlierSessions ?? []
+
+  return waiting.length === 1 ? waiting[0] : undefined
+}
+
+const earlierTicketsNamed = (activity: BoardActivity, questionRoom: number): string => {
+  const only = onlyEarlierTicket(activity)
+  if (only === undefined) return earlierTicketIds(activity.waitingFromEarlierSessions ?? [])
+
+  return [only.id, questionCutTo(only.question, questionRoom)].filter(part => part !== '').join(' ')
+}
+
+const withNames = (count: string, names: string): string => (count === '' || names === '' ? count : `${count}: ${names}`)
+
 // Said with what warns, not with the counts the narrow band drops: a person who asks what waits on them reads all of it first.
-const fromEarlierSessionsWarning = (summary: PublishedSummary): string => countWords(fromEarlierWork(summary), 'waiting on you from earlier sessions')
+const fromEarlierSessionsWarning = (summary: PublishedSummary, activity: BoardActivity, questionRoom: number): string =>
+  withNames(countWords(fromEarlierWork(summary), 'waiting on you from earlier sessions'), earlierTicketsNamed(activity, questionRoom))
 
-const needsYouWarning = (summary: PublishedSummary, activity: BoardActivity): string =>
-  [ticketsNeedYouWarning(summary, activity), plansNeedYouWarning(summary), fromEarlierSessionsWarning(summary)].filter(part => part !== '').join(', ')
+const needsYouWarning = (summary: PublishedSummary, activity: BoardActivity, questionRoom: number): string =>
+  [ticketsNeedYouWarning(summary, activity), plansNeedYouWarning(summary), fromEarlierSessionsWarning(summary, activity, questionRoom)].filter(part => part !== '').join(', ')
 
-export const bandWarnings = (summary: PublishedSummary, activity: BoardActivity): string =>
-  [needsYouWarning(summary, activity), permissionWaitText(activity.waits, activity.runs)]
+export const bandWarnings = (summary: PublishedSummary, activity: BoardActivity, questionRoom = FULL_QUESTION): string =>
+  [needsYouWarning(summary, activity, questionRoom), permissionWaitText(activity.waits, activity.runs)]
     .filter(part => part !== '')
     .join('  ')
 
@@ -322,22 +361,44 @@ const bandWidth = (line: BandLine): number =>
 // Tickets and permission prompts both wait here, so the narrow band counts them without naming either.
 const waitingOnYou = (count: number): string => (count === 1 ? '1 needs you' : countWords(count, 'need you'))
 
-const narrowBand = (summary: PublishedSummary, activity: BoardActivity): BandLine => {
+// The earlier sessions' tickets are named only when they are all the number counts, so no name reads as another wait.
+const narrowBand = (summary: PublishedSummary, activity: BoardActivity, questionRoom: number): BandLine => {
   const agentCount = Object.keys(activity.agents).length
+  const count = warnedAbout(summary) + plansWaiting(summary) + fromEarlierWork(summary) + Object.keys(activity.waits).length
 
   return {
-    warnings: waitingOnYou(warnedAbout(summary) + plansWaiting(summary) + fromEarlierWork(summary) + Object.keys(activity.waits).length),
+    warnings: withNames(waitingOnYou(count), count === fromEarlierWork(summary) ? earlierTicketsNamed(activity, questionRoom) : ''),
     counts: agentCount > 0 ? agentsRunning(agentCount) : '',
   }
 }
 
-// The ticket counts go first when room runs out: they are one press away in the pane, and what runs is not.
-export const bandLine = (summary: PublishedSummary, activity: BoardActivity, columns: number): BandLine => {
-  const warnings = bandWarnings(summary, activity)
-  const wide = { warnings, counts: bandCounts(summary, activity) }
-  const withoutTicketCounts = { warnings, counts: agentModelCounts(activity.agents) }
+type BandLineWithQuestion = (questionRoom: number) => BandLine
 
-  return [wide, withoutTicketCounts].find(line => bandWidth(line) < columns) ?? narrowBand(summary, activity)
+const questionRoomIn = (lineOf: BandLineWithQuestion, question: string, columns: number): number =>
+  question.length - (bandWidth(lineOf(FULL_QUESTION)) - (columns - 1))
+
+const withQuestionCutToFit = (lineOf: BandLineWithQuestion, activity: BoardActivity, columns: number): BandLine =>
+  lineOf(questionRoomIn(lineOf, onlyEarlierTicket(activity)?.question ?? '', columns))
+
+const NOTHING_NAMED = 0
+
+// The ticket counts go first when room runs out: they are one press away in the pane, and what runs is not. Then the
+// question from an earlier session is cut, then the band says one number, still naming the ticket while it fits.
+export const bandLine = (summary: PublishedSummary, activity: BoardActivity, columns: number): BandLine => {
+  const withoutTicketCounts = (questionRoom: number): BandLine => ({ warnings: bandWarnings(summary, activity, questionRoom), counts: agentModelCounts(activity.agents) })
+  const narrow = (questionRoom: number): BandLine => narrowBand(summary, activity, questionRoom)
+  const countOnly = narrowBand(summary, { ...activity, waitingFromEarlierSessions: [] }, NOTHING_NAMED)
+  const lines = [
+    { warnings: bandWarnings(summary, activity), counts: bandCounts(summary, activity) },
+    withoutTicketCounts(FULL_QUESTION),
+    withQuestionCutToFit(withoutTicketCounts, activity, columns),
+    narrow(FULL_QUESTION),
+    withQuestionCutToFit(narrow, activity, columns),
+    narrow(NOTHING_NAMED),
+    countOnly,
+  ]
+
+  return lines.find(line => bandWidth(line) < columns) ?? (onlyEarlierTicket(activity) === undefined ? countOnly : narrow(NOTHING_NAMED))
 }
 
 export const widgetCounts = (summary: PublishedSummary): string =>

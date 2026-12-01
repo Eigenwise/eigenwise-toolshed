@@ -110,6 +110,26 @@ With two or more in flight, the pane lists by piece of work instead. So they don
 
 What Claude pastes to you is grouped the same way: what waits on you, what can move, and the closing report.
 
+## A recommended routing table
+
+Which model runs which kind of work lives in your own `.sidequest/board.json`, so each person has their own table. A team that wants to share one can commit a recommended table. That is a choice per repository. Nothing makes it for you, and without the file nothing about sharing is ever mentioned.
+
+A person puts the file there by hand, at `.claude/sidequest-routing.json`. Setup never writes it, commits it or suggests it. It holds `tiers` and, if you want, `categories`, in the same shape as the board file:
+
+```json
+{
+  "version": 1,
+  "tiers": {
+    "standard": { "model": "opus", "effort": "medium" },
+    "deep": { "model": "fable", "effort": "high" }
+  }
+}
+```
+
+Whenever `/sidequest:setup` finds the file committed, it shows the table and offers to copy it, also when your board already has routing and the team committed a newer table. The offer comes first and recommended when your board has no routing or only the defaults, and last when your own table differs. When your board already holds what the file names, setup says it matches and offers nothing. A file that is not valid JSON, or holds no tiers and no categories, is named and not offered.
+
+A yes replaces each tier and category the file names, whole, and keeps every other key, tier and category of your board file. Only tiers and categories are copied, and nothing in the file is run. After that the table is yours: there is no override layer, and a later change to the committed file does not reach a board that already copied it, until you run setup again and say yes.
+
 ## Things that exist once
 
 A running app, a database or a port can only serve one piece of work at a time. Name it under `settings` in `.sidequest/board.json` and the board hands it to one ticket at a time.

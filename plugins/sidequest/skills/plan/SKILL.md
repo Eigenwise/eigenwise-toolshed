@@ -5,7 +5,7 @@ description: Use for a feature, a reported problem or a new project that needs t
 
 # Plan
 
-Turn a request into a plan the human agreed to, then into tickets. The stops, one message each: what you found, with the first few questions that are the person's; a follow-up when an answer opens a new decision; the plan and the tickets, for one yes. With nothing that is the person's, what you found and the plan are one stop. A correction at any point is folded in before you go on, and is never the yes. Facts are your job. Decisions are theirs. The agents that build it start fresh from the tickets.
+Turn a request into a plan the human agreed to, then into tickets. The stops, one message each: a reproduction's go-ahead, if any; what you found, with the first few questions that are the person's; a follow-up when an answer opens a new decision; the plan and the tickets, for one yes. A correction at any point is folded in before you go on, and is never the yes. The agents that build it start fresh from the tickets.
 
 You orchestrate; scouts do the legwork, one sharp question each: `[route:explore]` reads the codebase, `[route:research]` anything outside it.
 
@@ -18,7 +18,7 @@ Real digging (a reproduction, a measurement) goes on the board first as a `resea
 
 ## 0. Read first
 
-Reading changes nothing, so it needs no permission, and nobody can judge a course before they know what you know. The first thing the person gets is what you found (section 4), never a way of working to agree. Say in one line what you are reading, then read:
+Reading changes nothing and needs no permission, and nobody can judge a course before they know what you know. The first thing the person gets is what you found (section 4), never a way of working to agree, except a reproduction's go-ahead (section 1). Say in one line what you are reading, then read:
 
 - **The board, once.** The `planning` view has the settings, the stories and the open tickets: the only board call before your first message, no `now` and no `summary` beside it. A story that already covers this changes everything.
 - **The whole request.** A tracker issue is its description, its comments, the issues it links and every attachment: ask the tracker for them even when the text mentions none. Fetch each one with whatever reads that tracker here and open every image: a mockup or a screenshot often says what the text leaves out. One you cannot fetch or open (a recording, a format nothing here reads) is named in your first message, with the question what it shows. Never plan from the text while an image went unread.
@@ -33,11 +33,17 @@ Each wave comes back in the same turn. Never read in the background, since each 
 
 What the team would see, or closing this conversation would not undo (a tracker status, a branch, a commit, a comment), is not reading: it waits for its own yes.
 
-**The first message is due in about three minutes** for a change that looks like one ticket: the two waves of reading, nothing more. A check that takes longer (a probe of every model, a slow reproduction) does not hold the message back: send what you know, say in one line what is still being checked, and bring its result with the next thing you say. Silence leaves a developer wondering whether anything is happening.
+**The first message is due in about three minutes** for a change that looks like one ticket: the two waves of reading, nothing more. A check that takes longer (a probe of every model, never a reproduction) does not hold the message back: send what you know, say in one line what is being checked, and bring its result with your next message. Silence leaves a developer wondering whether anything happens.
 
 ## 1. Find out what is true
 
-- **A reported problem** is made to fail first, unless the request says to start another way. A reproduction that failed on demand in this conversation, or that an earlier run left on disk and fails again, is enough; otherwise a research ticket makes it fail, then scouts find the cause unless the reproduction shows it. One that needs something shared (the `planning` view names them) or changes data they keep is asked first. If it will not fail, say what was tried and ask for what is missing; with nothing more, offer one small ticket that captures the next failure, or parking it. Never ship a guessed fix. When they ask for the failing test first, the first ticket writes the test that fails today (a build ticket: a scout writes nothing in the project) and the fix is blocked by it.
+- **A reported problem**, unless the request says otherwise:
+  1. If making it fail needs a yes (a tracker status, a branch, data added or changed, anything shared), ask only that, first, in the chat, before any story: the steps alone, not a grilling question, no cause, findings, options or decisions.
+  2. Make it fail. A failure seen here on demand, or one an earlier run left on disk that fails again, is enough; otherwise a research ticket. Until it fails, say only what is being tried.
+  3. Read the logs and see what went wrong.
+  4. Plan from that (section 2).
+
+  If it will not fail, say so and what was tried before proposing anything, and ask for what is missing; with nothing more, offer a ticket that captures the next failure, or parking it. Never ship a guessed fix. Asked for the failing test first, the first ticket writes it (a build ticket) and blocks the fix.
 - **A feature**: the code it touches is read, as section 0 says.
 - **An empty project**: there is no code to read, see A new project in `references/slicing.md`.
 
