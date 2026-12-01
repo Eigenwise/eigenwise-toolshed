@@ -2,11 +2,11 @@ import { atom, read } from 'claude-code'
 import type { EngineInterface, Frozen, On, TurnCompleteInput } from 'claude-code'
 
 import { isReturnedNotRecorded, recordedByBoard, withReturnRecord } from './agent-returns'
-import type { BoardRecording } from './agent-returns'
+import type { AgentReturn, BoardRecording } from './agent-returns'
 import { boardLocation, publishSummary, queueBoardWrite } from './board-session'
 import { noteTurnStart } from './register-session-work'
-import { writeBoardDecision } from './store'
-import type { BoardChange } from './store'
+import { keepWholeReturn, readTicket, writeBoardDecision } from './store'
+import type { BoardChange, KeptReturn } from './store'
 import { minuteStamp, withChangedTickets } from './tickets'
 import type { Ticket } from './tickets'
 import { showBoardOwnWrite } from './views/register-views'
@@ -43,11 +43,26 @@ function rewriteTickets($: EngineInterface, rewrite: (tickets: readonly Ticket[]
 // A stop that adds nothing hands the same ticket back, and it is not written again.
 const changedRecord = (before: Ticket, after: Ticket): Ticket[] => (after === before ? [] : [after])
 
+// Kept only when the return will stand on the log: a short wake-up after a real result writes no block, and must not
+// write over the file the real result is in.
+async function wholeReturnPathFor($: EngineInterface, ticketId: string, agentReturn: AgentReturn & { agentId: string }): Promise<Pick<AgentReturn, 'wholeReturnPath' | 'isEarlierReport'>> {
+  const location = await boardLocation($)
+  const ticket = await readTicket($, location, ticketId)
+  if (ticket === undefined || agentReturn.answer.trim() === '' || withReturnRecord(ticket, '', agentReturn) === ticket) return {}
+  const kept = await keepWholeReturn($, location, { ticketId, agentId: agentReturn.agentId, answer: agentReturn.answer, isAnswer: agentReturn.ending === 'answer' })
+
+  return kept === undefined ? {} : returnFileFacts(kept)
+}
+
+const returnFileFacts = ({ path, isEarlierReport }: KeptReturn): Pick<AgentReturn, 'wholeReturnPath' | 'isEarlierReport'> =>
+  isEarlierReport ? { wholeReturnPath: path, isEarlierReport } : { wholeReturnPath: path }
+
 async function recordAgentReturn($: EngineInterface, agentId: string, e: Frozen<TurnCompleteInput>): Promise<void> {
   const run = (await read($, agentRuns))[agentId]
   const ticketId = run?.ticket
   if (run === undefined || ticketId === undefined) return
-  const agentReturn = { category: run.category, ending: e.reason, durationMs: e.durationMs, answer: e.answer, agentId }
+  const shortReturn = { category: run.category, ending: e.reason, durationMs: e.durationMs, answer: e.answer, agentId }
+  const agentReturn = { ...shortReturn, ...(await wholeReturnPathFor($, ticketId, shortReturn).catch(() => ({}))) }
   await rewriteTickets($, (tickets, stamp) => ({
     tickets: tickets.filter(ticket => ticket.id === ticketId).flatMap(ticket => changedRecord(ticket, withReturnRecord(ticket, stamp, agentReturn))),
     finished: [],

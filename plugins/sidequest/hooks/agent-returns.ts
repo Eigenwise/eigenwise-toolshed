@@ -2,13 +2,17 @@ import { NOT_RECORDED, readOutcome, statusAfter } from './run-outcome'
 import type { FinishOutcome } from './run-outcome'
 import { appendLogLine, applyTicketPatch, oneLine, spokenMinutes } from './tickets'
 import type { Ticket } from './tickets'
+import { wholeReportWords, wholeReturnHeadPart, wholeReturnInHead } from './whole-returns'
+import type { WholeReturn } from './whole-returns'
 
 export const RESULT_FIELDS = ['result', 'checked', 'uncertain', 'needs', 'branch', 'commits', 'changedFiles'] as const
 export type ResultField = (typeof RESULT_FIELDS)[number]
 export type ResultFields = Partial<Record<ResultField, string>>
 
 export type AgentEnding = 'answer' | 'aborted' | 'refusal' | 'error'
-export type AgentReturn = { category: string; ending: AgentEnding; durationMs: number; answer: string; agentId?: string }
+// `wholeReturnPath` is the file the board kept the whole answer in, when that write went through; `isEarlierReport`
+// says it holds a report this agent wrote before, which this stop left in place.
+export type AgentReturn = { category: string; ending: AgentEnding; durationMs: number; answer: string; agentId?: string; wholeReturnPath?: string; isEarlierReport?: true }
 
 // The log names changedFiles "changed", the way finish has always written it, so a finish after a return can tell
 // the line is already there.
@@ -48,7 +52,7 @@ const LIST_MARKER = /^[-*+]\s+/
 const ENDS_A_FIELD = /^(?:[{}[\],]+|[|#].*)$/
 
 type FieldStart = { fields: ResultField[]; value: string }
-type Reading = { collected: Map<ResultField, string[]>; open?: string[] }
+type Reading = { collected: Map<ResultField, string[]>; open?: string[]; leftOut: string[] }
 
 const isResultField = (field: ResultField | undefined): field is ResultField => field !== undefined
 
@@ -74,11 +78,18 @@ const startFields = (reading: Reading, start: FieldStart): void => {
   reading.open = pieces
 }
 
+const MARKUP_ONLY = /^[\s{}[\],|:#*`_>-]*$/
+
+const leaveOut = (reading: Reading, piece: string): void => {
+  reading.open = undefined
+  if (!MARKUP_ONLY.test(piece)) reading.leftOut.push(piece)
+}
+
 // A blank line after some text ends the field too, so what follows the last field is not swallowed into it.
 const continueField = (reading: Reading, line: string): void => {
   const piece = line.trim().replace(LIST_MARKER, '')
   if (!reading.open || ENDS_A_FIELD.test(piece)) {
-    reading.open = undefined
+    leaveOut(reading, piece)
     return
   }
   if (piece !== '') reading.open.push(piece)
@@ -91,21 +102,34 @@ export const cutToLength = (text: string, length: number = LONGEST_FIELD): strin
 // A JSON-shaped answer leaves its quotes and comma on the value.
 const JSON_QUOTED = /^"(.*)",?$/
 
-const fieldValueOf = (field: ResultField, pieces: readonly string[]): string => {
-  const joined = pieces.filter(piece => piece !== '').join(field === 'changedFiles' ? ', ' : ' ')
+const wholeFieldValueOf = (field: ResultField, pieces: readonly string[]): string =>
+  oneLine(pieces.filter(piece => piece !== '').join(field === 'changedFiles' ? ', ' : ' ')).replace(JSON_QUOTED, '$1')
 
-  return cutToLength(oneLine(joined).replace(JSON_QUOTED, '$1'))
-}
+const fieldValueOf = (field: ResultField, pieces: readonly string[]): string => cutToLength(wholeFieldValueOf(field, pieces))
 
-const collectedFields = (answer: string): Map<ResultField, string[]> => {
-  const reading: Reading = { collected: new Map() }
+const readingOf = (answer: string): Reading => {
+  const reading: Reading = { collected: new Map(), leftOut: [] }
   for (const line of answer.split(/\r?\n/)) {
     const start = fieldStartOf(line)
     if (start) startFields(reading, start)
     else continueField(reading, line)
   }
 
-  return reading.collected
+  return reading
+}
+
+const collectedFields = (answer: string): Map<ResultField, string[]> => readingOf(answer).collected
+
+// A sign-off after the fields ("Thanks!") is no part of a report the log leaves out.
+const LONGEST_LEFT_OUT_UNSAID = 100
+
+// Whether the log's fields leave part of the answer out: a field cut to its length, or text outside every field.
+export const holdsMoreThanTheLog = (answer: string): boolean => {
+  const reading = readingOf(answer)
+  if (reading.collected.size === 0) return oneLine(answer).length > LONGEST_FIELD
+  const isAFieldCut = [...reading.collected].some(([field, pieces]) => wholeFieldValueOf(field, pieces).length > LONGEST_FIELD)
+
+  return isAFieldCut || reading.leftOut.join(' ').length > LONGEST_LEFT_OUT_UNSAID
 }
 
 // An answer in none of the contract's shape is still what the agent said, so it is kept as the result.
@@ -133,13 +157,17 @@ export const spokenDuration = (milliseconds: number): string => {
   return seconds < 60 ? `${seconds}s` : spokenMinutes(Math.round(seconds / 60))
 }
 
+const wholeReturnWords = ({ wholeReturnPath, isEarlierReport, answer }: AgentReturn): string =>
+  wholeReturnPath === undefined ? '' : wholeReturnHeadPart({ path: wholeReturnPath, isLongerThanTheLog: holdsMoreThanTheLog(answer), ...(isEarlierReport ? { isEarlierReport } : {}) })
+
 // The head names the run's category, as the spawn line does, so a review run's return is never taken for the work's,
-// and the agent's id, so a later stop of the same agent finds its own block among other agents' lines.
+// the file the board kept the whole answer in, and the agent's id, so a later stop of the same agent finds its own
+// block among other agents' lines.
 export const returnLogLines = (agentReturn: AgentReturn): string[] => {
   const fields = readResultFields(agentReturn.answer)
   const ending = ENDING_WORDS[agentReturn.ending]
   const owner = agentReturn.agentId === undefined ? '' : `, agent ${agentReturn.agentId}`
-  const head = `returned ${agentReturn.category} run${ending} after ${spokenDuration(agentReturn.durationMs)}${owner}`
+  const head = `returned ${agentReturn.category} run${ending} after ${spokenDuration(agentReturn.durationMs)}${wholeReturnWords(agentReturn)}${owner}`
 
   return [head, ...RESULT_FIELDS.map(field => `${LOG_NAMES[field]} ${fields[field] ?? NOT_RECORDED}`)]
 }
@@ -254,6 +282,14 @@ export const workReturnFieldOf = (ticket: Ticket, field: ResultField): string | 
   return at === -1 ? undefined : texts.slice(at + 1, at + RETURN_BLOCK_LENGTH).find(text => text.startsWith(fieldStart))?.slice(fieldStart.length)
 }
 
+// The file the board kept the work's last return in, from that return's head line, when it is in this board's folder.
+export const wholeReturnOf = (ticket: Ticket, boardFolder: string | undefined): WholeReturn | undefined => {
+  const texts = logTextsSinceLastStart(ticket.log)
+  const at = lastWorkReturnIndex(ticket, texts)
+
+  return at === -1 ? undefined : wholeReturnInHead(texts[at] ?? '', boardFolder)
+}
+
 const isInterruptedReturn = (text: string | undefined): boolean => RETURN_HEAD.exec(text ?? '')?.[2] === ENDING_WORDS.aborted
 
 // A run the person cut off has nothing to record and nothing to ask: its ticket stays doing, started and not running,
@@ -275,16 +311,24 @@ const BACK_WORDS: Record<'one' | 'several', (ids: string) => string> = {
 
 // Seen on 2026-11-24: a session slept and read the board eighteen times over seven minutes, waiting for a return that
 // had already arrived. A session asleep in its own loop is never handed a return, and only finish ends the wait.
-export const finishNowLines = (tickets: readonly Ticket[]): string[] => {
-  const returned = tickets.filter(isReturnedNotRecorded).map(ticket => ticket.id).sort((left, right) => left.localeCompare(right, 'en', { numeric: true }))
+export const finishNowLines = (tickets: readonly Ticket[], boardFolder?: string): string[] => {
+  const returnedTickets = tickets.filter(isReturnedNotRecorded).sort((left, right) => left.id.localeCompare(right.id, 'en', { numeric: true }))
+  const returned = returnedTickets.map(ticket => ticket.id)
   if (returned.length === 0) return []
 
-  return [`${BACK_WORDS[returned.length === 1 ? 'one' : 'several'](returned.join(', '))} out of doing while your turn lasts.`]
+  return [`${BACK_WORDS[returned.length === 1 ? 'one' : 'several'](returned.join(', '))} out of doing while your turn lasts.`, ...returnedTickets.flatMap(ticket => wholeReportLines(ticket, boardFolder))]
+}
+
+// The host may hand the session only the first part of a long return, so the session is told where all of it is.
+export const wholeReportLines = (ticket: Ticket, boardFolder: string | undefined): string[] => {
+  const words = wholeReportWords(wholeReturnOf(ticket, boardFolder))
+
+  return words === '' ? [] : [`${ticket.id}: ${words}. Read it there when the return you got looks cut.`]
 }
 
 export const END_YOUR_TURN_LINE = 'Its return comes to you as a new turn: end your turn, do not sleep or read the board again to wait.'
 
-const recordedNeeds =(texts: readonly string[]): string | undefined =>
+const recordedNeeds = (texts: readonly string[]): string | undefined =>
   texts.find(text => text.startsWith('needs '))?.slice('needs '.length)
 
 type WorkReturn = { endingWord?: 'failed'; needs: string }
@@ -304,6 +348,13 @@ export const BOARD_RECORDED = 'recorded by the board because finish was not call
 // could not find is read as none, and the line says that was assumed.
 const NEEDS_ASSUMED = '; needs not recorded, read as none'
 
+// Seen in a real run: the board closed a research ticket as done 32 minutes after its agent stopped, on a 400-character
+// stub, while the session was still asking the agent for the cut end of its report. The move still happens, so nothing
+// is left in doing for good, but a done the session never recorded says it was not read, until its finish.
+export const NOT_READ_YET = 'returned, not read yet'
+
+const notReadYetPart = (outcome: FinishOutcome): string => (outcome === 'done' ? `; ${NOT_READ_YET}` : '')
+
 export type BoardRecording = { ticket: Ticket; outcome: FinishOutcome }
 
 export const recordedByBoard = (ticket: Ticket, stamp: string): BoardRecording => {
@@ -312,5 +363,31 @@ export const recordedByBoard = (ticket: Ticket, stamp: string): BoardRecording =
   const moved = applyTicketPatch(ticket, { status: statusAfter(outcome, ticket) }, stamp)
   const assumption = workReturn.needs === NOT_RECORDED ? NEEDS_ASSUMED : ''
 
-  return { ticket: appendLogLine(moved, stamp, `finished ${outcome}, ${BOARD_RECORDED}${assumption}`), outcome }
+  return { ticket: appendLogLine(moved, stamp, `finished ${outcome}, ${BOARD_RECORDED}${assumption}${notReadYetPart(outcome)}`), outcome }
+}
+
+// The way to say a return was read without recording it again, in the words the summary gives the session.
+export const READ_NOTE = 'read:'
+
+// A move by the session or the person, or a note that it was read, after the board's own finish.
+const CLEARS_NOT_READ = new RegExp(`^(?:moved |patched status |note ${READ_NOTE})`, 'i')
+
+// Only the last finish since the last start counts: the session's own finish after the board's takes the mark away,
+// and so does any later change of the status the board set (a hand edit leaves no line, so the status is compared).
+export const isReturnedNotReadYet = (ticket: Ticket): boolean => {
+  const texts = logTextsSinceLastStart(ticket.log)
+  const at = texts.findLastIndex(isFinishLine)
+  const lastFinish = texts[at] ?? ''
+  const isBoardsUnreadFinish = lastFinish.includes(BOARD_RECORDED) && lastFinish.endsWith(NOT_READ_YET)
+
+  return isBoardsUnreadFinish && ticket.status === statusAfter('done', ticket) && !texts.slice(at + 1).some(text => CLEARS_NOT_READ.test(text))
+}
+
+const MOST_NOT_READ_NAMED = 10
+
+export const notReadYetLines = (tickets: readonly Ticket[]): string[] => {
+  const ids = tickets.filter(isReturnedNotReadYet).map(ticket => ticket.id)
+  const more = ids.length > MOST_NOT_READ_NAMED ? `, and ${ids.length - MOST_NOT_READ_NAMED} more` : ''
+
+  return ids.length === 0 ? [] : [`The board recorded these returns because finish was not called, and nobody has read them yet: ${ids.slice(0, MOST_NOT_READ_NAMED).join(', ')}${more}. Read each return and call mcp__sidequest__finish to record it, or, read with nothing to add, add a note starting ${READ_NOTE}`]
 }
