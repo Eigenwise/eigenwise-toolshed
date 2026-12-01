@@ -199,6 +199,14 @@
         "what": "Converts the older rules (`.claude/live-rules/` or the single `.claude/live-rules.md` page) into `.claude/rules/` and project skills. Prints the plan; `--write` applies it."
       },
       {
+        "file": "scripts/project-folder.mjs",
+        "what": "What the root of a project folder holds, for `outfit`: whether it is empty or a git repository, its manifests and instruction files, a board, and what sits under `.claude/`. Bounded JSON, read-only."
+      },
+      {
+        "file": "scripts/upgrade-review-refs.mjs",
+        "what": "Deletes the older version's review refs that are already merged into the checked-out commit and prints how many there were and how many went. Part of `upgrade`."
+      },
+      {
         "file": "scripts/upgrade-home.mjs",
         "what": "The home folder cleanup after the last project moved, one group at a time."
       }
