@@ -106,9 +106,17 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
    A reported bug is made to fail first. If making it fail needs your yes (a ticket to move, a branch, test data), that yes is all you are asked before it has failed. When something is in real doubt, like a library nobody has tried, it proves it cheaply before anyone commits.
 
-2. **It puts what it found on the board.**
+2. **It tells you what it found, in the chat.**
 
-   For a change that looks like one ticket, this is due in about three minutes. The plan view opens in the pane, and the chat says two sentences and a line that points there: what is asked, the way it recommends, and how many decisions wait. The analysis, the options and the decisions are in one place, the board.
+   For a change that looks like one ticket, this is due in about three minutes: a few lines on what is asked, how it works today and what surprised it, then the questions only you can answer, each with its recommended answer. Nothing is designed or written down before you answer, in your own words. The first time in a project it also asks where you want to see plans (see below).
+
+3. **It shows the ways it could be done, side by side.**
+
+   Two or three approaches, each named, with what you get, what it costs and where it lands in the code, the one it recommends first and why. You pick one. When there is honestly only one way, it says so and why.
+
+4. **It writes the plan on the board, once.**
+
+   Your pick goes in as a decision, in your words, beside the analysis, the path and the code that matters. With the side pane, the plan view opens there and the chat says two sentences and a line that points at it.
 
    The plan view reads from the top:
 
@@ -120,7 +128,7 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
    - **The analysis**: what is asked and what each image shows, how it works today, what surprised it, and each option with where it lands and what it costs.
    - **The code that matters**, with file and line.
 
-3. **It asks, a few questions at a time.**
+5. **It asks what is left, a few questions at a time.**
 
    Each decision has the question and its options by letter: A is the recommended answer, written the way the code will read, and B, C and on are the other real answers, each with what it gets and what it costs. With no board pane, like in a very narrow terminal, the chat carries the short version and the decisions instead, in this shape:
 
@@ -157,11 +165,11 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
    An answer settles the questions and nothing else. "Go on and build it" here is not the go-ahead, because you have not seen the tickets yet.
 
-4. **It agrees how you want it delivered.**
+6. **It agrees how you want it delivered.**
 
    In checkpoints, where you look at each thin slice as it lands. Or all at once. For one ticket this is skipped.
 
-5. **It plays the plan back.**
+7. **It plays the plan back.**
 
    The tickets are filed as proposed, and the plan view shows the playback: the goal, what it took by default, a field for a correction with **Send the correction**, the button **Yes, build it**, then **Proposed tickets**. Each block is the ticket's own text, technical plan included: the signatures or shapes that change, the files or areas, the tests by name, and a check you can read and judge. Under each one you can type your words on that ticket or pick **Drop this one**; the yes takes them along, and nothing is dropped before it. The chat says where it ends (a branch or a pull request) and points at the board. With no board pane, the chat carries the playback in full.
 
@@ -172,6 +180,17 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
    You say yes once, with the button or typed in the chat. A correction is not that yes: Claude folds it in, marks the ticket that changed, and asks again. No ticket of the plan starts before the yes.
 
 </Steps>
+
+### Where you see a plan
+
+The first time a plan has something to show in a project, you are asked once where you want it. There are four places:
+
+- **The side pane** next to the chat. You pick and send without leaving it. Not offered where no pane can draw.
+- **A page on this machine.** One HTML file you open in your browser: a radio button for each choice, a box for your own words, and a block at the bottom you copy and paste into the chat. It sits in `.sidequest/pages/`, out of git. Nothing is uploaded.
+- **An artifact.** The same page, published by the session's own publishing tool, so it is kept by Claude's service and opens anywhere. Only when you pick it. A session with no publishing tool keeps it a page and says so.
+- **Plain text in the chat.**
+
+Your answer is kept for the project. Every place that shows a plan says in one quiet line where it is shown and what to type to change that. To change it, just say so: `show me a page`, `make it an artifact`, `use the pane` or `use the chat`. Plain words work too: page, html, artifact, sidebar, board, chat, text. The session switches and confirms in one line.
 
 After that yes, you are not asked for a go-ahead again. Starting agents, retrying, merging and opening the pull request are Claude's job. The one planned stop is one you chose: a checkpoint, or a step before building.
 

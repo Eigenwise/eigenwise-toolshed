@@ -49,6 +49,16 @@ export const keepRecordsOutOfGit = async (files: FileSystem, cwd: string): Promi
   if (!(await files.exists(path))) await files.write(path, SELF_IGNORE)
 }
 
+const PRIVATE_SELF_IGNORE = `# Quoted prompts, session titles and goals live here. This folder stays out of git even when the records folder is shared.
+*
+`
+
+/** The private folder ignores itself, so a team that shares the other records still never commits a person's own choices. */
+export const keepPrivateFolderOutOfGit = async (files: FileSystem, cwd: string): Promise<void> => {
+  const path = `${quartermasterDirectory(cwd)}/private/.gitignore`
+  if (!(await files.exists(path))) await files.write(path, PRIVATE_SELF_IGNORE)
+}
+
 const fileNamesIn = async (files: FileSystem, directory: string): Promise<string[]> =>
   (await files.exists(directory))
     ? (await files.list(directory)).filter(entry => entry.kind === 'file').map(entry => entry.name)

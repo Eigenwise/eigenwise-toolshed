@@ -36,7 +36,7 @@ Fewer than three sessions since the change is too early. List it as waiting and 
 - **Exercised, check flat or worse**: recommend improve, with one line on what to change, or roll back.
 - **Never exercised after enough sessions**: report a failed trial and offer rollback.
 
-Ask each as one question with your recommendation first, worded so "yes" accepts it. Batch closed questions through the question tool, recommended option first.
+Where to put them to the person is theirs to choose: call `mcp__quartermaster__proposal` with `operation: show-in`, and `references/show-the-review.md` has the pane, the chat and a page they answer on. In the pane, ask each as one question with your recommendation first, worded so "yes" accepts it, batched through the question tool, recommended option first.
 
 ## 4. Record and act
 

@@ -46,13 +46,19 @@ Or press **Draft a fix** on a line in `/quartermaster`. Or wait for the offer: o
 
 5. **It brings up to seven findings, best first.**
 
-   Each one says whether your history shows it or Quartermaster inferred it, and gets one yes or no from you. A yes drafts a proposal with one target, the evidence, a check that can be counted with today's number, the exact change and a one-step rollback. For an install the body also lists the candidates it weighed, the one it chose and why, and its cost. Nothing to build is a fine answer.
+   Each one says whether your history shows it or Quartermaster inferred it, and gets one yes, no or never this kind from you. Where you see them is your choice (see below). A yes drafts a proposal with one target, the evidence, a check that can be counted with today's number, the exact change and a one-step rollback. For an install the body also lists the candidates it weighed, the one it chose and why, and its cost. Nothing to build is a fine answer.
 
 6. **You decide in the inbox.**
 
    Type `/quartermaster`. A candidate you have not drafted yet sits under "Noticed in this project". There you can press **Draft a fix**, **Later** or **Ignore in this project**.
 
 </Steps>
+
+## Where a round is shown
+
+Four places: **the side pane** (`/quartermaster`, offered only where a pane can be drawn), **a page** (one file on your machine that you answer in and paste back, never published), **an artifact** (the same page, handed by your session to its own publishing tool when it has one, so it is kept by Claude's service, outside this machine, and opens anywhere; without such a tool it is shown as a page and says so), or **plain text in the chat**. You are asked once for a project, the first time a round or a review has something to show, with the pane recommended where one can be drawn and the chat where none can. Asked once, by whichever of Sidequest and Quartermaster has something to show first: with both installed the other follows your answer without asking, unless you have answered it there yourself. Change it whenever you like by saying so in your own words: `show me a page`, `make it an artifact`, `use the chat`, `use the side pane` (page, html, artifact, sidebar, side pane, pane, chat and text all work), and Claude confirms it in one line. Every place shows one quiet line saying where it is shown and that you can ask to change it. Your answer is published as `quartermaster.showRoundsIn` and Sidequest's as `sidequest.showPlansIn`, which is how the two follow each other; a value that is none of the four places is ignored. The answer is kept for this project on your machine.
+
+A page is one file under `.claude/quartermaster/private/`, named by date, made by Quartermaster's own script from the round. Each finding has radio buttons and a box for your own words, there is one more box for anything else, and a block of text at the bottom holds your picks and words as plain lines, with a Copy button and a Take all recommended button. You paste the block into the session: yes becomes a proposal, no with words is remembered with your reason, never this kind turns the whole kind away, and the lines starting `Also:` get an answer in the chat. The page works offline, keeps what you typed if you reload it, and is never published by Quartermaster. It is a file on your machine and only you decide who sees it, unless you picked an artifact.
 
 ## The inbox
 

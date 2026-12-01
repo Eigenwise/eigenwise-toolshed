@@ -31,6 +31,7 @@ import type { JsonRecord, ToolAnswer } from './tool-input'
 import { alsoOnBoardLines, withHowToSee } from './unnamed-work'
 import { answeredOnTheBoardNames, waitingText } from './waiting-view'
 import { whatCanMoveText } from './what-can-move'
+import { planPlaceLine } from './where-plans-show'
 
 export const BOARD_VIEWS = ['summary', 'waiting', 'now', 'closing', 'frontier', 'list', 'ticket', 'routing', 'planning', 'diagram'] as const
 type BoardView = (typeof BOARD_VIEWS)[number]
@@ -267,7 +268,7 @@ const diagramAnswer = (files: BoardFiles, id: string | undefined): ToolAnswer =>
 
 const routingText = (files: BoardFiles): string => {
   const { categories, tiers, settings } = files.config
-  const { shared, checks, beforeBuilding, pullRequestDiagram, ...plainSettings } = settings
+  const { shared, checks, beforeBuilding, pullRequestDiagram, showPlansIn, ...plainSettings } = settings
   const lines = Object.entries(categories).map(([name, category]) => {
     const tier = tiers[category.tier]
     const route = tier ? `${tier.model}/${tier.effort}` : 'no such tier'
@@ -275,7 +276,7 @@ const routingText = (files: BoardFiles): string => {
     return `${name}: ${category.role}, tier ${category.tier}, ${route}. ${category.description}`
   })
 
-  return withProblems(files, [...lines, `settings: ${JSON.stringify(plainSettings)}`, `checks: ${checks === undefined ? 'not written down' : oneLine(checks)}`, ...beforeBuildingLines(beforeBuilding), pullRequestDiagramLine(pullRequestDiagram), ...sharedLines(shared)].join('\n'))
+  return withProblems(files, [...lines, `settings: ${JSON.stringify(plainSettings)}`, `checks: ${checks === undefined ? 'not written down' : oneLine(checks)}`, ...beforeBuildingLines(beforeBuilding), pullRequestDiagramLine(pullRequestDiagram), planPlaceLine(files), ...sharedLines(shared)].join('\n'))
 }
 
 const textOfAnswer = (answer: ToolAnswer): string => ('text' in answer ? answer.text : answer.refusal)

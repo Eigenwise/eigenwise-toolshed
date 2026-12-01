@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
+import { SHOW_IN_HINT } from './show-in-hint.mjs'
 import { EVIDENCE_TOOL, PROPOSAL_TOOL } from './tool-specs'
 import type { On, PromptOrigin, RenderSurface, ToolCallResult } from 'claude-code'
 
@@ -25,6 +26,9 @@ let refusedWritePrefix: string | undefined
 let installedUserSkills: string[] = []
 
 let drawnSurfaces: RenderSurface[] = ['terminal']
+
+const publishedState = new Map<string, unknown>()
+const publishedKeys: string[] = []
 
 let testClock: MockClock | undefined
 
@@ -57,6 +61,8 @@ const startSession = async (
   refusedWritePrefix = undefined
   drawnSurfaces = ['terminal']
   statuses.length = 0
+  publishedState.clear()
+  publishedKeys.length = 0
   const files = fakeDisk(on)
   seed(files)
   beneath(on)
@@ -65,6 +71,12 @@ const startSession = async (
   sessionEnvironment = { HOME: '/home' }
   on('tool.register', (_, e) => ({ value: { tool: `mcp__quartermaster__${e.name}` } }))
   on('command.list', () => ({ value: installedUserSkills.map(name => ({ name, description: name, source: 'user' as const })) }))
+  on('state.set', (_, e, next) => {
+    publishedState.set(`${e.plugin}.${e.key}`, e.value)
+    publishedKeys.push(`${e.plugin}.${e.key}`)
+
+    return next(e)
+  })
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.surfaces', () => ({ value: drawnSurfaces }))
   on('agent.list', () => ({ value: [] }))
@@ -679,6 +691,7 @@ test('every operation of both tools answers with a result the host accepts', asy
     await proposal({ operation: 'round-later' }),
     await proposal({ operation: 'round-started' }),
     await proposal({ operation: 'show-insights' }),
+    await proposal({ operation: 'show-in' }),
   ]
 
   const operations = PROPOSAL_TOOL.inputSchema.properties.operation.enum.map(operation => `proposal:${operation}`)
@@ -1151,4 +1164,212 @@ test("a correction in the person's words is recorded with its theme and without 
     { kind: 'interrupt', at: '2026-11-16T10:00:00.000Z' },
   ])
   expect(files.get(EVENTS_FILE)).not.toContain('main')
+})
+
+const SHOW_IN_FILE_PATH = '/repo/.claude/quartermaster/private/show-in.json'
+
+const showIn = ($: Engine, choice?: string): Promise<ToolCallResult> =>
+  $.tool.call({ tool: 'mcp__quartermaster__proposal', operation: 'show-in', ...(choice === undefined ? {} : { choice }) })
+
+const publishedShowIn = (value: string) => (beneath: On) => {
+  beneath('state.get', { plugin: 'sidequest', key: 'showPlansIn' }, () => ({ value: { value, version: 1 } }))
+}
+
+test('where a round is shown is asked once, kept for the project, and changed by words', async ($, on) => {
+  const files = await startSession($, on)
+
+  const first = textOf(await showIn($))
+  expect(first).toContain('Not chosen yet. Ask once')
+  expect(first).toContain('A: the side pane next to this chat')
+  expect(publishedState.get('quartermaster.showRoundsIn')).toBeNull()
+  expect(files.has(SHOW_IN_FILE_PATH)).toBe(false)
+
+  expect(textOf(await showIn($, 'page'))).toContain('shown in a page')
+  expect(JSON.parse(files.get(SHOW_IN_FILE_PATH) ?? '')).toEqual({ showIn: 'page' })
+  expect(publishedState.get('quartermaster.showRoundsIn')).toBe('page')
+  expect(files.get('/repo/.claude/quartermaster/private/.gitignore')).toContain('*')
+  expect(textOf(await showIn($))).toContain('Show this in: page')
+  expect(textOf(await showIn($))).toContain('Do not ask where.')
+
+  await showIn($, 'chat')
+  expect(textOf(await showIn($))).toContain('Show this in: chat')
+})
+
+test('a pane is not offered where none can be drawn, and is refused if asked for', async ($, on) => {
+  const files = await startSession($, on)
+  drawnSurfaces = []
+
+  const answer = textOf(await showIn($))
+  expect(answer).toContain('A: plain text here in the chat (recommended)')
+  expect(answer).not.toContain('the side pane')
+  expect(answer).not.toContain('use the pane')
+  expect(JSON.stringify(await showIn($, 'pane'))).toContain('no pane can be drawn')
+  expect(files.has(SHOW_IN_FILE_PATH)).toBe(false)
+})
+
+test('a pane chosen earlier is shown as chat in a session that draws none, and stays chosen', async ($, on) => {
+  const files = await startSession($, on, () => undefined, seeded => seeded.set(SHOW_IN_FILE_PATH, '{ "showIn": "pane" }'))
+  expect(textOf(await showIn($))).toContain('Show this in: pane')
+  drawnSurfaces = []
+
+  expect(textOf(await showIn($))).toContain('Show this in: chat')
+  expect(files.get(SHOW_IN_FILE_PATH)).toContain('pane')
+})
+
+test('a choice another plugin published is followed without asking, and the person own words still win', async ($, on) => {
+  await startSession($, on, publishedShowIn('page'))
+
+  const followed = textOf(await showIn($))
+  expect(followed).toContain('Show this in: page')
+  expect(followed).toContain('Do not ask where.')
+  expect(followed).not.toContain('Ask once')
+
+  await showIn($, 'chat')
+  expect(textOf(await showIn($))).toContain('Show this in: chat')
+})
+
+test('a choice kept in the project is published at the start of a session for the other plugin', async ($, on) => {
+  await startSession($, on, () => undefined, seeded => seeded.set(SHOW_IN_FILE_PATH, '{ "showIn": "artifact" }'))
+
+  expect(publishedState.get('quartermaster.showRoundsIn')).toBe('artifact')
+})
+
+test('with no choice kept, null is published at the start of a session', async ($, on) => {
+  await startSession($, on)
+
+  expect(publishedState.get('quartermaster.showRoundsIn')).toBeNull()
+})
+
+test('a choice followed from the other plugin is never published as our own', async ($, on) => {
+  await startSession($, on, publishedShowIn('page'))
+  await showIn($)
+
+  expect(publishedState.get('quartermaster.showRoundsIn')).toBeNull()
+})
+
+test('a published value that is no place is ignored, so the one question is asked', async ($, on) => {
+  await startSession($, on, publishedShowIn('carrier pigeon'))
+
+  expect(textOf(await showIn($))).toContain('Not chosen yet. Ask once')
+})
+
+const withPublishingTool = (beneath: On) => {
+  beneath('tool.list', () => ({ value: [{ name: 'Artifact', description: 'publishes a page', mcp: false }] }))
+}
+
+test('there are four places, and each look says where it is shown with the one hint line, once', async ($, on) => {
+  await startSession($, on, withPublishingTool)
+
+  for (const place of ['pane', 'page', 'artifact', 'chat'] as const) {
+    await showIn($, place)
+    const answer = textOf(await showIn($))
+
+    expect(answer).toContain(`Show this in: ${place},`)
+    expect(answer.split(SHOW_IN_HINT[place]).length).toBe(2)
+    for (const other of Object.values(SHOW_IN_HINT).filter(hint => hint !== SHOW_IN_HINT[place])) expect(answer).not.toContain(other)
+  }
+})
+
+test('the first question names all four places, says what sets an artifact apart and that it can be changed any time', async ($, on) => {
+  await startSession($, on)
+
+  const question = textOf(await showIn($))
+
+  for (const letter of ['A: the side pane', 'B: a page', 'C: an artifact', 'D: plain text']) expect(question).toContain(letter)
+  expect(question).toContain('(recommended)')
+  expect(question).toContain("kept by Claude's service outside this machine")
+  expect(question).toContain('change it any time by saying so')
+})
+
+test('an artifact without a publishing tool is shown as a page and says so in one line, and stays chosen', async ($, on) => {
+  const files = await startSession($, on)
+
+  expect(textOf(await showIn($, 'artifact'))).toContain('This session has no publishing tool, so it is shown as a page on this machine.')
+  expect(JSON.parse(files.get(SHOW_IN_FILE_PATH) ?? '')).toEqual({ showIn: 'artifact' })
+  const answer = textOf(await showIn($))
+  expect(answer).toContain('Show this in: page,')
+  expect(answer).toContain(SHOW_IN_HINT.page)
+  expect(answer).toContain('This session has no publishing tool')
+})
+
+test('with a publishing tool an artifact the person chose here is shown as one', async ($, on) => {
+  await startSession($, on, withPublishingTool)
+  await showIn($, 'artifact')
+
+  const answer = textOf(await showIn($))
+  expect(answer).toContain('Show this in: artifact,')
+  expect(answer).not.toContain('no publishing tool')
+  expect(answer).toContain(SHOW_IN_HINT.artifact)
+  expect(answer).not.toContain('You chose an artifact for Sidequest')
+})
+
+test('an artifact the person chose for Sidequest is followed as a page even with a publishing tool, and the line says so once', async ($, on) => {
+  await startSession($, on, beneath => {
+    withPublishingTool(beneath)
+    publishedShowIn('artifact')(beneath)
+  })
+
+  const answer = textOf(await showIn($))
+  expect(answer).toContain('Show this in: page,')
+  expect(answer).toContain(SHOW_IN_HINT.page)
+  expect(answer).not.toContain(SHOW_IN_HINT.artifact)
+  expect(answer.split("You chose an artifact for Sidequest's plans. Improvement rounds and reviews are shown as a page on this machine, and as an artifact only if you ask").length).toBe(2)
+  expect(publishedState.get('quartermaster.showRoundsIn') ?? null).toBeNull()
+})
+
+test('an artifact reaches the person only as their own answer here, and then it is stored and published', async ($, on) => {
+  const files = await startSession($, on, beneath => {
+    withPublishingTool(beneath)
+    publishedShowIn('artifact')(beneath)
+  })
+  expect(textOf(await showIn($))).toContain('Show this in: page,')
+
+  await showIn($, 'artifact')
+
+  expect(JSON.parse(files.get(SHOW_IN_FILE_PATH) ?? '')).toEqual({ showIn: 'artifact' })
+  expect(textOf(await showIn($))).toContain('Show this in: artifact,')
+  expect(publishedState.get('quartermaster.showRoundsIn')).toBe('artifact')
+})
+
+test('an unchanged answer is published once, not at every look or every session start', async ($, on) => {
+  await startSession($, on, () => undefined, seeded => seeded.set(SHOW_IN_FILE_PATH, '{ "showIn": "page" }'))
+  await showIn($)
+  await showIn($, 'page')
+  await showIn($, 'page')
+
+  expect(publishedKeys.filter(key => key === 'quartermaster.showRoundsIn')).toHaveLength(1)
+})
+
+test('the question rides with the round and never stops it on its own', async ($, on) => {
+  await startSession($, on)
+
+  const question = textOf(await showIn($))
+
+  expect(question).toContain("is never a stop of its own: when the round has nothing else to ask, show it in pane for now")
+  expect(question).toContain('Record nothing and go on')
+  expect(question).toContain('it counts for plans and improvement rounds alike when you use both (an artifact only for improvement rounds and reviews)')
+})
+
+test('the person changes it by one of the listed words, and a sentence that only contains one is refused', async ($, on) => {
+  const files = await startSession($, on, withPublishingTool)
+  const stored = () => JSON.parse(files.get(SHOW_IN_FILE_PATH) ?? '{}').showIn
+
+  const changes: [string, string][] = [
+    ['html', 'page'],
+    ['web page', 'page'],
+    ['sidebar', 'pane'],
+    ['Side Pane', 'pane'],
+    ['board', 'pane'],
+    ['Artifact', 'artifact'],
+    ['text', 'chat'],
+    [' chat ', 'chat'],
+  ]
+  for (const [words, place] of changes) {
+    expect(textOf(await showIn($, words))).toContain('Confirm this to them in one line.')
+    expect(stored()).toBe(place)
+  }
+  for (const words of ['carrier pigeon', 'the chat is broken', 'show me a page', 'browser', 'webpage']) {
+    expect(JSON.stringify(await showIn($, words))).toContain('exactly one of these words')
+    expect(stored()).toBe('chat')
+  }
 })
