@@ -1,4 +1,4 @@
-import { atom, update } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 import type { AgentSpawnInput, AgentSpawnResult, EngineInterface, Frozen, Hook, On, Register, ToolCallResult } from 'claude-code'
 
 import { boardFoundFrom, boardLocation, handOnChatEnding, handOnPathToPlace, handOnTicketsAfterWrite, handOnViewToShow, publishSummary, queueBoardWrite, rememberBoardLocation } from './board-session'
@@ -67,12 +67,45 @@ import { rememberRunningPlugin, warnWhenOutdated } from './register-staleness'
 import { askedIn } from './views/finished-agents'
 import { registerViews, showTickets, startBoardViews } from './views/register-views'
 import { startLeftoverSweep } from './register-worktrees'
+import { canDrawPaneOn, canPublishWith, chosenPlaceFor, isPlanPlace, opensPlanInPane, placeInForce, sessionCanOf } from './where-plans-show'
+import type { PlanPlace } from './where-plans-show'
 
 // The host only follows a state name declared in the file that uses it, so each file names its own. The shape tags
 // decline what an earlier version stored, which outlives a reload: change one in every file when its fields change.
 const agentRuns = atom({ plugin: 'sidequest', key: 'runs' } as const, {})
 const liveAgents = atom({ plugin: 'sidequest', key: 'agents' } as const, {}, { shape: 'live-agents-2' })
 const permissionWaits = atom({ plugin: 'sidequest', key: 'permissionWaits' } as const, {})
+// Published for any plugin that shows a plan, so the person's answer is followed without asking again.
+const plansShownIn = atom({ plugin: 'sidequest', key: 'showPlansIn' } as const, null)
+
+// Quartermaster publishes where the person wants its rounds shown. Missing, or none of the four places, reads as absent.
+const placeQuartermasterPublished = async ($: EngineInterface): Promise<PlanPlace | undefined> => {
+  const published = (await $.state.get({ plugin: 'quartermaster', key: 'showRoundsIn' } as const).catch(() => undefined))?.value
+
+  return isPlanPlace(published) ? published : undefined
+}
+
+type WhatTheSessionCan = Pick<BoardFiles, 'canDrawPane' | 'canPublish' | 'placeFollowed'>
+
+// Read once per call from the session, no process: whether a pane can draw, and whether the host's publishing tool is
+// there. Unknown reads as able, which is how the board behaved before either was asked.
+async function whatTheSessionCan($: EngineInterface): Promise<WhatTheSessionCan> {
+  const [canDrawPane, canPublish, placeFollowed] = await Promise.all([
+    $.session.surfaces().then(canDrawPaneOn, () => true),
+    $.tool.list().then(tools => canPublishWith(tools.map(tool => tool.name)), () => true),
+    placeQuartermasterPublished($),
+  ])
+
+  return { canDrawPane, canPublish, placeFollowed }
+}
+
+const withWhatTheSessionCan = (files: BoardFiles, can: WhatTheSessionCan): BoardFiles => ({ ...files, ...can })
+
+// Only the person's own answer is published, and only when it changed.
+async function publishWherePlansShow($: EngineInterface, files: BoardFiles): Promise<void> {
+  const own = files.config.settings.showPlansIn ?? null
+  if ((await read($, plansShownIn)) !== own) await update($, plansShownIn, () => own)
+}
 
 const ownToolFailed = (cause: string): ToolCallResult => ({ deny: boardToolRefusal(cause) })
 
@@ -137,17 +170,20 @@ const storyThatReachedDisk = (decided: string | undefined, saved: SavedChange): 
 const ticketThatReachedDisk = (decided: string | undefined, saved: SavedChange): string | undefined =>
   saved.tickets.some(ticket => ticket.id === decided) ? decided : undefined
 
-const storyToShow = (decision: RecordedOutcome, saved: SavedChange): ViewAfterWrite | undefined => {
-  // A correction to a proposed ticket writes the ticket alone, and the plan it belongs to is shown all the same.
-  const story = storyThatReachedDisk(decision.storyWithAnalysis ?? decision.storyWithQuestions, saved) ?? decision.storyAwaitingYes
+// A correction to a proposed ticket writes the ticket alone, and the plan it belongs to is shown all the same.
+const planOfWrite = (decision: RecordedOutcome, saved: SavedChange): string | undefined =>
+  storyThatReachedDisk(decision.storyWithAnalysis ?? decision.storyWithQuestions, saved) ?? decision.storyAwaitingYes
 
-  return story === undefined ? undefined : { story, changedProposed: decision.proposedChanged ?? [] }
+const storyToShow = (decision: RecordedOutcome, saved: SavedChange, inForce: PlanPlace | undefined): ViewAfterWrite | undefined => {
+  const story = planOfWrite(decision, saved)
+
+  return story === undefined || !opensPlanInPane(inForce) ? undefined : { story, changedProposed: decision.proposedChanged ?? [] }
 }
 
-const viewToShow = (decision: RecordedOutcome, saved: SavedChange): ViewAfterWrite | undefined => {
+const viewToShow = (decision: RecordedOutcome, saved: SavedChange, chosen: PlanPlace | undefined): ViewAfterWrite | undefined => {
   const ticket = ticketThatReachedDisk(decision.ticketWithCommitQuestion, saved)
 
-  return storyToShow(decision, saved) ?? (ticket === undefined ? undefined : { ticket })
+  return storyToShow(decision, saved, chosen) ?? (ticket === undefined ? undefined : { ticket })
 }
 
 // Only a create says where it went, and only when the session left the project the board is in. A shell cd moves the
@@ -159,16 +195,18 @@ async function otherBoardWords($: EngineInterface, location: BoardLocation, deci
   return folders.flatMap(folder => otherBoardNote(folder, location.root, boardFoundFrom()) ?? []).slice(0, 1)
 }
 
-const answerAfterWrite = async ($: EngineInterface, location: BoardLocation, written: DecidedWrite<RecordedOutcome>): Promise<ToolCallResult> => {
-  const { files, decision, saved } = written
+const answerAfterWrite = async ($: EngineInterface, location: BoardLocation, written: DecidedWrite<RecordedOutcome>, can?: WhatTheSessionCan): Promise<ToolCallResult> => {
+  const { decision, saved } = written
+  const files = can === undefined ? written.files : withWhatTheSessionCan(written.files, can)
   const after = withChangedTickets(files.tickets, saved.tickets)
   handOnTicketsAfterWrite(after)
   if (!decision.change) return toolResultOf(decision.answer)
   rememberSessionChanges(files.tickets, saved.tickets)
   await publishSummary($, after)
+  await publishWherePlansShow($, files)
   await tellPersonOfUnaskedStarts($, decision.startedUnasked)
   rememberWrite(decision, saved.renamedIds)
-  handOnViewToShow(viewToShow(decision, saved))
+  handOnViewToShow(viewToShow(decision, saved, placeInForce(chosenPlaceFor(files), sessionCanOf(files))))
   handOnPathToPlace(storyThatReachedDisk(decision.storyGivenAPath, saved))
   const removals = await removeSafeLeftovers($, decision.leftovers ?? [])
   const briefWords = await keepBriefFile($, location, decision.briefFile)
@@ -188,15 +226,16 @@ const answerAfterWrite = async ($: EngineInterface, location: BoardLocation, wri
 
 type Decide = (files: BoardFiles, stamp: string, location: BoardLocation) => TicketToolResult | Promise<TicketToolResult>
 
-const writeBoardFrom = async ($: EngineInterface, location: BoardLocation, firstRead: BoardRead | undefined, decide: Decide): Promise<ToolCallResult> => {
+const writeBoardFrom = async ($: EngineInterface, location: BoardLocation, firstRead: BoardRead | undefined, decide: Decide, can?: WhatTheSessionCan): Promise<ToolCallResult> => {
   const stamp = await stampNow($)
-  const written = await writeBoardDecision($, location, async files => withTurnRecordOf(await decide(files, stamp, location), files, stamp), firstRead)
+  const decideWithWhatTheSessionCan: Decide = (files, ...rest) => decide(can === undefined ? files : withWhatTheSessionCan(files, can), ...rest)
+  const written = await writeBoardDecision($, location, async files => withTurnRecordOf(await decideWithWhatTheSessionCan(files, stamp, location), files, stamp), firstRead)
 
-  return answerAfterWrite($, location, written)
+  return answerAfterWrite($, location, written, can)
 }
 
-const writeBoard = ($: EngineInterface, decide: Decide): Promise<ToolCallResult> =>
-  queueBoardWrite(async () => writeBoardFrom($, await boardLocation($), undefined, decide))
+const writeBoard = ($: EngineInterface, decide: Decide, can?: WhatTheSessionCan): Promise<ToolCallResult> =>
+  queueBoardWrite(async () => writeBoardFrom($, await boardLocation($), undefined, decide, can))
 
 // Measured on 2026-11-20: a start on 2,000 tickets took 3.1 s, because the git facts, the tracker facts and the write
 // each read the whole board. Now the start reads it once, inside the write queue, and hands it to all of them.
@@ -412,8 +451,10 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   await update($, permissionWaits, () => ({}))
   await recordReturnsLeftBehind($).catch(() => undefined)
   await rememberRunningPlugin($).catch(() => undefined)
-  const tickets = (await readBoard($, location)).tickets
+  const files = await readBoard($, location)
+  const tickets = files.tickets
   await publishSummary($, tickets)
+  await publishWherePlansShow($, files)
   await startBoardViews($, tickets)
   await startLeftoverSweep($, location, tickets).catch(() => undefined)
   await tellAboutOlderToolshed($, location.root, 'board').catch(() => undefined)
@@ -426,7 +467,8 @@ export const registerCore = (on: On): void => {
 
   on('tool.call', { tool: 'mcp__sidequest__board' }, async ($, e) => {
     const location = await boardLocation($)
-    const files = await readBoard($, location)
+    const files = withWhatTheSessionCan(await readBoard($, location), await whatTheSessionCan($))
+    await publishWherePlansShow($, files)
     const interrupted = await interruptedWorkOn($, files.tickets).catch(() => NO_INTERRUPTED_WORK)
     const team = await teamFactsForView($, e, files.tickets, interrupted).catch(() => NO_TEAM_FACTS)
     const noAgentHere = new Map([...(await workWithNoAgentHereOn($, files.tickets).catch(() => NO_INTERRUPTED_WORK)), ...interrupted])
@@ -439,11 +481,15 @@ export const registerCore = (on: On): void => {
   }).catch(($, e, next) => ownToolFailed(causeOf(next.error)))
 
   on('tool.call', { tool: 'mcp__sidequest__ticket' }, async ($, e) =>
-    writeBoard($, async (files, stamp, location) => {
-      const prefixFacts = await readPrefixFacts($, location, files).catch(() => undefined)
+    writeBoard(
+      $,
+      async (files, stamp, location) => {
+        const prefixFacts = await readPrefixFacts($, location, files).catch(() => undefined)
 
-      return applyTicketOperations(e, files, stamp, sessionTurn(), conflictPairsSaid(), prefixFacts)
-    }),
+        return applyTicketOperations(e, files, stamp, sessionTurn(), conflictPairsSaid(), prefixFacts)
+      },
+      await whatTheSessionCan($),
+    ),
   ).catch(($, e, next) => ownToolFailed(causeOf(next.error)))
 
   on('tool.call', { tool: 'mcp__sidequest__start' }, async ($, e) => startOnBoard($, e)).catch(($, e, next) => ownToolFailed(causeOf(next.error)))

@@ -9,6 +9,7 @@ import { pressWords, ticketPresses, widgetCounts } from './board-view'
 import { ASIDE_GAP, cutToColumns, fittedRow, RAIL, readingScrollCue, storyScrollCue, withScrollCue } from './pane-sections'
 import type { PaneLine, RowPress, ScrollWindow, SectionRow, SectionTone } from './pane-sections'
 import { CHANGED_STEP, excerptsDrawing, pathDrawing } from './code-path-drawing'
+import { whereShownLine } from '../where-plans-show'
 
 type BoardElements = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button' | 'Markdown' | 'Input' | 'Code'>
 
@@ -1080,6 +1081,9 @@ const storyView = (drawing: Drawing, story: StoryDetail, props: RenderPropsOf['P
     <Box flexDirection="column" gap={1}>
       <Box flexDirection="column">
         <Text bold>{story.title}</Text>
+        <Text key="where-shown" dimColor>
+          {whereShownLine('pane')}
+        </Text>
         {cue !== undefined && <Text dimColor>{cue}</Text>}
       </Box>
       {planParts(drawing, story, form)}

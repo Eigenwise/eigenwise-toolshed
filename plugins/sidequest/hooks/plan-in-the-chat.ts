@@ -2,6 +2,10 @@ import { SHOW_THE_WHOLE_TEXT, sayOnly } from './chat-ending'
 import type { ChatEnding } from './chat-ending'
 import { chatBlockOf, missingOtherCostsLine } from './decisions-for-you'
 import type { Story, Ticket } from './tickets'
+import { endingForPlace, READ_IN_THE_CHAT } from './where-plans-show'
+import type { PlanPlace, SessionCan } from './where-plans-show'
+
+const EVERYTHING_THERE: SessionCan = { drawPane: true, publish: true }
 
 // What a story write tells the session to say in the chat: after its questions, the analysis and the decisions; after
 // its playback, the proposed tickets. With the board placed the chat only points at the plan view.
@@ -47,14 +51,15 @@ const notesBefore = (story: Story): string => {
 
 const wholeTextFor = (story: Story): string => [story.inShort.trim(), chatBlockOf(story.questions)].filter(part => part !== '').join('\n\n')
 
-export const chatAfterPlan = (story: Story): ChatEnding | undefined => {
+export const chatAfterPlan = (story: Story, chosen?: PlanPlace, sessionCan = EVERYTHING_THERE): ChatEnding | undefined => {
   if (story.questions.length === 0) return undefined
   const notes = notesBefore(story)
-
-  return {
+  const forThePane = {
     withBoardPlaced: `${notes}\n\n${SAY_ONLY_THE_POINTER}\n\n${pointerLine(story.questions.length)}`,
     withNoBoard: `${notes}\n\n${SHOW_THE_WHOLE_TEXT}\n\n${wholeTextFor(story)}`,
   }
+
+  return endingForPlace({ forThePane, inTheChat: `${READ_IN_THE_CHAT}, so show them this text as it is:\n\n${wholeTextFor(story)}`, notes, storyId: story.id }, chosen, sessionCan)
 }
 
 const proposedWords = (count: number): string => (count === 1 ? 'its proposed ticket is' : `its ${count} proposed tickets are`)
@@ -78,11 +83,17 @@ const answerPerTicketLine = (count: number): string => {
   return `Answer one ticket by its number: ${number} and your words to change it. To leave one out, write drop ${number} on a line of its own. Or yes builds them as they stand.`
 }
 
+const WRITE_THE_PLAYBACK_IN_THE_CHAT = `${READ_IN_THE_CHAT}, so write the playback there as the plan page lays it out, with these ticket blocks and the line after them as they are:`
+
+const playbackBlocks = (proposed: readonly Ticket[]): string => [...proposed.map(ticketBlock), answerPerTicketLine(proposed.length)].join('\n\n')
+
 // Made from the tickets as filed, so what the playback shows is what reaches them.
-export const chatAfterPlayback = (proposed: readonly Ticket[]): ChatEnding | undefined =>
-  proposed.length === 0
-    ? undefined
-    : {
-        withBoardPlaced: `\n\n${SAY_ONLY_THE_PLAYBACK_POINTER}\n\n${playbackPointerLine(proposed.length)}`,
-        withNoBoard: `\n\n${WRITE_THE_WHOLE_PLAYBACK}\n\n${[...proposed.map(ticketBlock), answerPerTicketLine(proposed.length)].join('\n\n')}`,
-      }
+export const chatAfterPlayback = (proposed: readonly Ticket[], storyId = '', chosen?: PlanPlace, sessionCan = EVERYTHING_THERE): ChatEnding | undefined => {
+  if (proposed.length === 0) return undefined
+  const forThePane = {
+    withBoardPlaced: `\n\n${SAY_ONLY_THE_PLAYBACK_POINTER}\n\n${playbackPointerLine(proposed.length)}`,
+    withNoBoard: `\n\n${WRITE_THE_WHOLE_PLAYBACK}\n\n${playbackBlocks(proposed)}`,
+  }
+
+  return endingForPlace({ forThePane, inTheChat: `${WRITE_THE_PLAYBACK_IN_THE_CHAT}\n\n${playbackBlocks(proposed)}`, notes: '', storyId }, chosen, sessionCan)
+}

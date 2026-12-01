@@ -35,6 +35,8 @@ import {
 import type { Decision, Story, StoryPatch, Ticket, TicketPatch } from './tickets'
 import { chatAfterPlan, chatAfterPlayback, longShortVersionNote, numberedQuestionsInAnalysisNote } from './plan-in-the-chat'
 import type { ChatEnding } from './chat-ending'
+import { chosenPlaceFor, sessionCanOf } from './where-plans-show'
+import type { PlanPlace, SessionCan } from './where-plans-show'
 import { chatAfterSayingYesTo, commitQuestionAmong, commitQuestionOf, isPastTheYes } from './commit-question-in-the-chat'
 import { parseForYou } from './for-you'
 import { proposedTicketsOf } from './proposed-tickets'
@@ -799,18 +801,25 @@ export const answerLeavingOut = (result: TicketToolResult, notWritten: readonly 
   notWritten.length > 0 && result.answerWithout ? result.answerWithout(new Set(notWritten)) : result.answer
 
 // Made from the story as it now stands, so what the chat shows and what the plan view shows are the same words.
-const chatAfterPlanWritten = (working: Working, notWritten: ReadonlySet<string>): ChatEnding | undefined => {
+type WherePlansShow = { chosen: PlanPlace | undefined; sessionCan: SessionCan }
+
+const wherePlansShowFor = (files: BoardFiles): WherePlansShow => ({
+  chosen: chosenPlaceFor(files),
+  sessionCan: sessionCanOf(files),
+})
+
+const chatAfterPlanWritten = (working: Working, notWritten: ReadonlySet<string>, where: WherePlansShow): ChatEnding | undefined => {
   const id = working.storyWithQuestions
   const story = id === undefined || notWritten.has(id) ? undefined : working.stories.get(id)
 
-  return story === undefined ? undefined : chatAfterPlan(story)
+  return story === undefined ? undefined : chatAfterPlan(story, where.chosen, where.sessionCan)
 }
 
-const chatAfterPlaybackWritten = (working: Working, notWritten: ReadonlySet<string>): ChatEnding | undefined => {
+const chatAfterPlaybackWritten = (working: Working, notWritten: ReadonlySet<string>, where: WherePlansShow): ChatEnding | undefined => {
   const id = working.storyAwaitingYes
   const story = id === undefined || notWritten.has(id) ? undefined : working.stories.get(id)
 
-  return story === undefined ? undefined : chatAfterPlayback(inIdOrder(proposedTicketsOf(story, [...working.tickets.values()])))
+  return story === undefined ? undefined : chatAfterPlayback(inIdOrder(proposedTicketsOf(story, [...working.tickets.values()])), story.id, where.chosen, where.sessionCan)
 }
 
 const chatAfterCommitQuestion = (working: Working, files: BoardFiles, notWritten: ReadonlySet<string>): ChatEnding | undefined => {
@@ -821,7 +830,9 @@ const chatAfterCommitQuestion = (working: Working, files: BoardFiles, notWritten
 }
 
 const chatEndingWritten = (working: Working, files: BoardFiles, notWritten: ReadonlySet<string>): ChatEnding | undefined =>
-  chatAfterPlanWritten(working, notWritten) ?? chatAfterPlaybackWritten(working, notWritten) ?? chatAfterCommitQuestion(working, files, notWritten)
+  chatAfterPlanWritten(working, notWritten, wherePlansShowFor(files)) ??
+  chatAfterPlaybackWritten(working, notWritten, wherePlansShowFor(files)) ??
+  chatAfterCommitQuestion(working, files, notWritten)
 
 // A call that publishes a plan can write to its tickets before the patch that publishes it. Only a story that still
 // waits when the call ends is one to open: seen in a review, a published plan's view was opened as if it waited.

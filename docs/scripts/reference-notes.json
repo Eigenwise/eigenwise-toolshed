@@ -33,6 +33,12 @@
         "proof": "RETURNS_FOLDER = 'returns'"
       },
       {
+        "path": ".sidequest/pages/<story id>.html",
+        "what": "A plan as a page the person opens in a browser and answers on, written when they chose to see plans on a page or as an artifact. The folder holds a `.gitignore` of `*`.",
+        "shared": "Personal. Kept out of git.",
+        "proof": "PAGES_FOLDER"
+      },
+      {
         "path": ".git/info/exclude",
         "what": "A line for `.sidequest/`, added by the write that first creates the board, so the board stays out of git. Not added when git already tracks or ignores the folder. A line for `.claude/worktrees/`, added by the first start that puts an agent in a worktree, so those folders stay out of `git status`. Not added when this file or the root `.gitignore` already lists it.",
         "shared": "Personal. Never committed.",
@@ -69,6 +75,24 @@
         "what": "The last look at how the work went: the window, the heaviest sessions, goals never met, areas, what got in the way, what is used. Written by `/quartermaster:insights`, read by the pane.",
         "shared": "Personal by default.",
         "proof": "insights.json"
+      },
+      {
+        "path": ".claude/quartermaster/private/show-in.json",
+        "what": "Where you chose to have a round or a review shown in this project: the side pane, a page or plain text in the chat. Changed whenever you say so in words.",
+        "shared": "Personal. Kept out of git even when the other records are shared.",
+        "proof": "show-in.json"
+      },
+      {
+        "path": ".claude/quartermaster/private/round-data.json",
+        "what": "The round's findings or a review's changes, as the skill hands them to the page script. Overwritten each time.",
+        "shared": "Personal. Kept out of git even when the other records are shared.",
+        "proof": "round-data.json"
+      },
+      {
+        "path": ".claude/quartermaster/private/round-2026-12-01.html",
+        "what": "The page for a round, or review-<date>.html for a review: one file with no network use that you open and answer in, then paste the block at its bottom back into the session. Quartermaster never publishes it.",
+        "shared": "Personal. Kept out of git even when the other records are shared.",
+        "proof": "pageFileName"
       },
       {
         "path": ".claude/quartermaster/rejected.md",
@@ -157,6 +181,10 @@
         "what": "Lists the boards on this machine with counts and last change. Removes one only with `--remove=<project folder>`."
       },
       {
+        "file": "scripts/plan-page.mjs",
+        "what": "Writes a plan as one page a person answers on: picks, their own words, and a block to paste back into the chat. `<story id> [project folder] [--artifact]`. Writes into `.sidequest/pages/` and prints the path; it never publishes anything."
+      },
+      {
         "file": "scripts/worktrees.mjs",
         "what": "Gives every linked worktree a verdict, safe or keep. `--remove-safe` removes the safe ones."
       }
@@ -173,6 +201,10 @@
       {
         "file": "scripts/insights-summary.mjs",
         "what": "Runs the mining and writes `.claude/quartermaster/private/insights.json`, the small summary How the work went in `/quartermaster` draws. Numbers, names and a clipped, masked quote; on this machine only. `--all-projects` for every project."
+      },
+      {
+        "file": "scripts/round-page.mjs",
+        "what": "Writes the page for a round or a review from the skill's data file (`.claude/quartermaster/private/round-data.json`) to `.claude/quartermaster/private/`, and prints its path. One self-contained file, no network, under 300 KB. It is never sent anywhere."
       },
       {
         "file": "scripts/inspect-facts.mjs",

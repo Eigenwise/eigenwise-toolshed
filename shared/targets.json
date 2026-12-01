@@ -69,5 +69,13 @@
     "plugins/quartermaster/hooks/older-gateway.test.ts",
     "plugins/codebase-mapper/hooks/older-gateway.test.ts",
     "plugins/live-rules/hooks/older-gateway.test.ts"
+  ],
+  "where-shown-line.mjs": [
+    "plugins/sidequest/hooks/where-shown-line.mjs",
+    "plugins/quartermaster/hooks/where-shown-line.mjs"
+  ],
+  "where-shown-line.d.mts": [
+    "plugins/sidequest/hooks/where-shown-line.d.mts",
+    "plugins/quartermaster/hooks/where-shown-line.d.mts"
   ]
 }

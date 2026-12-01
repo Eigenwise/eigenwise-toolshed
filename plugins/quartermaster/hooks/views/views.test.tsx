@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { SHOW_IN_HINT } from '../show-in-hint.mjs'
 import { serializeProposal } from '../proposals'
 import type { Proposal } from '../proposals'
 import { REASON_HINT, REASON_LABEL, inboxText, noticedCandidates, projectNameOf, UNNAMED_PROJECT } from './inbox'
@@ -636,8 +637,21 @@ test('/quartermaster answers in text where nothing draws a pane', async ($, on) 
       `- ${SENTENCE}`,
       '',
       'Answer in this chat, by id: say "approve P-0007", "reject P-0007", "never this kind P-0007", "already handled P-0007" or "later P-0007".',
+      '',
+      SHOW_IN_HINT.chat,
     ].join('\n'),
   )
+})
+
+test('the inbox pane says once where it is shown and how to change that', async ($, on) => {
+  await startSession($, on, files => {
+    seedCandidate(files)
+    seedProposal(files)
+  })
+  const ui = await $.ui.mount({ ...NARROW_PANE, surface: 'terminal' })
+  const texts = await textsIn(ui)
+
+  expect(texts.filter(text => text === SHOW_IN_HINT.pane)).toHaveLength(1)
 })
 
 test('a candidate already proposed or rejected is not noticed', async () => {
