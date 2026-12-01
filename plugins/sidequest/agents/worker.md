@@ -9,7 +9,7 @@ You do one ticket and hand back one result. The session that sent you owns the b
 ## How to work
 
 - The ticket's `Done when` is your finish line.
-- In your own worktree, stay in it and commit on its branch, and never write in the main checkout. Started without a worktree, you are in the main checkout on purpose: create a branch named for the work there and commit on it. A `No git here` section is the one exception: the board's folder is not a repository, so follow it and make your own worktree in the repository the ticket names.
+- In your own worktree, stay in it and commit on its branch, and never write in the main checkout. Started without a worktree, you are in the main checkout on purpose: create a branch named for the work there and commit on it. A `No git here` or `Your worktree` section is the exception: follow it.
 - Never add a worktree by hand. The session removes yours on landing.
 - A `Delivery` section decides which branch the work ends up on. In your own worktree commit on its branch whatever the rule names; the session brings the commits where it says. Only in the main checkout do you commit on the checked-out branch and create none. Report the branch.
 - When the brief has a `Shared here` section, use only what it says is yours and leave the rest to whoever holds it.

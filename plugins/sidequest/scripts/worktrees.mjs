@@ -219,11 +219,37 @@ function holdsSubmodule(entry, isFolderMissing) {
 const AGENT_FOLDER_NAME = /^agent-/;
 const AGENT_BRANCH_NAME = /^worktree-agent-/;
 
-// An agent's worktree is named for it: a folder agent-<id> on the branch worktree-agent-<id>, or detached.
-// Any other folder or branch name was chosen by a person, who may not expect it to go with the agents' ones.
-export function isNamedByAPerson(entry) {
-  const isAgentBranch = entry.branch === "" || AGENT_BRANCH_NAME.test(entry.branch);
-  return !AGENT_FOLDER_NAME.test(basename(entry.path)) || !isAgentBranch;
+const BOARD_TICKETS_FOLDER = join(".sidequest", "tickets");
+const MADE_BY_SIDEQUEST = /worktree made by Sidequest at (.+?) on branch (worktree-sidequest-[\w-]+)/g;
+
+function ticketTextsIn(folder) {
+  try {
+    return readdirSync(folder).map((name) => readFileSync(join(folder, name), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+// Where the worktree folder is a link the host makes none, and Sidequest makes the run's worktree itself, named
+// sidequest-<ticket>-<id> on worktree-sidequest-<ticket>-<id>. Nothing in a name tells that from a person's own worktree
+// called the same, so only the start line on the board that records making it makes it the plugin's.
+export function worktreesMadeBySidequest(boardProjectFolders) {
+  const texts = boardProjectFolders.flatMap((folder) => ticketTextsIn(join(folder, BOARD_TICKETS_FOLDER)));
+  return texts.flatMap((text) => [...text.matchAll(MADE_BY_SIDEQUEST)].map(([, folder, branch]) => ({ folder: resolve(folder), branch })));
+}
+
+const isMadeBySidequestAt = (path, madeBySidequest) => madeBySidequest.some((made) => isSamePath(made.folder, path));
+
+const isRunFolder = (path, madeBySidequest) => AGENT_FOLDER_NAME.test(basename(path)) || isMadeBySidequestAt(path, madeBySidequest);
+
+const isRunBranch = (branch, madeBySidequest) => AGENT_BRANCH_NAME.test(branch) || madeBySidequest.some((made) => made.branch === branch);
+
+// An agent's worktree is named for it: a folder agent-<id> on the branch worktree-agent-<id>, or detached. A worktree
+// the board recorded making is the plugin's whatever its name says. Any other folder or branch name was chosen by a
+// person, who may not expect it to go with the agents' ones, and a name that only looks like the plugin's is theirs.
+export function isNamedByAPerson(entry, madeBySidequest = []) {
+  const isAgentBranch = entry.branch === "" || isRunBranch(entry.branch, madeBySidequest);
+  return !isRunFolder(entry.path, madeBySidequest) || !isAgentBranch;
 }
 
 function factsOf(entry, repository) {
@@ -232,7 +258,7 @@ function factsOf(entry, repository) {
     path: entry.path,
     branch: entry.branch,
     head: entry.head,
-    isNamedByAPerson: isNamedByAPerson(entry),
+    isNamedByAPerson: isNamedByAPerson(entry, repository.madeBySidequest),
     ...readStatus(entry, isFolderMissing, repository.mainCheckout),
     commitsOnlyHere: countCommitsOnlyHere(entry, repository),
     isCountedAgainstLocalBranchesOnly: repository.isUnasked === true,
@@ -270,6 +296,7 @@ export function readRepository(cwd) {
     mainBranch: mainEntry.branch === "" ? "the main checkout" : mainEntry.branch,
     mainRefs: mainRefsOf(mainEntry),
     protectedBranches: protectedBranchesOf(cwd, mainEntry),
+    madeBySidequest: worktreesMadeBySidequest(mainEntry.isBare ? [] : [mainEntry.path]),
     linked,
   };
 }
@@ -281,7 +308,7 @@ export function worktreeVerdicts(repository) {
 const AGENT_BRANCH_PATTERN = "refs/heads/worktree-agent-*";
 
 export function agentBranchesWithoutWorktree(repository) {
-  const patterns = repository.branchPatterns ?? [AGENT_BRANCH_PATTERN];
+  const patterns = repository.branchPatterns ?? [AGENT_BRANCH_PATTERN, ...repository.madeBySidequest.map((made) => `refs/heads/${made.branch}`)];
   if (patterns.length === 0) return [];
   const listed = runGit(repository.cwd, ["for-each-ref", "--format=%(refname:short)", ...patterns]);
   if (listed.exitCode !== 0) return [];
@@ -443,11 +470,9 @@ function isHeldByAnotherRef(branch, repository) {
   return holders.exitCode === 0 && holders.stdout.split(/\r?\n/).some((name) => name !== "" && name !== `refs/heads/${branch}`);
 }
 
-const HOST_NAMED_BRANCH = /^worktree-agent-/;
-
-// Unasked, only a branch the agent's host named goes: one a person or a worker chose a name for stays theirs.
+// Unasked, only a branch named for a run goes: one a person or a worker chose a name for stays theirs.
 const isLeftToWhoeverNamedIt = (branch, repository) =>
-  repository.isUnasked === true && (!HOST_NAMED_BRANCH.test(branch) || repository.protectedBranches.has(branch));
+  repository.isUnasked === true && (!isRunBranch(branch, repository.madeBySidequest) || repository.protectedBranches.has(branch));
 
 const nothingElseHoldsWords = (repository) => (repository.isUnasked ? "no other local branch holds its commits" : "no other branch or remote holds its commits");
 
@@ -464,17 +489,14 @@ function deleteBranchSafely(branch, repository) {
   return deletion.exitCode === 0 ? { isDeleted: true } : { isDeleted: false, reason: firstLineOf(deletion.stderr) };
 }
 
-const AGENT_FOLDER_ID = /^agent-(.+)$/;
-
-// When the worker made its own branch, the host's worktree-agent-<id> is left behind once the worktree goes.
-function leftoverHostBranchOf(verdict) {
-  const id = AGENT_FOLDER_ID.exec(basename(verdict.path))?.[1];
-  const hostBranch = id === undefined ? "" : `worktree-agent-${id}`;
+// When the worker made its own branch, the worktree-<folder name> it was made on is left behind once the worktree goes.
+function leftoverHostBranchOf(verdict, repository) {
+  const hostBranch = isRunFolder(verdict.path, repository.madeBySidequest) ? `worktree-${basename(verdict.path)}` : "";
   return hostBranch === verdict.branch ? "" : hostBranch;
 }
 
 function deleteLeftoverHostBranch(verdict, repository) {
-  const hostBranch = leftoverHostBranchOf(verdict);
+  const hostBranch = leftoverHostBranchOf(verdict, repository);
   if (hostBranch === "" || runGit(repository.cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${hostBranch}`]).exitCode !== 0) return {};
   return { leftoverBranch: hostBranch, leftoverBranchDeletion: deleteBranchSafely(hostBranch, repository) };
 }
@@ -692,6 +714,7 @@ function readOptions(commandLineArguments) {
     worktreePaths: valuesOf(commandLineArguments, "--worktree=").map((path) => resolve(path)),
     onlyPaths: valuesOf(commandLineArguments, "--only=").map((path) => resolve(path)),
     isUnasked: commandLineArguments.includes("--unasked"),
+    boardFolders: valuesOf(commandLineArguments, "--board=").map((path) => resolve(path)),
     root: root === undefined ? undefined : resolve(root),
     isOnlyUnderRoot: commandLineArguments.includes("--only-under-root"),
   };
@@ -817,7 +840,8 @@ export function tidyWorktrees(commandLineArguments, cwd) {
     console.error("not inside a git repository");
     return 1;
   }
-  const repository = { ...narrowedTo(wholeRepository, options), isUnasked: options.isUnasked };
+  const madeBySidequest = [...wholeRepository.madeBySidequest, ...worktreesMadeBySidequest(options.boardFolders)];
+  const repository = { ...narrowedTo({ ...wholeRepository, madeBySidequest }, options), isUnasked: options.isUnasked };
   if (options.onlyPaths.length > 0) sweepUnderLock(repository, options, cwd);
   else judgeAndRemove(repository, options);
   return 0;

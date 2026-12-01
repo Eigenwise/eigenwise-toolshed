@@ -712,6 +712,8 @@ export type TicketToolResult = {
   briefFile?: BriefFile
   // Set by a start that returned a call asking the host for a worktree, so the folder it goes in is kept out of git.
   madeWorktree?: boolean
+  // Said once a session, after the write: the worktree folder is a link, so Sidequest made the run's worktree itself.
+  madeWorktreeNotice?: string
   // The story whose analysis this write carried, so the pane can show it while the person answers.
   storyWithAnalysis?: string
   // The story whose questions this write carried: the pane shows it too, since the chat then points there.

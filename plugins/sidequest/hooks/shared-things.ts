@@ -1,4 +1,5 @@
 import type { AgentRole, BoardConfig, SharedThing } from './board-config'
+import { fellBackToTheCheckout } from './linked-worktree-root'
 import { fallbackCategoryOf, hasRoute } from './routing'
 import type { Ticket } from './tickets'
 
@@ -18,7 +19,7 @@ const runsAs = (ticket: Ticket, config: BoardConfig): AgentRole | undefined => {
 }
 
 const writesInTheCheckout = (ticket: Ticket, config: BoardConfig): boolean =>
-  !config.settings.worktrees && runsAs(ticket, config) === 'worker'
+  (!config.settings.worktrees && runsAs(ticket, config) === 'worker') || fellBackToTheCheckout(ticket)
 
 export const sharedThingsOf = (config: BoardConfig): Record<string, SharedThing> => ({
   ...(config.settings.worktrees ? {} : { [CHECKOUT]: CHECKOUT_THING }),
@@ -44,8 +45,19 @@ export type HeldThing = { thing: string; holder: Ticket }
 const holderOf = (thing: string, asking: Ticket, tickets: readonly Ticket[], config: BoardConfig): Ticket | undefined =>
   tickets.find(other => other.id !== asking.id && other.status === 'doing' && thingsUsedBy(other, config).includes(thing))
 
+const isDoingInTheCheckoutForWantOfAWorktree = (other: Ticket, ticket: Ticket): boolean =>
+  other.id !== ticket.id && other.status === 'doing' && fellBackToTheCheckout(other)
+
+// A worker started while a run that fell back writes in the checkout waits for it, as under worktrees off.
+const usedWhileAFallbackRunHolds = (ticket: Ticket, tickets: readonly Ticket[], config: BoardConfig): string[] => {
+  const used = thingsUsedBy(ticket, config)
+  const waitsForTheFallback = runsAs(ticket, config) === 'worker' && tickets.some(other => isDoingInTheCheckoutForWantOfAWorktree(other, ticket))
+
+  return waitsForTheFallback && !used.includes(CHECKOUT) ? [...used, CHECKOUT] : used
+}
+
 export const heldThingsFor = (ticket: Ticket, tickets: readonly Ticket[], config: BoardConfig): HeldThing[] =>
-  thingsUsedBy(ticket, config).flatMap(thing => {
+  usedWhileAFallbackRunHolds(ticket, tickets, config).flatMap(thing => {
     const holder = holderOf(thing, ticket, tickets, config)
 
     return holder === undefined ? [] : [{ thing, holder }]

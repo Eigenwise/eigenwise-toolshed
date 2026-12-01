@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, FsEntry } from 'claude-code'
 
 import { newestSessionIds, projectFolderName, worktreeFolderFromGitdir } from './interrupted-work'
+import { madeWorktreeNamesOf } from './linked-worktree-root'
 import {
   agentWriteTimesFrom,
   branchOfHeadFile,
@@ -90,7 +91,7 @@ async function judgeFactsOf($: EngineInterface, location: BoardLocation, gitComm
     readOptionalText($, keptWorktreesFileOf(gitCommonDir)),
   ])
 
-  return agentWroteAt === undefined ? undefined : { now, agentWroteAt, openRuns: openRunsOf(tickets), kept: keptRecordsFrom(keptText), mainHead }
+  return agentWroteAt === undefined ? undefined : { now, agentWroteAt, openRuns: openRunsOf(tickets), kept: keptRecordsFrom(keptText), mainHead, madeNames: madeWorktreeNamesOf(tickets) }
 }
 
 type SweepPlan = { root: string; gitCommonDir: string; judged: readonly LinkedWorktree[]; notJudged: readonly LinkedWorktree[]; kept: KeptRecords; mainHead: string }

@@ -1,5 +1,6 @@
 import { earlierRunOf } from './earlier-run'
 import { lastAgentIdOf } from './interrupted-work'
+import { madeWorktreeOfLastStart } from './linked-worktree-root'
 import type { Ticket } from './tickets'
 
 // What the board can see about interrupted work at the moment it is resumed, from git alone. Each fact is only
@@ -33,11 +34,11 @@ export type GitAnswers = {
 }
 
 // A worktree agent's branch carries its agent id, so an interrupted run that never reported a branch is still found.
-export const runBranchOf = (ticket: Ticket): string | undefined => {
-  const agentId = lastAgentIdOf(ticket)
+const hostBranchOf = (agentId: string | undefined): string | undefined => (agentId === undefined ? undefined : `worktree-agent-${agentId}`)
 
-  return earlierRunOf(ticket)?.branch ?? (agentId === undefined ? undefined : `worktree-agent-${agentId}`)
-}
+// A worktree Sidequest made for the last start has its branch on the start line, and the host made none then.
+export const runBranchOf = (ticket: Ticket): string | undefined =>
+  earlierRunOf(ticket)?.branch ?? madeWorktreeOfLastStart(ticket)?.branch ?? hostBranchOf(lastAgentIdOf(ticket))
 
 export const linesOf = (text: string | undefined): string[] =>
   (text ?? '')
