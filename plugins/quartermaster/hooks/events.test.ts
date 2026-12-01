@@ -69,9 +69,21 @@ test('an exit code other than 1 from grep is a failure', async () => {
   expect(shellFailure('grep needle missing', 'Exit code 2\ngrep: No such file').map(event => event.kind)).toEqual(['failure'])
 })
 
-test('a typed shell line is kept as its prefix under its own kind', async () => {
-  expect(typedShellEvents('git status --short', 'now')).toEqual([{ kind: 'typed', at: 'now', prefix: 'git status' }])
-  expect(typedShellEvents('--short', 'now')).toEqual([])
+test('a typed shell line is kept whole, with its secrets masked, where only two words were kept before', async () => {
+  expect(typedShellEvents('git status --short', 'now', 's1')).toEqual([
+    { kind: 'shell-command', at: 'now', session: 's1', source: 'typed', command: 'git status --short' },
+  ])
+  expect(typedShellEvents('  ./deploy.sh --token=abc123 eu  ', 'now', 's1')).toEqual([
+    { kind: 'shell-command', at: 'now', session: 's1', source: 'typed', command: './deploy.sh --token=<masked> eu' },
+  ])
+  expect(typedShellEvents('   ', 'now', 's1')).toEqual([])
+})
+
+test('a whole command survives a round trip through JSON lines, and a line missing its command is skipped', async () => {
+  const typed = typedShellEvents('npm run build -- --watch', '2026-11-16T10:00:00.000Z', 's1')
+
+  expect(parseEventLines(eventLines(typed))).toEqual(typed)
+  expect(parseEventLines('{"kind":"shell-command","at":"2026-11-16T10:00:00.000Z","session":"s1","source":"typed"}\n')).toEqual([])
 })
 
 test('only a bash-input row counts as a typed command', async () => {

@@ -1,25 +1,30 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, RenderElement, ToolCallResult } from 'claude-code'
 
-import type { BoardCard, FinishedAgentDetail, PlanForm, RoutedKind, StoryDetail, TicketDetail } from '../../types'
+import type { BoardCard, FinishedAgentDetail, PlanForm, RoutedKind, StoryDetail, TicketDetail, TicketForm } from '../../types'
 import {
   NO_PLAN_FORM,
   NO_TICKET_FORM,
   formAfterCorrectionSent,
   formAfterDecisionsSent,
   planFormFor,
-  remarkSentLine,
+  storyRemarkTaken,
   tickedItems,
   ticketFormFor,
+  ticketRemarkTaken,
   withAnswerPicked,
   withDecisionOptionPicked,
+  withDecisionWordsKept,
   withDecisionWordsTyped,
   withItemTicked,
   withPlanWordsTyped,
   withProposedTicketDropToggled,
+  withProposedTicketWordsKept,
+  withEnteredWords,
   withProposedTicketWordsTyped,
   withTicketWordsTyped,
 } from './answer-form'
+import type { RemarkTaken } from './answer-form'
 import { boardLocation, publishSummary, queueBoardWrite, takeChatEnding, takePathToPlace, takeTicketsAfterWrite, takeViewToShow } from '../board-session'
 import type { ViewAfterWrite } from '../board-session'
 import { pathDrawing, placedPathId, storyOfPlacedPath } from './code-path-drawing'
@@ -71,6 +76,7 @@ import {
   storiesToRead,
   storyDetail,
   ticketDetail,
+  waitingFromEarlierSessionsOf,
 } from './board-view'
 import type { BoardNotice, FinishedRun } from './board-view'
 import { finishedAgentDetail, transcriptOf } from './finished-agents'
@@ -99,7 +105,7 @@ const cardsOnBoard = atom({ plugin: 'sidequest', key: 'cards' } as const, null, 
 const openTicket = atom({ plugin: 'sidequest', key: 'openTicket' } as const, null, { shape: 'ticket-detail-8' })
 const openStory = atom({ plugin: 'sidequest', key: 'openStory' } as const, null, { shape: 'story-detail-7' })
 const ticketForm = atom({ plugin: 'sidequest', key: 'ticketForm' } as const, NO_TICKET_FORM, { shape: 'ticket-form-4' })
-const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-5' })
+const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-6' })
 const storiesToOpen = atom({ plugin: 'sidequest', key: 'storiesToRead' } as const, [], { shape: 'stories-to-read-3' })
 const routingInForce = atom({ plugin: 'sidequest', key: 'routing' } as const, [], { shape: 'routing-2' })
 const boardSummary = atom({ plugin: 'sidequest', key: 'summary' } as const, { needsYou: 0, ready: 0, doing: 0, review: 0 })
@@ -350,22 +356,23 @@ async function sayYesToPlan($: EngineInterface, id: string): Promise<void> {
 }
 
 // One send: the picked answers and any words reach the chat as the person's one message, and the plan's log. Send
-// takes what the field holds.
-async function sendPlanAnswers($: EngineInterface, id: string): Promise<void> {
-  const form = await formFor($, id)
+// takes what the field holds, Enter the text it came with.
+async function sendPlanAnswers($: EngineInterface, id: string, entered = ''): Promise<void> {
+  const form = withEnteredWords(await formFor($, id), entered)
   if (await remarkOnStory($, id, { remarkOf: planRemarkOf(form), refusalOf: decisionsRefusalOf })) await update($, planForm, now => formAfterDecisionsSent(planFormFor(now, id)))
 }
 
-async function sendPlaybackCorrection($: EngineInterface, id: string): Promise<void> {
-  const [form, tickets] = await Promise.all([formFor($, id), loadTickets($)])
+async function sendPlaybackCorrection($: EngineInterface, id: string, entered = ''): Promise<void> {
+  const [stored, tickets] = await Promise.all([formFor($, id), loadTickets($)])
+  const form = withEnteredWords(stored, entered)
   const press = { remarkOf: (story: Story, stamp: string) => correctedAtThePlayback(story, playbackAnswersOf(story, tickets, form), stamp), refusalOf: correctionRefusalOf }
   if (await remarkOnStory($, id, press)) await update($, planForm, now => formAfterCorrectionSent(planFormFor(now, id)))
 }
 
 // One send: the picked answer, the ticked extras and any words go out as one answer on the ticket and in the chat.
-async function sendTicketAnswer($: EngineInterface, id: string): Promise<void> {
+async function sendTicketAnswer($: EngineInterface, id: string, entered = ''): Promise<void> {
   const [form, detail] = await Promise.all([read($, ticketForm), read($, openTicket)])
-  const current = ticketFormFor(form, id)
+  const current = withEnteredWords(ticketFormFor(form, id), entered)
   const alsoDo = tickedItems(current, detail?.id === id ? detail.alsoYours : [])
   const text = paneAnswerText({ picked: current.picked, alsoDo, words: current.typed })
   if (text === '') return
@@ -373,19 +380,41 @@ async function sendTicketAnswer($: EngineInterface, id: string): Promise<void> {
   await decideByHand($, id, (ticket, stamp) => answeredByHuman(ticket, text, stamp), true)
 }
 
-async function sendTicketRemark($: EngineInterface, id: string): Promise<void> {
-  const words = oneLine(ticketFormFor(await read($, ticketForm), id).typed)
-  if (words === '') return
-  const isToItsAgent = agentRunningOn(await runningRows($), id) !== undefined
-  await update($, ticketForm, () => ({ ...NO_TICKET_FORM, id, remarkSent: remarkSentLine(words, isToItsAgent) }))
-  await sayAboutTicket($, id, words)
+async function takeTicketRemark($: EngineInterface, take: (form: TicketForm) => RemarkTaken<TicketForm>): Promise<string> {
+  let words = ''
+  await update($, ticketForm, form => {
+    const taken = take(form)
+    words = taken.words
+
+    return taken.form
+  })
+
+  return words
 }
 
-async function sendStoryRemark($: EngineInterface, id: string): Promise<void> {
-  const words = oneLine(planFormFor(await read($, planForm), id).typed)
-  if (words === '') return
-  await update($, planForm, () => ({ ...NO_PLAN_FORM, id, remarkSent: remarkSentLine(words, false) }))
-  await remarkOnStory($, id, { remarkOf: (story, stamp) => saidAboutStory(story, words, stamp), refusalOf: NO_REFUSAL })
+async function takeStoryRemark($: EngineInterface, take: (form: PlanForm) => RemarkTaken<PlanForm>): Promise<string> {
+  let words = ''
+  await update($, planForm, form => {
+    const taken = take(form)
+    words = taken.words
+
+    return taken.form
+  })
+
+  return words
+}
+
+async function sendTicketRemark($: EngineInterface, id: string, entered = ''): Promise<void> {
+  if (oneLine(withEnteredWords(ticketFormFor(await read($, ticketForm), id), entered).typed) === '') return
+  const isToItsAgent = agentRunningOn(await runningRows($), id) !== undefined
+  const words = await takeTicketRemark($, form => ticketRemarkTaken(form, id, isToItsAgent, entered))
+  if (words !== '') await sayAboutTicket($, id, words)
+}
+
+async function sendStoryRemark($: EngineInterface, id: string, entered = ''): Promise<void> {
+  const shown = await read($, openStory)
+  const words = await takeStoryRemark($, form => storyRemarkTaken(form, id, shown?.id === id ? shown : null, entered))
+  if (words !== '') await remarkOnStory($, id, { remarkOf: (story, stamp) => saidAboutStory(story, words, stamp), refusalOf: NO_REFUSAL })
 }
 
 async function showAgentTranscript($: EngineInterface, agentId: string): Promise<void> {
@@ -439,7 +468,11 @@ async function boardActivity($: EngineInterface): Promise<BoardActivity> {
     runningRows($),
   ])
   const touchedHere = ticketsTouchedThisSession()
-  const waiting = { oldestWaitingMs: oldestWaitingOf(cards ?? [], now, touchedHere), piecesWaitingOnYou: piecesWaitingOnYou(cards ?? [], now, touchedHere) }
+  const waiting = {
+    oldestWaitingMs: oldestWaitingOf(cards ?? [], now, touchedHere),
+    piecesWaitingOnYou: piecesWaitingOnYou(cards ?? [], now, touchedHere),
+    waitingFromEarlierSessions: waitingFromEarlierSessionsOf(cards ?? [], now, touchedHere),
+  }
 
   const beingCheckedTickets = cardsBeingChecked({ cards: cards ?? [], running, now }).map(card => card.id)
   const runningElsewhereTickets = runningElsewhereTicketsIn(cards, now)
@@ -595,20 +628,17 @@ function paneActions($: EngineInterface): BoardPaneActions {
     typeTicketWords: async (id, typed) => {
       await update($, ticketForm, form => withTicketWordsTyped(form, id, typed))
     },
-    sendTicketAnswer: id => sendTicketAnswer($, id),
-    keepTicketWords: async (id, typed) => {
-      await update($, ticketForm, form => withTicketWordsTyped(form, id, typed))
-    },
-    keepPlanWords: async (id, typed) => {
-      await update($, planForm, form => withPlanWordsTyped(form, id, typed))
-    },
-    sendTicketRemark: id => sendTicketRemark($, id),
-    sendStoryRemark: id => sendStoryRemark($, id),
+    sendTicketAnswer: (id, entered) => sendTicketAnswer($, id, entered),
+    sendTicketRemark: (id, entered) => sendTicketRemark($, id, entered),
+    sendStoryRemark: (id, entered) => sendStoryRemark($, id, entered),
     pickDecisionOption: async (id, decision, option) => {
       await update($, planForm, form => withDecisionOptionPicked(form, id, decision, option))
     },
     typeDecisionWords: async (id, decision, typed) => {
       await update($, planForm, form => withDecisionWordsTyped(form, id, decision, typed))
+    },
+    keepDecisionWords: async (id, decision, typed) => {
+      await update($, planForm, form => withDecisionWordsKept(form, id, decision, typed))
     },
     typePlanWords: async (id, typed) => {
       await update($, planForm, form => withPlanWordsTyped(form, id, typed))
@@ -619,8 +649,11 @@ function paneActions($: EngineInterface): BoardPaneActions {
     typeProposedTicketWords: async (id, ticket, typed) => {
       await update($, planForm, form => withProposedTicketWordsTyped(form, id, ticket, typed))
     },
-    sendPlanAnswers: id => sendPlanAnswers($, id),
-    sendPlaybackCorrection: id => sendPlaybackCorrection($, id),
+    keepProposedTicketWords: async (id, ticket, typed) => {
+      await update($, planForm, form => withProposedTicketWordsKept(form, id, ticket, typed))
+    },
+    sendPlanAnswers: (id, entered) => sendPlanAnswers($, id, entered),
+    sendPlaybackCorrection: (id, entered) => sendPlaybackCorrection($, id, entered),
     sayYesToPlan: id => sayYesToPlan($, id),
     viewAgent: agentId => showAgentTranscript($, agentId),
     closeTicket: () => closeTicketDetail($),

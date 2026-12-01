@@ -351,3 +351,31 @@ describe("tool results the host accepts", () => {
     });
   }
 });
+
+describe("work that builds on an open pull request", () => {
+  const skillText = (name) => readFileSync(join(repositoryRoot, "plugins", "sidequest", "skills", name, "SKILL.md"), "utf8");
+
+  it("goes out based on the open pull request's branch, never parked by the session's own choice", () => {
+    const land = skillText("land");
+    assert.match(land, /holds a commit of a PR still open that the default branch lacks/i);
+    assert.match(land, /based on the topmost such PR's branch/i);
+    assert.match(land, /never parked[^.]*own choice/i);
+    assert.match(land, /Stacked on <address>/);
+  });
+
+  it("is not merged until its base is the default branch", () => {
+    assert.match(skillText("land"), /stacked PR stays unmerged until its base is the default branch/i);
+  });
+
+  it("stays off an integration branch that independent tickets land on", () => {
+    assert.match(skillText("land"), /each reviewed branch not stacked[^.]*into it/i);
+  });
+
+  it("a verify with one part not measured is recorded as not measured", () => {
+    assert.match(skillText("land"), /verify not measured:[^.]*one part not measured/i);
+  });
+
+  it("is not held for that merge by the run skill", () => {
+    assert.match(skillText("run"), /not held for that merge/i);
+  });
+});

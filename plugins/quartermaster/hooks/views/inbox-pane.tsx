@@ -1,6 +1,7 @@
 import type { ElementTable } from 'claude-code'
 
 import {
+  NO_REASON_TYPED,
   NOTICED_HEADING,
   NOTICED_HINT,
   NOTHING_TO_SHOW,
@@ -12,15 +13,17 @@ import {
   WHAT_EACH_PRESS_DOES,
   expectationLine,
   isWaiting,
+  keptReasonLine,
   noticedCandidates,
   proposalInWords,
   proposalsInSight,
   proposalsSetAside,
   setAsideLine,
   seenBetween,
+  sentenceWithCommand,
   whyItWasProposed,
 } from './inbox'
-import type { Candidate, ProposalCard, Records } from './inbox'
+import type { Candidate, ProposalCard, ReasonInTheField, Records } from './inbox'
 import type { QuartermasterInboxView } from '../../types'
 
 export type InboxElements = Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Input' | 'Markdown'>
@@ -30,8 +33,10 @@ export type InboxActions = {
   showCandidate: (fingerprint: string) => void
   approve: (id: string) => void
   reject: (id: string) => void
+  neverThisKind: (id: string) => void
   alreadyHandled: (id: string) => void
   typeReason: (reason: string) => void
+  keepReason: (reason: string) => void
   later: (id: string) => void
   draft: (fingerprint: string) => void
   notNow: (fingerprint: string) => void
@@ -44,8 +49,12 @@ export type InboxContent = {
   candidates: readonly Candidate[]
   view: QuartermasterInboxView
   problem?: string
-  reason?: string
+  reason?: ReasonInTheField
+  /** The whole command behind an approval candidate's label, which only the person sees. */
+  wholeCommands?: ReadonlyMap<string, string>
 }
+
+const NO_COMMANDS: ReadonlyMap<string, string> = new Map()
 
 const section = ({ Box, Text }: InboxElements, title: string, rows: readonly JSX.Element[]) =>
   rows.length === 0 ? null : (
@@ -61,9 +70,9 @@ const proposalRow = ({ Button }: InboxElements, card: ProposalCard, actions: Inb
   </Button>
 )
 
-const candidateRow = ({ Button }: InboxElements, candidate: Candidate, actions: InboxActions) => (
+const candidateRow = ({ Button }: InboxElements, candidate: Candidate, actions: InboxActions, wholeCommands: ReadonlyMap<string, string>) => (
   <Button key={candidate.fingerprint} plain onPress={() => actions.showCandidate(candidate.fingerprint)}>
-    {candidate.sentence}
+    {sentenceWithCommand(candidate, wholeCommands)}
   </Button>
 )
 
@@ -81,7 +90,7 @@ export const inboxList = (elements: InboxElements, content: InboxContent, action
   const waiting = proposalsInSight(content.records).map(card => proposalRow(elements, card, actions))
   const setAside = proposalsSetAside(content.records).map(card => setAsideRow(elements, card, content.records))
   const noticed = noticedCandidates(content.candidates, content.records).map(candidate =>
-    candidateRow(elements, candidate, actions),
+    candidateRow(elements, candidate, actions, content.wholeCommands ?? NO_COMMANDS),
   )
   const isEmpty = waiting.length + setAside.length + noticed.length === 0
 
@@ -97,18 +106,19 @@ export const inboxList = (elements: InboxElements, content: InboxContent, action
   )
 }
 
-const reasonField = ({ Box, Text, Input }: InboxElements, reason: string | undefined, actions: InboxActions) => (
+const reasonField = ({ Box, Text, Input }: InboxElements, field: ReasonInTheField, actions: InboxActions) => (
   <Box flexDirection="column" marginTop={1}>
     <Text bold>{REASON_LABEL}</Text>
     <Text dimColor>{REASON_HINT}</Text>
     <Input
       key="reason"
       placeholder="type here"
-      value={reason}
+      value={field.isKept ? '' : field.reason}
       submitLabel="keep"
       onInput={actions.typeReason}
-      onSubmit={actions.typeReason}
+      onSubmit={actions.keepReason}
     />
+    {field.isKept && <Text color="claude">{keptReasonLine(field.reason)}</Text>}
   </Box>
 )
 
@@ -116,6 +126,7 @@ const answerButtons = ({ Box, Button }: InboxElements, card: ProposalCard, actio
   <Box key="proposal-answers" flexDirection="row" flexWrap="wrap" columnGap={1} marginTop={1}>
     <Button key="approve" hotkey="a" variant="primary" onPress={() => actions.approve(card.id)}>Approve</Button>
     <Button key="reject" hotkey="r" onPress={() => actions.reject(card.id)}>Reject</Button>
+    <Button key="never-kind" hotkey="n" onPress={() => actions.neverThisKind(card.id)}>Never this kind</Button>
     <Button key="handled" hotkey="h" onPress={() => actions.alreadyHandled(card.id)}>Already handled</Button>
     <Button key="later" hotkey="l" onPress={() => actions.later(card.id)}>Later</Button>
     <Button key="back" hotkey="b" role="dismiss" onPress={actions.back}>Back</Button>
@@ -131,12 +142,12 @@ const backButton = ({ Box, Button }: InboxElements, actions: InboxActions) => (
 const keptReason = ({ Text }: InboxElements, reason: string | undefined) =>
   reason === undefined || reason === '' ? null : <Text>{`Your reason: ${reason}`}</Text>
 
-const answerArea = (elements: InboxElements, card: ProposalCard, actions: InboxActions, reason: string | undefined) => {
+const answerArea = (elements: InboxElements, card: ProposalCard, actions: InboxActions, reason: ReasonInTheField) => {
   const { Box, Text } = elements
   if (!isWaiting(card)) {
     return (
       <Box flexDirection="column">
-        {keptReason(elements, reason)}
+        {keptReason(elements, reason.reason)}
         {backButton(elements, actions)}
       </Box>
     )
@@ -157,7 +168,7 @@ export const proposalDetail = (
   candidates: readonly Candidate[],
   actions: InboxActions,
   problem?: string,
-  reason?: string,
+  reason: ReasonInTheField = NO_REASON_TYPED,
 ) => {
   const { Box, Text, Markdown } = elements
 
@@ -175,12 +186,12 @@ export const proposalDetail = (
   )
 }
 
-export const candidateDetail = (elements: InboxElements, candidate: Candidate, actions: InboxActions) => {
+export const candidateDetail = (elements: InboxElements, candidate: Candidate, actions: InboxActions, wholeCommands = NO_COMMANDS) => {
   const { Box, Text, Button } = elements
 
   return (
     <Box flexDirection="column">
-      <Text bold>{candidate.sentence}</Text>
+      <Text bold>{sentenceWithCommand(candidate, wholeCommands)}</Text>
       <Text dimColor>{seenBetween(candidate)}</Text>
       <Box key="candidate-answers" flexDirection="row" flexWrap="wrap" columnGap={1} marginTop={1}>
         <Button key="draft" hotkey="d" variant="primary" onPress={() => actions.draft(candidate.fingerprint)}>
@@ -201,5 +212,5 @@ export const inboxPane = (elements: InboxElements, content: InboxContent, action
   if (card !== undefined) return proposalDetail(elements, card, content.candidates, actions, content.problem, content.reason)
   const candidate = content.candidates.find(noticed => noticed.fingerprint === content.view.candidate)
 
-  return candidate === undefined ? inboxList(elements, content, actions) : candidateDetail(elements, candidate, actions)
+  return candidate === undefined ? inboxList(elements, content, actions) : candidateDetail(elements, candidate, actions, content.wholeCommands)
 }

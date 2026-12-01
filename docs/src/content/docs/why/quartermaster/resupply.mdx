@@ -20,7 +20,7 @@ It is also kept small on purpose. Three proposals at most, and proposing nothing
 /quartermaster:resupply
 ```
 
-Or press **Draft a fix** on a line in `/quartermaster`. Nothing offers a round. Where a candidate has a template, Quartermaster's code drafts the proposal itself at a session's start, at most one new one a day on your machine. Today that is a skill nobody ran in 30 days, drafted as one `skillOverrides` entry that keeps it for you to type and stops Claude starting it by itself. A command you type by hand, an error that keeps coming back and a command Claude was blocked on wait for this skill.
+Or press **Draft a fix** on a line in `/quartermaster`. Nothing offers a round. Where a candidate has a template, Quartermaster's code drafts the proposal itself at a session's start, at most one new one a day on your machine. Today that is a skill nobody ran in 30 days, drafted as one `skillOverrides` entry that keeps it for you to type and stops Claude starting it by itself. A command you type by hand, a command you approved at the permission prompt in three separate sessions, an error that keeps coming back and a command Claude was blocked on wait for this skill. Code never drafts a permission rule.
 
 ## What happens
 
@@ -62,11 +62,14 @@ Open a proposal to see this screen:
 | --- | --- |
 | **Approve** | `/quartermaster:apply` is queued for that proposal. You see the change being made. |
 | **Reject** | Recorded with your reason. That candidate is never proposed again. |
+| **Never this kind** | That proposal is turned down, and no proposal of its kind is made in this project again. Delete the `kind:` line in `rejected.md` to let the kind back. |
 | **Already handled** | Closed with your words. It is not remembered as never again: the same thing may be proposed again if it is still piling up after 30 days. |
 | **Later** | Hidden for a few days, then it comes back. |
-| No answer | Recorded as no answer. Silence is never read as a yes. |
+| No answer | Recorded as no answer. Silence is never read as a yes or a no. |
 
-Reject, Already handled and Later are recorded at once, by code. If you typed a reason, one line with the proposal and your reason is sent to the open session so the agent hears why, and the agent answers it in a turn. With no reason typed, nothing is sent and no turn starts. Without a pane (a headless run, for instance) `/quartermaster` prints the same list as text, and you answer in words, like `approve P-0001`.
+When a proposal is new, Claude gets one line about it beside your first prompt of a session, mentions it once and points at `/quartermaster`. If you leave it unanswered, Claude is not told again until as much new evidence has come in as it had when it was named, or 30 days have passed.
+
+Reject, Never this kind, Already handled and Later are recorded at once, by code. If you typed a reason, one line with the proposal and your reason is sent to the open session so the agent hears why, and the agent answers it in a turn. With no reason typed, nothing is sent and no turn starts. Without a pane (a headless run, for instance) `/quartermaster` prints the same list as text, and you answer in words, like `approve P-0001`.
 
 ## What a proposal looks like
 

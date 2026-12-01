@@ -50,6 +50,9 @@ export type QuartermasterInboxView = { proposal?: string; candidate?: string }
 /** What the person has typed so far as the reason for rejecting the proposal on screen. */
 export type QuartermasterRejectionReason = string
 
+/** True once Enter kept the reason: the host empties its field on Enter, so the pane draws the reason under it. */
+export type QuartermasterReasonIsKept = boolean
+
 /** What went wrong with the last press, shown in the pane until the next press works or Back is pressed. */
 export type QuartermasterPressProblem = string
 
@@ -61,6 +64,7 @@ declare module 'claude-code' {
       records: QuartermasterRecords
       view: QuartermasterInboxView
       rejectionReason: QuartermasterRejectionReason
+      reasonIsKept: QuartermasterReasonIsKept
       pressProblem: QuartermasterPressProblem
     }
   }

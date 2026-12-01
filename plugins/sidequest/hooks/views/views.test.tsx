@@ -718,7 +718,7 @@ test('the plan view answers its decisions with the recommended answers picked an
   expect(files.get(`${STORIES}/ST-1.md`)).toContain('answered by human in the board: 1: B, Three is slower; 2: A, the recommended answer.')
 })
 
-test('Enter in the words under the decisions sends nothing and keeps the words, and Send then sends them with the picks', async ($, on) => {
+test('Enter in the words under the decisions sends the picks and the words as one message, as Send does, and the form gives way to what was sent', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
@@ -726,16 +726,16 @@ test('Enter in the words under the decisions sends nothing and keeps the words, 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.', questions }] })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.input({ key: 'decisions-words', text: 'but the store stays' })
-  expect(standIn.submitted).toEqual([])
-  expect((await ui.find({ type: 'Input', key: 'decisions-words' }))?.props.value).toBe('but the store stays')
-  expect((await ui.find({ type: 'Input', key: 'decisions-words' }))?.props.submitLabel).toBe('keep')
-
+  expect((await ui.find({ type: 'Input', key: 'decisions-words' }))?.props.submitLabel).toBe('send')
   await ui.input({ key: 'decisions-words', text: 'but the store stays dumb', kind: 'change' })
-  await ui.press({ key: 'send-decisions' })
-  await ui.unmount()
+  await ui.input({ key: 'decisions-words', text: 'but the store stays dumb' })
 
   expect(standIn.submitted).toEqual(['My answers on ST-1 (Uploads), from the board: 1: A, the recommended answer.\nAbout the plan as a whole: but the store stays dumb'])
+  const keys = await keysOf(ui)
+  expect(keys).not.toContain('decisions-words')
+  expect(keys).not.toContain('send-decisions')
+  expect(await ui.find({ type: 'Text', text: 'About the plan as a whole: but the store stays dumb' })).toBeDefined()
+  await ui.unmount()
 })
 
 test('words typed under the decisions and never entered go out with the picks when Send is pressed, once', async ($, on) => {
@@ -885,18 +885,38 @@ test('a plan written the old way draws each decision as options A and B with a w
   await ui.unmount()
 })
 
-test('Enter in a decision\'s own words field sends nothing and keeps the words', async ($, on) => {
+const KEPT_THREE_IS_FINE = 'Kept for Send: "three is fine". Type above to change it, or type and erase to drop it.'
+
+test('Enter in a decision\'s own words sends nothing, draws the kept words whole under the emptied field at 46 columns, and typing again replaces them', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
   await writeModelPlan($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
+  const field = async () => (await ui.find({ type: 'Input', key: 'decision-1-words' }))?.props
+  const keptLine = async () => ui.find({ type: 'Text', text: /^Kept for/ })
 
+  expect((await field())?.submitLabel).toBe('keep')
+  await ui.input({ key: 'decision-1-words', text: 'three is fine', kind: 'change' })
   await ui.input({ key: 'decision-1-words', text: 'three is fine' })
   expect(standIn.submitted).toEqual([])
-  expect((await ui.find({ type: 'Input', key: 'decision-1-words' }))?.props.value).toBe('three is fine')
-  expect((await ui.find({ type: 'Input', key: 'decision-1-words' }))?.props.submitLabel).toBe('keep')
+  expect((await field())?.value).toBe('')
+  expect((await keptLine())?.text).toBe(KEPT_THREE_IS_FINE)
+  expect((await keptLine())?.props.wrap).toBeUndefined()
+
+  await ui.input({ key: 'decision-1-words', text: '' })
+  expect((await keptLine())?.text).toBe(KEPT_THREE_IS_FINE)
+
+  await ui.input({ key: 'decision-1-words', text: 'two', kind: 'change' })
+  expect(await keptLine()).toBeUndefined()
+  expect((await field())?.value).toBe('two')
+  await ui.input({ key: 'decision-1-words', text: 'two' })
+  await ui.press({ key: 'send-decisions' })
   await ui.unmount()
+
+  expect(standIn.submitted).toHaveLength(1)
+  expect(standIn.submitted[0]).toContain('in my words: "two"')
+  expect(standIn.submitted[0]).not.toContain('three is fine')
 })
 
 test('in a pane 46 columns wide no pick holds an option\'s words, so a long option wraps as text and never inside a button', async ($, on) => {
@@ -1878,7 +1898,7 @@ test('one send puts the picked answer, the ticked extras and the words in the ch
   await ui.press({ key: 'option-B' })
   await ui.press({ key: 'also-1' })
   expect((await ui.find({ type: 'Button', key: 'also-1' }))?.text).toBe('[x] Log each retry (if you say nothing: not logged)')
-  await ui.input({ key: 'answer', text: 'and keep it under a minute' })
+  await ui.input({ key: 'answer', text: 'and keep it under a minute', kind: 'change' })
   expect(standIn.submitted).toEqual([])
   expect((await ui.find({ type: 'Input', key: 'answer' }))?.props.value).toBe('and keep it under a minute')
   await ui.press({ key: 'send-answer' })
@@ -2475,7 +2495,7 @@ test('any ticket and the plan take one field to say something, which reaches the
 
   expect(standIn.submitted).toEqual([
     'About SQ-1 (Retry failed uploads), from the board: "Yes, the uploads only, do not touch the reports"',
-    'About ST-1 (Tags on items), from the board: "Keep tags short."',
+    'About ST-1 (Tags on items), from the board: "Keep tags short." The board adds: it holds no open decision on this plan, so this answers none.',
   ])
   expect(files.get(`${TICKETS}/SQ-1.md`)).toContain('- 2026-11-16T10:02Z said by human in the board: Yes, the uploads only, do not touch the reports')
   expect(files.get(`${TICKETS}/SQ-1.md`)).toContain('status: ready')
@@ -2719,14 +2739,39 @@ test('a drop taken back and words typed then cleared leave the yes reading as it
   expect(standIn.submitted).toEqual(['Yes, build it: my yes on ST-1 (Uploads) and its 2 proposed tickets, from the board.'])
 })
 
-test('in a proposed ticket\'s words Enter keeps the words and sends nothing, and the yes then carries them', async ($, on) => {
+test('in a proposed ticket\'s words Enter keeps the words under the emptied field and sends nothing, and the yes then carries them once', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await enterKeepsAndSendSends(ui, standIn, 'proposed-SQ-4-words', 'yes-build-it')
+  expect((await ui.find({ type: 'Input', key: 'proposed-SQ-4-words' }))?.props.submitLabel).toBe('keep')
+  await ui.input({ key: 'proposed-SQ-4-words', text: 'half typed and', kind: 'change' })
+  await ui.input({ key: 'proposed-SQ-4-words', text: 'half typed and' })
+  expect(standIn.submitted).toEqual([])
+  expect((await ui.find({ type: 'Input', key: 'proposed-SQ-4-words' }))?.props.value).toBe('')
+  expect((await ui.find({ type: 'Text', text: /^Kept for/ }))?.text).toBe('Kept for your yes or the correction: "half typed and". Type above to change it, or type and erase to drop it.')
+
+  await ui.press({ key: 'yes-build-it' })
+  expect(standIn.submitted).toHaveLength(1)
   expect(standIn.submitted[0]).toContain('On the tickets: SQ-4 "Retry in the upload", in my words: "half typed and".')
+  await ui.unmount()
+})
+
+test('kept words on a proposed ticket are dropped by typing a key and erasing it, as their line says', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.input({ key: 'proposed-SQ-4-words', text: 'three retries', kind: 'change' })
+  await ui.input({ key: 'proposed-SQ-4-words', text: 'three retries' })
+  await ui.input({ key: 'proposed-SQ-4-words', text: 'x', kind: 'change' })
+  await ui.input({ key: 'proposed-SQ-4-words', text: '', kind: 'change' })
+  expect(await ui.find({ type: 'Text', text: /^Kept for/ })).toBeUndefined()
+
+  await ui.press({ key: 'yes-build-it' })
+  expect(standIn.submitted).toEqual(['Yes, build it: my yes on ST-1 (Uploads) and its 2 proposed tickets, from the board.'])
   await ui.unmount()
 })
 
@@ -3085,13 +3130,13 @@ test('a correction typed in the plan view goes out as the person, and the board 
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.input({ key: 'correction-words', text: 'three retries, not two' })
+  await ui.input({ key: 'correction-words', text: 'three retries, not two', kind: 'change' })
   expect(standIn.submitted).toEqual([])
   expect((await ui.find({ type: 'Input', key: 'correction-words' }))?.props.value).toBe('three retries, not two')
   await ui.press({ key: 'send-correction' })
-  expect(standIn.submitted).toEqual(['About ST-1 (Uploads), from the board: "three retries, not two"'])
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "three retries, not two"'])
   expect(await ui.find({ type: 'Input', key: 'correction-words' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: 'You sent: three retries, not two' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'You sent: A correction, not a yes. And: "three retries, not two"' })).toBeDefined()
 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'SQ-4', doneWhen: '- [ ] a failed upload is retried three times' }] })
   expect((await ui.find({ type: 'Text', text: /^Retry in the upload/ }))?.text).toBe('Retry in the upload (changed)')
@@ -3475,46 +3520,64 @@ test('a send from a view behind the file draws what was already sent, says the f
 })
 
 type MountedPane = {
-  input: (args: { key: string; text: string }) => Promise<unknown>
-  find: (query: { type: string; key: string }) => Promise<{ props: Record<string, unknown> } | undefined>
+  input: (args: { key: string; text: string; kind?: 'change' | 'submit' }) => Promise<unknown>
+  find: (query: { type: string; key?: string; text?: string }) => Promise<{ props: Record<string, unknown> } | undefined>
   press: (args: { key: string }) => Promise<unknown>
 }
 
-// Enter keeps what was typed and sends nothing, as its hint says; Send then sends it once.
-const enterKeepsAndSendSends = async (ui: MountedPane, standIn: EngineStandIn, field: string, sendKey: string): Promise<void> => {
-  await ui.input({ key: field, text: 'half typed and' })
-
+// The person types, then presses Enter in a form's last field: it sends what the Send beside it sends, once. The empty
+// change sent with Enter stands for the host reporting its own emptying while the send reads the form: Enter's text
+// still goes out.
+const enterSendsOnce = async (ui: MountedPane, standIn: EngineStandIn, field: string): Promise<void> => {
+  expect((await ui.find({ type: 'Input', key: field }))?.props.submitLabel).toBe('send')
+  await ui.input({ key: field, text: 'half typed and', kind: 'change' })
   expect(standIn.submitted).toEqual([])
-  const input = await ui.find({ type: 'Input', key: field })
-  expect(input?.props.value).toBe('half typed and')
-  expect(input?.props.submitLabel).toBe('keep')
 
-  await ui.press({ key: sendKey })
+  await Promise.all([ui.input({ key: field, text: 'half typed and' }), ui.input({ key: field, text: '', kind: 'change' })])
   expect(standIn.submitted).toHaveLength(1)
   expect(standIn.submitted[0]).toContain('half typed and')
 }
 
-test('in the words under the decisions Enter keeps the words and Send sends them once', async ($, on) => {
+// A say field stays after its send, so the host's emptied field takes a second Enter and Send can be pressed after it.
+const nothingMoreGoesOutFrom = async (ui: MountedPane, standIn: EngineStandIn, field: string, sendKey: string, sentLine: string): Promise<void> => {
+  expect((await ui.find({ type: 'Input', key: field }))?.props.value).toBe('')
+  await ui.input({ key: field, text: '' })
+  await ui.press({ key: sendKey })
+
+  expect(standIn.submitted).toHaveLength(1)
+  expect(await ui.find({ type: 'Text', text: sentLine })).toBeDefined()
+}
+
+test('in the words under the decisions Enter sends what Send sends, once, and leaves no field or Send to press again', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.', questions: RETRY_QUESTIONS }] })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await enterKeepsAndSendSends(ui, standIn, 'decisions-words', 'send-decisions')
+  await enterSendsOnce(ui, standIn, 'decisions-words')
+  expect(standIn.submitted[0]).toMatch(/^My answers on ST-1/)
+  const keys = await keysOf(ui)
+  expect(keys).not.toContain('decisions-words')
+  expect(keys).not.toContain('send-decisions')
   await ui.unmount()
 })
 
-test('in the correction under the proposed tickets Enter keeps the words and Send sends them once', async ($, on) => {
+test('in the correction under the proposed tickets Enter sends the correction once and never the yes', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await enterKeepsAndSendSends(ui, standIn, 'correction-words', 'send-correction')
+  await enterSendsOnce(ui, standIn, 'correction-words')
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "half typed and"'])
+  const keys = await keysOf(ui)
+  expect(keys).not.toContain('correction-words')
+  expect(keys).not.toContain('send-correction')
+  expect(await ui.find({ type: 'Text', text: 'You sent: A correction, not a yes. And: "half typed and"' })).toBeDefined()
   await ui.unmount()
 })
 
-test('in a waiting ticket\'s answer Enter keeps the words and Send sends them once', async ($, on) => {
+test('in a waiting ticket\'s answer Enter sends the answer once, as Send does', async ($, on) => {
   const files = seededBoard()
   files.set(`${TICKETS}/SQ-3.md`, waitingTicketFile(FOR_YOU_SECTION))
   const standIn = standInForEngine(on, files)
@@ -3522,24 +3585,28 @@ test('in a waiting ticket\'s answer Enter keeps the words and Send sends them on
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'SQ-3' })
 
-  await enterKeepsAndSendSends(ui, standIn, 'answer', 'send-answer')
+  await enterSendsOnce(ui, standIn, 'answer')
+  expect(standIn.submitted[0]).toMatch(/^My answer on SQ-3/)
+  const keys = await keysOf(ui)
+  expect(keys).not.toContain('answer')
+  expect(keys).not.toContain('send-answer')
+  expect(await ui.find({ type: 'Text', text: /^You sent: half typed and/ })).toBeDefined()
   await ui.unmount()
 })
 
-test('in what the person says about a ticket Enter keeps the words, and after Send the field is empty and says where they went', async ($, on) => {
+test('in what the person says about a ticket Enter sends once, and the emptied field says where the words went', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'SQ-1' })
 
-  await enterKeepsAndSendSends(ui, standIn, 'say', 'send-remark')
-  expect((await ui.find({ type: 'Input', key: 'say' }))?.props.value).toBe('')
-  expect(await ui.find({ type: 'Text', text: 'Sent to the session, and kept on file: "half typed and"' })).toBeDefined()
+  await enterSendsOnce(ui, standIn, 'say')
+  await nothingMoreGoesOutFrom(ui, standIn, 'say', 'send-remark', 'Sent to the session, and kept on file: "half typed and"')
   expect(await ui.find({ type: 'Text', text: 'Same as typing in the chat, with this ticket named.' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('in what the person says about a plan Enter keeps the words, and after Send the field is empty and says where they went', async ($, on) => {
+test('in what the person says about a plan Enter sends once, and the emptied field says where the words went', async ($, on) => {
   const files = seededBoard()
   files.set(`${STORIES}/ST-1.md`, storyFile('ST-1', 'Tags on items', 'Asked: tags.'))
   const standIn = standInForEngine(on, files)
@@ -3547,9 +3614,50 @@ test('in what the person says about a plan Enter keeps the words, and after Send
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'story-ST-1' })
 
-  await enterKeepsAndSendSends(ui, standIn, 'say-about-story', 'send-story-remark')
-  expect((await ui.find({ type: 'Input', key: 'say-about-story' }))?.props.value).toBe('')
-  expect(await ui.find({ type: 'Text', text: 'Sent to the session, and kept on file: "half typed and"' })).toBeDefined()
+  await enterSendsOnce(ui, standIn, 'say-about-story')
+  await nothingMoreGoesOutFrom(ui, standIn, 'say-about-story', 'send-story-remark', 'Sent to the session, kept on file: "half typed and". No open decision here, so it answered none.')
+  await ui.unmount()
+})
+
+test('Enter with an empty text and nothing in the form sends nothing from a say field or a waiting ticket\'s answer', async ($, on) => {
+  const files = seededBoard()
+  files.set(`${TICKETS}/SQ-3.md`, waitingTicketFile(FOR_YOU_SECTION))
+  files.set(`${STORIES}/ST-1.md`, storyFile('ST-1', 'Tags on items', 'Asked: tags.'))
+  const standIn = standInForEngine(on, files)
+  await startSession($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'SQ-1' })
+  await ui.input({ key: 'say', text: '' })
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'SQ-3' })
+  await ui.input({ key: 'answer', text: '' })
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'story-ST-1' })
+  await ui.input({ key: 'say-about-story', text: '' })
+
+  expect(standIn.submitted).toEqual([])
+  expect(files.get(`${TICKETS}/SQ-3.md`)).not.toContain('answered by human')
+  await ui.unmount()
+})
+
+const rowsAtWidth = (text: string, columns: number): number =>
+  text.split(' ').reduce((rows, word) => (rows.current.length + word.length + 1 > columns && rows.current !== '' ? { count: rows.count + 1, current: word } : { ...rows, current: rows.current === '' ? word : `${rows.current} ${word}` }), { count: 1, current: '' }).count
+
+test('an ok typed on a plan with no open decision says at once in a 46-column pane that it answered none, in two rows at most', async ($, on) => {
+  const files = seededBoard()
+  files.set(`${STORIES}/ST-1.md`, storyFile('ST-1', 'Tags on items', 'Asked: tags.'))
+  standInForEngine(on, files)
+  await startSession($)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
+  await ui.press({ key: 'story-ST-1' })
+
+  await ui.input({ key: 'say-about-story', text: 'ok', kind: 'change' })
+  await ui.press({ key: 'send-story-remark' })
+  const line = (await ui.find({ type: 'Text', text: /^Sent to the session/ }))?.text ?? ''
+
+  expect(line).toBe('Sent to the session, kept on file: "ok". No open decision here, so it answered none.')
+  expect(rowsAtWidth(line, 46)).toBeLessThanOrEqual(2)
   await ui.unmount()
 })
 

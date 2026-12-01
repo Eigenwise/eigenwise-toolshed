@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import { EVIDENCE_TOOL, PROPOSAL_TOOL } from './tool-specs'
-import type { On, ToolCallResult } from 'claude-code'
+import type { On, PromptOrigin, RenderSurface, ToolCallResult } from 'claude-code'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
 const HOME_EVENTS = '/home/.claude/quartermaster/events/repo'
@@ -23,6 +23,8 @@ const statuses: (string | undefined)[] = []
 let refusedWritePrefix: string | undefined
 
 let installedUserSkills: string[] = []
+
+let drawnSurfaces: RenderSurface[] = ['terminal']
 
 /** An in-memory disk beneath the plugin, standing in for the engine's `$.fs`. */
 const fakeDisk = (on: On): Map<string, string> => {
@@ -49,6 +51,7 @@ const startSession = async (
   seed: (files: Map<string, string>) => void = () => {},
 ): Promise<Map<string, string>> => {
   refusedWritePrefix = undefined
+  drawnSurfaces = ['terminal']
   statuses.length = 0
   const files = fakeDisk(on)
   seed(files)
@@ -58,6 +61,7 @@ const startSession = async (
   on('tool.register', (_, e) => ({ value: { tool: `mcp__quartermaster__${e.name}` } }))
   on('command.list', () => ({ value: installedUserSkills.map(name => ({ name, description: name, source: 'user' as const })) }))
   on('session.cwd', () => ({ value: '/repo' }))
+  on('session.surfaces', () => ({ value: drawnSurfaces }))
   on('agent.list', () => ({ value: [] }))
   on('command.register', () => ({ value: { command: 'quartermaster' } }))
   on('ui.status', (_, e) => {
@@ -528,6 +532,83 @@ test('eight model-run git status calls offer nothing, and eight typed over two d
   expect(textOf(byHand).includes('script:git status: ran `git status` by hand 8 times over 2 days')).toBe(true)
 })
 
+const writtenEvents = (files: Map<string, string>): Record<string, unknown>[] =>
+  (files.get(EVENTS_FILE) ?? '').split('\n').filter(line => line !== '').map(line => JSON.parse(line))
+
+test('a command the person types is written whole with its secret masked, where only two words were kept', async ($, on) => {
+  const files = await startSession($, on)
+  await typeShellLine($, 'npm run build -- --watch --token=abc123secret')
+  await endTurn($)
+
+  const typed = writtenEvents(files).filter(event => event.kind === 'shell-command')
+  expect(typed).toEqual([{ kind: 'shell-command', at: '2026-11-16T10:00:00.000Z', session: NOW.toString(36), source: 'typed', command: 'npm run build -- --watch --token=<masked>' }])
+  expect((files.get(EVENTS_FILE) ?? '').includes('abc123secret')).toBe(false)
+  const evidence = textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence' }))
+  expect(evidence).toContain('Typed by hand: npm run 1')
+  expect(evidence.includes('--watch')).toBe(false)
+})
+
+test('an ask no person could answer, a denial and an allow by a rule that then ran record no approval', async ($, on) => {
+  let verdict: { decision: 'ask' | 'deny' | 'allow'; rule?: string } = { decision: 'ask' }
+  const files = await startSession($, on, beneath => {
+    beneath('tool.check', { tool: 'Bash' }, () => verdict)
+    beneath('tool.call', () => ({ result: 'done', text: '' }))
+  })
+
+  await $.tool.call({ tool: 'Bash', command: 'npm run build' })
+  verdict = { decision: 'deny', rule: 'Bash(npm run build)' }
+  await $.tool.call({ tool: 'Bash', command: 'npm run build' })
+  verdict = { decision: 'allow', rule: 'Bash(npm run build:*)' }
+  await $.tool.call({ tool: 'Bash', command: 'npm run build' })
+  await endTurn($)
+
+  expect(writtenEvents(files).filter(event => event.kind === 'shell-command')).toEqual([])
+})
+
+test('a command approved in three sessions is noticed under its label, with no draft, and its missed secret reaches nothing a model reads', async ($, on) => {
+  const approvedOn = (day: string, session: string) =>
+    `${JSON.stringify({ kind: 'shell-command', at: `${day}T09:00:00.000Z`, session, source: 'approved', tool: 'Bash', command: 'redis-cli -a Tr0ub4dor3 ping' })}\n`
+  const files = await startSession($, on, () => {}, seeded => {
+    seeded.set(`${HOME_EVENTS}/2026-11-13.s1.jsonl`, approvedOn('2026-11-13', 's1'))
+    seeded.set(`${HOME_EVENTS}/2026-11-14.s2.jsonl`, approvedOn('2026-11-14', 's2'))
+    seeded.set(`${HOME_EVENTS}/2026-11-15.s3.jsonl`, approvedOn('2026-11-15', 's3'))
+  })
+
+  const evidence = textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence' }))
+  const inbox = await $.command.run({ command: 'quartermaster', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } })
+  const inboxTextFromPublishedState = inbox.text ?? ''
+
+  expect(evidence).toMatch(/permission:approved redis-cli [0-9a-f]{8}: you approved one exact `redis-cli` command/)
+  expect(inboxTextFromPublishedState).toContain('you approved one exact `redis-cli` command')
+  for (const seen of [evidence, inboxTextFromPublishedState, ...statuses.map(status => status ?? '')]) expect(seen.toLowerCase().includes('tr0ub4dor3')).toBe(false)
+  expect([...files.keys()].some(path => path.includes('/proposals/'))).toBe(false)
+})
+
+for (const [what, permissionMode, hookAnswer] of [
+  ['in auto mode', 'auto', undefined],
+  ['in bypass mode', 'bypassPermissions', undefined],
+  ['in a mode the request does not name', undefined, undefined],
+  ['answered by a PermissionRequest hook', 'default', { behavior: 'allow' as const }],
+] as const) {
+  test(`a permission request ${what} that then ran records no approval, and the hook passes its answer through`, async ($, on) => {
+    const files = await startSession($, on, beneath => {
+      beneath('tool.check', { tool: 'Bash' }, () => ({ decision: 'ask' }))
+      beneath('classic.PermissionRequest', () => (hookAnswer === undefined ? {} : { decision: hookAnswer }))
+      beneath('tool.call', async () => {
+        const answer = await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'npm test' }, permission_mode: permissionMode })
+        expect(answer).toEqual(hookAnswer === undefined ? {} : { decision: hookAnswer })
+
+        return { result: 'ok', text: '' }
+      })
+    })
+
+    await $.tool.call({ tool: 'Bash', command: 'npm test' })
+    await endTurn($)
+
+    expect(writtenEvents(files).filter(event => event.kind === 'shell-command')).toEqual([])
+  })
+}
+
 test('a failed events write says why, and the events are still read afterwards', async ($, on) => {
   const files = await startSession($, on, beneath => {
     refusedWritePrefix = HOME_EVENTS
@@ -695,4 +776,175 @@ test('a change record from before written bytes were saved is left alone and say
 
   expect(files.get(SETTINGS_FILE)).toBe(SETTINGS_WITH_CHANGE)
   expect(answer).toContain('made before Quartermaster saved what a change wrote')
+})
+
+const NAMED_LINE =
+  'Quartermaster drafted a proposal for the person: P-0001, titled "Retire unused: deploy-notes". Mention it to them once, in one sentence, and say it waits in /quartermaster. They answer yes, no or never this kind: record that with the proposal tool\'s decide (approve, reject or never-this-kind), with the person\'s own words as the reason. If they say nothing about it, record nothing.'
+
+const IMPRESSIONS = `${HOME_EVENTS}/impressions.jsonl`
+
+const recordingContexts = (contexts: (readonly string[] | undefined)[]) => (beneath: On) =>
+  beneath('prompt.submit', (_, e) => {
+    contexts.push(e.context)
+
+    return { text: e.text }
+  })
+
+const typePrompt = ($: Engine, text: string, origin: PromptOrigin = { kind: 'composer' }) => $.prompt.submit({ text, wait: false, origin })
+
+const typeSlashCommand = ($: Engine, name: string) =>
+  $.prompt.submit({ text: `/${name}`, wait: false, origin: { kind: 'composer' }, command: { name, args: '' } })
+
+const impressionsIn = (files: Map<string, string>): Record<string, unknown>[] =>
+  (files.get(IMPRESSIONS) ?? '').split('\n').filter(line => line !== '').map(line => JSON.parse(line))
+
+const restartSession = ($: Engine) => $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+test('a new draft is named beside the first prompt only, and a prompt nobody typed never carries it', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  installedUserSkills = ['deploy-notes', 'commit']
+  await startSession($, on, recordingContexts(contexts), seedQuietSkill)
+  installedUserSkills = []
+
+  await typePrompt($, 'a task finished', { kind: 'task-notification' })
+  await typePrompt($, 'from another session', { kind: 'peer' })
+  await typePrompt($, 'what is next')
+  await typePrompt($, 'and then')
+
+  expect(contexts).toEqual([undefined, undefined, [NAMED_LINE], undefined])
+})
+
+test('a proposal approved after the session started is not named on the next prompt', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession($, on, recordingContexts(contexts), seedQuietSkill)
+  installedUserSkills = []
+
+  await typeSlashCommand($, 'quartermaster')
+  await $.tool.call({ tool: 'mcp__quartermaster__proposal', operation: 'decide', id: 'P-0001', decision: 'approve' })
+  await typePrompt($, 'what is next')
+
+  expect(files.get(FIRST_PROPOSAL)).toContain('status: accepted')
+  expect(contexts).toEqual([undefined, undefined])
+  expect(files.has(IMPRESSIONS)).toBe(false)
+})
+
+test('a prompt from the desktop app gets the line, and a plain -p run that draws nowhere does not', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  installedUserSkills = ['deploy-notes', 'commit']
+  await startSession($, on, recordingContexts(contexts), seedQuietSkill)
+  drawnSurfaces = []
+  await typePrompt($, 'headless work', { kind: 'sdk' })
+  await restartSession($)
+  drawnSurfaces = ['desktop']
+  await typePrompt($, 'typed in the desktop app', { kind: 'sdk' })
+  installedUserSkills = []
+
+  expect(contexts).toEqual([undefined, [NAMED_LINE]])
+})
+
+test('a home folder that refuses the record of the line still lets the prompt and its line in', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession($, on, recordingContexts(contexts), seedQuietSkill)
+  installedUserSkills = []
+  refusedWritePrefix = '/home/'
+
+  const entered = await typePrompt($, 'what is next')
+
+  expect(entered).toEqual({ text: 'what is next' })
+  expect(contexts).toEqual([[NAMED_LINE]])
+  expect(files.has(IMPRESSIONS)).toBe(false)
+})
+
+test('a session with nothing newly drafted adds nothing to any prompt', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  const files = await startSession($, on, recordingContexts(contexts))
+
+  await typePrompt($, 'what is next')
+  await typePrompt($, 'and then')
+
+  expect(contexts).toEqual([undefined, undefined])
+  expect(files.has(IMPRESSIONS)).toBe(false)
+})
+
+test('a named proposal nobody answered is silence: still waiting, nothing rejected, and not named in the next session', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession($, on, recordingContexts(contexts), seedQuietSkill)
+  await typePrompt($, 'what is next')
+
+  expect(impressionsIn(files)).toEqual([
+    { at: '2026-11-16T10:00:00.000Z', fingerprint: 'retire:deploy-notes', kind: 'shown', proposal: 'P-0001', evidenceCount: 10 },
+  ])
+  expect(files.get(FIRST_PROPOSAL)).toContain('status: draft')
+  expect(files.has('/repo/.claude/quartermaster/rejected.md')).toBe(false)
+
+  await restartSession($)
+  await typePrompt($, 'next session')
+  installedUserSkills = []
+
+  expect(contexts).toEqual([[NAMED_LINE], undefined])
+})
+
+const namedOn = (at: string, evidenceCount: number): string =>
+  `${JSON.stringify({ at, fingerprint: 'retire:deploy-notes', kind: 'shown', proposal: 'P-0001', evidenceCount })}\n`
+
+test('at a steady pace an unanswered proposal is named again once as many sessions came after its naming as it rested on, not before', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession($, on, recordingContexts(contexts), seeded => {
+    seedQuietSkill(seeded)
+    seeded.set(IMPRESSIONS, namedOn('2026-11-05T12:00:00.000Z', 6))
+  })
+  await typePrompt($, 'five sessions after it was named')
+  files.set(`${HOME_EVENTS}/2026-11-12.sixth.jsonl`, skillRunOn('2026-11-12', 'commit'))
+  await restartSession($)
+  await typePrompt($, 'six sessions after it was named')
+  await restartSession($)
+  await typePrompt($, 'named again just now')
+  installedUserSkills = []
+
+  expect(contexts).toEqual([undefined, [NAMED_LINE], undefined])
+  expect(impressionsIn(files).map(impression => impression.evidenceCount)).toEqual([6, 11])
+})
+
+test('yes, no and never this kind are each recorded apart, and never this kind stops that kind in this project', async ($, on) => {
+  const files = await startSession($, on)
+  const call = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__quartermaster__proposal', ...input })
+  const proposalFile = (id: string) => files.get(`/repo/.claude/quartermaster/proposals/${id}.md`) ?? ''
+  await call({ ...PROPOSAL_DRAFT, kind: 'script', target: 'npm test' })
+  await call({ ...PROPOSAL_DRAFT, kind: 'permission', target: 'git push' })
+  await call({ ...PROPOSAL_DRAFT, kind: 'retire', target: 'deploy-notes', evidence: ['retire:deploy-notes'] })
+
+  expect(textOf(await call({ operation: 'decide', id: 'P-0001', decision: 'approve' }))).toBe('P-0001 approved, status accepted.')
+  await call({ operation: 'decide', id: 'P-0002', decision: 'reject', reason: 'I push by hand' })
+  const never = await call({ operation: 'decide', id: 'P-0003', decision: 'never-this-kind' })
+
+  expect(textOf(never)).toBe('P-0003 declined, with every retire proposal in this project from now on, status declined.')
+  expect(proposalFile('P-0001')).toContain('status: accepted')
+  expect(proposalFile('P-0002')).toContain('status: declined')
+  expect(proposalFile('P-0003')).toContain('status: declined')
+  expect(proposalFile('P-0003')).toContain('answered: 2026-11-16\nreason: never this kind, answered on P-0003')
+  const rejected = files.get('/repo/.claude/quartermaster/rejected.md') ?? ''
+  expect(rejected).toContain('- `permission:git push` 2026-11-16: I push by hand\n')
+  expect(rejected).toContain('- `kind:retire` 2026-11-16: never this kind, answered on P-0003\n')
+  expect(rejected).not.toContain('retire:deploy-notes')
+  expect(rejected).not.toContain('script:npm test')
+
+  const anotherOfThatKind = await call({ ...PROPOSAL_DRAFT, kind: 'retire', target: 'release-notes' })
+  expect(anotherOfThatKind.deny).toBe('quartermaster: the human already rejected kind:retire; see rejected.md')
+  expect(textOf(await call({ ...PROPOSAL_DRAFT, kind: 'script', target: 'npm run build' }))).toBe('P-0004 created, status draft.')
+})
+
+test('after never this kind, a skill nobody used is neither a candidate nor a draft', async ($, on) => {
+  installedUserSkills = ['deploy-notes', 'commit']
+  const files = await startSession($, on, () => {}, seeded => {
+    seedQuietSkill(seeded)
+    seeded.set('/repo/.claude/quartermaster/rejected.md', '# Rejected\n\n- `kind:retire` 2026-11-10: never this kind\n')
+  })
+  installedUserSkills = []
+
+  expect([...files.keys()].some(path => path.includes('/proposals/'))).toBe(false)
+  expect(textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence' }))).not.toContain('retire:deploy-notes')
 })

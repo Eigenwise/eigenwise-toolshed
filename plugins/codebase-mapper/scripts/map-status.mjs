@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -188,13 +188,66 @@ function commitsTouchingCardSince(root, fileName, sha) {
   return commitList(root, ["log", "--follow", "--format=%H", `${sha}..HEAD`, "--", cardFilePath(fileName)]);
 }
 
+// Seen in a repository where other people land most of the commits: nine commits in five days put five of five cards
+// out of date, three of them only by dependency bumps, lockfiles and tests, which a card about the code is never wrong
+// about. A built-in list by file name, with no setting. What it costs: a card that names library versions or a
+// manifest's scripts, or that describes the test layout, can drift with nothing said.
+const DEPENDENCY_FILE_NAMES = new Set([
+  "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "deno.lock",
+  "requirements.txt", "pyproject.toml", "Pipfile", "Pipfile.lock", "poetry.lock", "uv.lock",
+  "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "Gemfile", "Gemfile.lock", "composer.json", "composer.lock",
+  "pubspec.yaml", "pubspec.lock", "packages.lock.json", "gradle.lockfile", "Package.resolved", "Podfile.lock", "mix.lock",
+]);
+// A source folder that happens to be named test or spec reads as tests too, and a test helper outside these folders
+// with none of these names counts as code.
+const TEST_FOLDER_NAMES = new Set(["test", "tests", "__tests__", "__snapshots__", "spec", "testdata"]);
+// Only code extensions: `openapi.spec.yaml` is a specification an area serves, not a test of it.
+const TEST_FILE_NAME_SHAPES = [
+  /[._](test|spec)\.(js|jsx|mjs|cjs|ts|tsx|mts|cts|py|rb|go|rs|php|ex|exs|dart)$/,
+  /^test_.+\.py$/,
+  /[a-z0-9](Tests?|Spec)\.(java|kt|scala|groovy|cs|swift)$/,
+];
+
+export function isDependencyOrTestFile(path) {
+  const segments = path.split("/");
+  const fileName = segments.pop();
+  if (DEPENDENCY_FILE_NAMES.has(fileName)) return true;
+  if (segments.some((segment) => TEST_FOLDER_NAMES.has(segment))) return true;
+  return TEST_FILE_NAME_SHAPES.some((shape) => shape.test(fileName));
+}
+
+const COMMIT_START = "\u0001";
+
+// With -z each commit reads as <id>\0\n<file>\0<file>\0, and a file name needs no unquoting.
+function changedFilesByCommit(logOutput) {
+  return logOutput
+    .split(COMMIT_START)
+    .filter(Boolean)
+    .map((record) => {
+      const [commit, ...files] = record.split("\0");
+      return { commit, files: files.map((file) => file.replace(/^\n/, "")).filter(Boolean) };
+    });
+}
+
+// One git call per card, as before: the log that lists the commits under the card's globs also names the files each
+// one changed there. --no-renames names both sides of a move, so a move into or out of the area is seen.
+function areaCommitsSince(root, sha, paths) {
+  const args = ["log", "--no-merges", "--no-renames", "-z", "--name-only", `--format=${COMMIT_START}%H`, `${sha}..HEAD`, "--"];
+  const output = runGit(root, [...args, ...paths.flatMap(cardPathspecs)]);
+  return output === null ? null : changedFilesByCommit(output);
+}
+
+function changesWhatACardDescribes({ files }) {
+  return files.some((file) => !isDependencyOrTestFile(file));
+}
+
 // A merge commit is not counted: it only joins commits that are counted on their own side.
 // A commit that changed the card together with its area vouches for itself only. The stamp vouches for what came before it.
 function countCommitsSince(root, fileName, sha, paths) {
-  const areaCommits = runGit(root, ["rev-list", "--no-merges", `${sha}..HEAD`, "--", ...paths.flatMap(cardPathspecs)]);
+  const areaCommits = areaCommitsSince(root, sha, paths);
   if (areaCommits === null) return null;
   const commitsWithCard = new Set(commitsTouchingCardSince(root, fileName, sha));
-  return areaCommits.split("\n").filter((commit) => commit && !commitsWithCard.has(commit)).length;
+  return areaCommits.filter((entry) => !commitsWithCard.has(entry.commit) && changesWhatACardDescribes(entry)).length;
 }
 
 const STANDINGS_COUNTED_FROM_THE_CARD_COMMIT = [STAMP_ON_ANOTHER_HISTORY, STAMP_NOT_HELD_HERE];
@@ -214,9 +267,15 @@ function countCardCommits(root, fileName, { verifiedAt, standing }, paths) {
   return { commits, countedFrom: commits === null ? null : base.source };
 }
 
+// Seen: one card was over the limit in a checkout with Windows line endings and under it in another, so the size is
+// counted on the text with every line ending made one character.
+export function cardSize(text) {
+  return Buffer.byteLength(text.replace(/\r\n/g, "\n"), "utf8");
+}
+
 export function assessCard(root, fileName) {
-  const filePath = join(root, CARD_DIRECTORY, fileName);
-  const { paths: declaredPaths, verifiedAt } = parseCard(readFileSync(filePath, "utf8"));
+  const text = readFileSync(join(root, CARD_DIRECTORY, fileName), "utf8");
+  const { paths: declaredPaths, verifiedAt } = parseCard(text);
   const { loadable: paths, neverLoaded } = classifyPatterns(declaredPaths);
   const standing = stampStanding(root, verifiedAt);
   const { commits, countedFrom } = countCardCommits(root, fileName, { verifiedAt, standing }, paths);
@@ -228,7 +287,7 @@ export function assessCard(root, fileName) {
     reason: staleReason({ paths, neverLoaded, standing, commits }),
     emptyGlobs: paths.filter((glob) => !matchesAnyFile(root, glob)),
     neverLoaded,
-    oversize: statSync(filePath).size > CARD_BYTE_LIMIT,
+    oversize: cardSize(text) > CARD_BYTE_LIMIT,
   };
 }
 

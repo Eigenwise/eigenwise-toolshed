@@ -42,7 +42,7 @@ Run `/quartermaster:outfit` in a project, new or existing.
 
 After that, describe a problem. Sidequest sizes it. Small and exact, it just does it. Bigger or fuzzy, it reproduces the bug or reads the code first and comes back with findings, options, pushback and a short round of questions. `/board` shows the board beside the chat. When the work is done in a repository with a remote, the session pushes a branch and opens a pull request, and where other people commit too, it leaves the merge to you.
 
-`/quartermaster` opens Quartermaster's inbox of proposals, each with Approve, Reject, Already handled and Later.
+`/quartermaster` opens Quartermaster's inbox of proposals, each with Approve, Reject, Never this kind, Already handled and Later.
 
 ## How it works
 

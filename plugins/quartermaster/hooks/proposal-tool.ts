@@ -1,4 +1,4 @@
-import { fingerprintOf } from './detectors'
+import { fingerprintOf, wholeKindFingerprint } from './detectors'
 import {
   STATUS_TRANSITIONS,
   canMove,
@@ -102,7 +102,7 @@ const draftFrom = (input: ToolInput, id: string, created: string): Proposal | st
 const rejectedAmong = async (workspace: Workspace, proposal: Proposal): Promise<string[]> => {
   const rejected = rejectedFingerprints(await readRejections(workspace.files, workspace.cwd))
 
-  return proposalFingerprints(proposal).filter(fingerprint => rejected.has(fingerprint))
+  return [wholeKindFingerprint(proposal.kind), ...proposalFingerprints(proposal)].filter(fingerprint => rejected.has(fingerprint))
 }
 
 const create = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
@@ -178,6 +178,24 @@ const reject = async (proposal: Proposal, reason: string | undefined, workspace:
   return neverAgainError === undefined ? declined : rejectedWithoutNeverAgain(proposal.id, neverAgainError)
 }
 
+const wordsOrDefault = (reason: string | undefined, fallback: string): string => {
+  const words = reason?.trim()
+
+  return words ? words : fallback
+}
+
+const neverThisKind = async (proposal: Proposal, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
+  const problem = moveProblem(proposal, 'declined')
+  if (problem !== undefined) return refuse(problem)
+  const words = wordsOrDefault(reason, `never this kind, answered on ${proposal.id}`)
+  const closed: Proposal = { ...proposal, status: 'declined', answered: today(workspace), reason: words }
+  const declined = await saved(workspace, closed, `declined, with every ${proposal.kind} proposal in this project from now on`)
+  if ('deny' in declined) return declined
+  const neverAgainError = await neverAgainWritten(workspace, [{ fingerprint: wholeKindFingerprint(proposal.kind), reason: words, date: today(workspace) }])
+
+  return neverAgainError === undefined ? declined : rejectedWithoutNeverAgain(proposal.id, neverAgainError)
+}
+
 const markHandled = async (proposal: Proposal, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
   const problem = moveProblem(proposal, 'handled')
   if (problem !== undefined) return refuse(problem)
@@ -201,6 +219,7 @@ type Decide = (proposal: Proposal, input: ToolInput, workspace: Workspace) => Pr
 const DECISIONS: ReadonlyMap<string, Decide> = new Map<string, Decide>([
   ['approve', (proposal, _input, workspace) => approve(proposal, workspace)],
   ['reject', (proposal, input, workspace) => reject(proposal, stringField(input, 'reason'), workspace)],
+  ['never-this-kind', (proposal, input, workspace) => neverThisKind(proposal, stringField(input, 'reason'), workspace)],
   ['handled', (proposal, input, workspace) => markHandled(proposal, stringField(input, 'reason'), workspace)],
   ['later', (proposal, _input, workspace) => later(proposal, workspace)],
 ])
@@ -210,7 +229,9 @@ const decide = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswe
   if (typeof proposal === 'string') return refuse(proposal)
   const decision = DECISIONS.get(stringField(input, 'decision') ?? '')
 
-  return decision === undefined ? refuse('decision must be approve, reject, handled or later') : decision(proposal, input, workspace)
+  return decision === undefined
+    ? refuse('decision must be approve, reject, never-this-kind, handled or later')
+    : decision(proposal, input, workspace)
 }
 
 const changeProblem = (proposal: Proposal, paths: readonly string[]): string | undefined => {

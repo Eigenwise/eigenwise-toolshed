@@ -1,6 +1,20 @@
 import { hasStringFields, isJsonObject } from './tool-input'
+import type { ToolInput } from './tool-input'
 
+/** Written before whole commands were kept, and still read while its day file is in the window. */
 export type TypedCommandEvent = { kind: 'typed'; at: string; prefix: string }
+/**
+ * How a whole command got there: the person typed it in bash mode, said yes or no to it at the permission prompt, or
+ * a saved rule allowed it without asking. A rule's allow is written only for a command approved before, since only
+ * then does it say anything: a rule for that command is in place, so it is not noticed any more.
+ */
+export type CommandSource = 'typed' | 'approved' | 'refused' | 'rule'
+/**
+ * One record format for every source, so whatever drafts from it later reads one shape. `command` is masked before
+ * it is ever written; `tool` is the tool the call went through, absent for a typed line; `session` is the tag of
+ * the session that saw it, so a burst in one session counts as one session.
+ */
+export type ShellCommandEvent = { kind: 'shell-command'; at: string; session: string; source: CommandSource; tool?: string; command: string }
 /**
  * A shell call's `signature` is the command that failed and `error` the words
  * of its error text. Events written before `error` existed carry the command
@@ -12,7 +26,7 @@ export type TurnEvent = { kind: 'turn'; at: string; durationMs: number; toolCoun
 export type SkillEvent = { kind: 'skill'; at: string; skill: string }
 export type CompactionEvent = { kind: 'compaction'; at: string; trigger: string }
 
-export type SensedEvent = TypedCommandEvent | FailureEvent | DenialEvent | TurnEvent | SkillEvent | CompactionEvent
+export type SensedEvent = TypedCommandEvent | ShellCommandEvent | FailureEvent | DenialEvent | TurnEvent | SkillEvent | CompactionEvent
 
 const SHELL_SEPARATOR = /&&|\|\||[|;&\n]/
 const ENVIRONMENT_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
@@ -34,7 +48,7 @@ const firstCommandOf = (command: string): string => withoutQuotedStrings(command
 /**
  * The first two plain words of the first command in a shell line. Paths, flags,
  * quoted strings, variable assignments and anything that looks like a token
- * are dropped, so an argument or a secret never reaches the event log.
+ * are dropped, so an argument or a secret never reaches a denial, a failure, or the counts a model reads.
  */
 export const commandPrefix = (command: string): string =>
   firstCommandOf(command)
@@ -105,10 +119,29 @@ export const dayOf = (at: string): string => at.slice(0, 10)
 export const eventLines = (events: readonly SensedEvent[]): string =>
   events.map(event => `${JSON.stringify(event)}\n`).join('')
 
-const EVENT_KINDS: readonly string[] = ['typed', 'failure', 'denial', 'turn', 'skill', 'compaction']
+const EVENT_KINDS: readonly string[] = ['typed', 'shell-command', 'failure', 'denial', 'turn', 'skill', 'compaction']
+
+// Everything that reads a whole command takes these fields as given, so a hand-edited line without them is skipped.
+const SHELL_COMMAND_FIELDS: readonly string[] = ['session', 'source', 'command']
+
+const hasFieldsOfItsKind = (value: ToolInput): boolean =>
+  value.kind !== 'shell-command' || hasStringFields(value, SHELL_COMMAND_FIELDS)
 
 const isSensedEvent = (value: unknown): value is SensedEvent =>
-  isJsonObject(value) && hasStringFields(value, ['at']) && EVENT_KINDS.includes(String(value.kind))
+  isJsonObject(value) && hasStringFields(value, ['at']) && EVENT_KINDS.includes(String(value.kind)) && hasFieldsOfItsKind(value)
+
+const typedWords = (event: SensedEvent): string => {
+  if (event.kind === 'typed') return event.prefix
+
+  return event.kind === 'shell-command' && event.source === 'typed' ? commandPrefix(event.command) : ''
+}
+
+// Read from both records a typed line has had, so the older two-word events keep counting for their 30 days.
+export const typedPrefixOf = (event: SensedEvent): string | undefined => {
+  const prefix = typedWords(event)
+
+  return prefix === '' ? undefined : prefix
+}
 
 const parsedLine = (line: string): unknown => {
   try {

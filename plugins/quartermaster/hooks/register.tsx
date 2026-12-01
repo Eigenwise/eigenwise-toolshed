@@ -1,7 +1,7 @@
 import type { EngineInterface, Hook, On, Register, ToolCallResult } from 'claude-code'
 
 import { causeOf, evidenceToolRefusal, ownToolRefusal } from './failure-cause'
-import { denialEvent, toolCallEvents, typedBashCommand, typedShellEvents } from './sensing'
+import { PromptsShownToPerson, denialEvent, permissionVerdictOf, personCommandEvents, toolCallEvents, typedBashCommand, typedShellEvents } from './sensing'
 import type { PermissionVerdict } from './sensing'
 import type { SensedEvent } from './events'
 import { SessionMemory, eventsDirectoryFor, impressionsPathFor } from './session-memory'
@@ -11,13 +11,16 @@ import { answerEvidence } from './evidence-tool'
 import { runProposalOperation } from './proposal-tool'
 import type { ToolAnswer } from './proposal-tool'
 import { EVIDENCE_TOOL, PROPOSAL_TOOL } from './tool-specs'
-import { forgetStoredProposals } from './store'
+import { FirstPromptNotice, hasSomeoneToTell, namedImpression, stillWaitsToBeNamed } from './proposal-notice'
+import type { ProposalNotice } from './proposal-notice'
+import { rejectedFingerprints } from './rejections'
+import { forgetStoredProposals, readImpressions, readProposal, readRejections, recordImpression } from './store'
 import type { FileSystem } from './store'
 import { homeOf } from './home'
 import { tellAboutOlderToolshedForAll } from './register-older-notice'
 import { stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
-import { refreshAtTurnEnd, registerViews, startInbox } from './views/register-views'
+import { refreshAtTurnEnd, registerViews, showWholeCommandsInPane, startInbox } from './views/register-views'
 
 let memory: Promise<SessionMemory> | undefined
 
@@ -54,6 +57,7 @@ const memoryOf = ($: EngineInterface): Promise<SessionMemory> =>
 const publish = async ($: EngineInterface, published: Published): Promise<void> => {
   await $.state.set({ plugin: 'quartermaster', key: 'inbox' } as const, { waiting: published.waiting })
   await $.state.set({ plugin: 'quartermaster', key: 'candidates' } as const, published.candidates)
+  showWholeCommandsInPane(published.wholeCommands)
 }
 
 const isoNow = async ($: EngineInterface): Promise<string> => new Date(await $.clock.now()).toISOString()
@@ -102,15 +106,57 @@ const draftDueProposal = async ($: EngineInterface, session: SessionMemory): Pro
   await session.draftDueProposal(await $.clock.now(), places)
 }
 
+const firstPromptNotice = new FirstPromptNotice()
+
+const proposalToName = async ($: EngineInterface, session: SessionMemory): Promise<ProposalNotice | undefined> =>
+  session.proposalToName(await $.clock.now(), impressionsPathFor(await homeOf($), session.cwd))
+
+const recordNamed = async ($: EngineInterface, notice: ProposalNotice): Promise<void> => {
+  const session = await memoryOf($)
+  const impressionsPath = impressionsPathFor(await homeOf($), session.cwd)
+  await recordImpression(session.files, session.cwd, impressionsPath, namedImpression(notice, await $.clock.now()))
+}
+
+const stillWaits = async ($: EngineInterface, session: SessionMemory, notice: ProposalNotice): Promise<boolean> => {
+  const impressionsPath = impressionsPathFor(await homeOf($), session.cwd)
+  const [stored, rejections, impressions] = await Promise.all([
+    readProposal(session.files, session.cwd, notice.id),
+    readRejections(session.files, session.cwd),
+    readImpressions(session.files, session.cwd, impressionsPath),
+  ])
+
+  return stillWaitsToBeNamed(stored, { rejected: rejectedFingerprints(rejections), impressions, now: await $.clock.now() })
+}
+
+// Only a prompt that holds a notice reads anything, so a quiet session still costs nothing per prompt.
+const noticeForThisPrompt = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<ProposalNotice | undefined> => {
+  const notice = firstPromptNotice.takeFor(e)
+  if (notice === undefined || !hasSomeoneToTell(await $.session.surfaces())) return undefined
+
+  return (await stillWaits($, await memoryOf($), notice)) ? notice : undefined
+}
+
+const nameNewProposal: Hook<'prompt.submit'> = async ($, e, next) => {
+  const notice = await noticeForThisPrompt($, e)
+  if (notice === undefined) return next(e)
+  const entered = await next({ ...e, context: [...(e.context ?? []), notice.line] })
+  if (entered.drop === undefined) await recordNamed($, notice).catch(() => undefined)
+
+  return entered
+}
+
 const startSession: Hook<'session.start'> = async ($, e, next) => {
   forgetStoredProposals()
   countedRows.clear()
   verdictsByCall.clear()
+  promptsShown.clear()
+  firstPromptNotice.startSession(undefined)
   await $.tool.register(EVIDENCE_TOOL)
   await $.tool.register(PROPOSAL_TOOL)
   const session = await remember(openMemory($, e.cwd))
   // A draft that breaks must not stop the session: its candidate stays on the list and the next session tries again.
   await draftDueProposal($, session).catch(() => undefined)
+  firstPromptNotice.startSession(await proposalToName($, session).catch(() => undefined))
   await publish($, await session.published(await $.clock.now()))
   await startInbox($)
   await tellAboutOlderToolshedForAll($, e.cwd).catch(() => undefined)
@@ -120,11 +166,24 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
 
 const verdictsByCall = new Map<string, PermissionVerdict>()
 
+/** Each verdict is read once, by its own call, so the map holds only calls still running. */
+const takeVerdict = (toolUseId: string): PermissionVerdict | undefined => {
+  const verdict = verdictsByCall.get(toolUseId)
+  verdictsByCall.delete(toolUseId)
+
+  return verdict
+}
+
 const senseToolCall: Hook<'tool.call'> = async ($, e, next) => {
   const result = await next(e)
   const session = await memoryOf($)
   const outcome = outcomeOf({ tool: e.tool, command: 'command' in e ? e.command : undefined }, result)
-  session.buffer.add(toolCallEvents(outcome, await isoNow($), verdictsByCall.get(e.tool_use_id)))
+  const at = await isoNow($)
+  const verdict = takeVerdict(e.tool_use_id)
+  const wasShownToPerson = promptsShown.wasShownForThisCall(e.tool, outcome.command, verdict)
+  const call = { tool: e.tool, command: outcome.command, session: session.sessionTag, wasShownToPerson }
+  session.buffer.add(toolCallEvents(outcome, at, verdict))
+  session.buffer.add(personCommandEvents(call, outcome, at, verdict, command => session.wasApprovedBefore(command)))
   if (e.agentId === undefined) session.buffer.countToolCall()
 
   return result
@@ -142,23 +201,35 @@ const senseTypedShell: Hook<'session.append'> = async ($, e, next) => {
   const command = typedCommandOf(e)
   if (command !== undefined) {
     countedRows.add(e.uuid)
-    await sense($, typedShellEvents(command, await isoNow($)))
+    const session = await memoryOf($)
+    session.buffer.add(typedShellEvents(command, await isoNow($), session.sessionTag))
   }
 
   return next(e)
 }
 
-const senseRuleDenial: Hook<'tool.check'> = async ($, e, next) => {
+/** Only notes the verdict in memory; the call's own `tool.call` reads it once the call is over. */
+const sensePermissionVerdict: Hook<'tool.check'> = async ($, e, next) => {
   const verdict = await next(e)
-  if (e.tool_use_id === undefined) return verdict
-  if (verdict.decision === 'deny') {
-    verdictsByCall.set(e.tool_use_id, 'denied')
-    await sense($, [denialEvent(e.tool, e.input, await isoNow($))])
-  } else if (verdict.decision === 'ask' && e.approver === undefined) {
-    verdictsByCall.set(e.tool_use_id, 'nobody-to-ask')
-  }
+  const sensed = e.tool_use_id === undefined ? undefined : permissionVerdictOf(verdict, e.approver)
+  if (e.tool_use_id === undefined || sensed === undefined) return verdict
+  verdictsByCall.set(e.tool_use_id, sensed)
+  if (sensed === 'denied') await sense($, [denialEvent(e.tool, e.input, await isoNow($))])
 
   return verdict
+}
+
+const promptsShown = new PromptsShownToPerson()
+
+/**
+ * Fires where the engine raises the permission dialog, below managed hooks and above the settings hooks: whatever
+ * `next` answers with a decision was a hook answering in the person's place. Only notes it in memory.
+ */
+const sensePromptShown: Hook<'classic.PermissionRequest'> = async ($, e, next) => {
+  const answer = await next(e)
+  promptsShown.noteIfShown(e, answer.decision !== undefined)
+
+  return answer
 }
 
 const senseClassifierDenial: Hook<'classic.PermissionDenied'> = async ($, e, next) => {
@@ -201,10 +272,14 @@ const endSession: Hook<'session.end'> = async ($, e, next) => {
 const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
   const result = await next(e)
   if (e.agentId !== undefined) return result
+  // A note of a prompt whose call never came (it was rewritten, or its hook chain broke) must not wait for a later
+  // call of the same command that nobody was asked about.
+  promptsShown.clear()
   const session = await memoryOf($)
   const now = await $.clock.now()
   const error = await session.flush(session.buffer.closeTurn(e.durationMs, new Date(now).toISOString()), now)
-  await publish($, await session.published(now))
+  // A press in the pane writes rejected.md without this session's memory, so the turn's end reads it again.
+  await publish($, await session.refreshRejections(now))
   await refreshAtTurnEnd($, eventsNotSavedStatus(session, error))
 
   return result
@@ -217,10 +292,12 @@ const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
  */
 export const registerCore = (on: On): void => {
   on('session.start', startSession).catch(($, e, next) => next(e))
+  on('prompt.submit', nameNewProposal).catch(($, e, next) => next(e))
   on('tool.call', senseToolCall).catch(($, e, next) => next(e))
   on('session.append', { door: 'command' }, senseTypedShell).catch(($, e, next) => next(e))
-  on('tool.check', senseRuleDenial).catch(($, e, next) => next(e))
+  on('tool.check', sensePermissionVerdict).catch(($, e, next) => next(e))
   on('classic.PermissionDenied', senseClassifierDenial).catch(($, e, next) => next(e))
+  on('classic.PermissionRequest', sensePromptShown).catch(($, e, next) => next(e))
   on('skill.prompt', senseSkill).catch(($, e, next) => next(e))
   on('session.compact', senseCompaction).catch(($, e, next) => next(e))
   on('session.end', endSession).catch(($, e, next) => next(e))

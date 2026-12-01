@@ -8,7 +8,7 @@ import { choosePrefix, prefixChoiceNote, withMoreTrackerKeys } from './board-pre
 import type { PrefixFacts } from './board-prefix'
 import { trackerKeyAtTitleStart, trackerKeysInBranch, withBranchAndIssue } from './branch-and-issue'
 import { optionOf, withForYouInput } from './for-you'
-import { awaitsHumanAnswer } from './human-answers'
+import { awaitsHumanAnswer, ticketsThatCameDue } from './human-answers'
 import { NO_PAIRS_SAID, noticeOnItsOwnLine, sameKeyNotice } from './leftover-conflicts'
 import type { ConflictNotice } from './leftover-conflicts'
 import { blockedByDroppedNote, blockedByDroppedWordsForThePerson, DROPPED, landedLeftoversOf, leftoversOf, noLeftoversNote, noLeftoversWordsForThePerson, setAsideNote } from './drop'
@@ -32,7 +32,7 @@ import {
   withoutPlaybackAnswer,
 } from './tickets'
 import type { Decision, Story, StoryPatch, Ticket, TicketPatch } from './tickets'
-import { chatAfterPlan, chatAfterPlayback, longShortVersionNote } from './plan-in-the-chat'
+import { chatAfterPlan, chatAfterPlayback, longShortVersionNote, numberedQuestionsInAnalysisNote } from './plan-in-the-chat'
 import type { ChatEnding } from './chat-ending'
 import { chatAfterSayingYesTo, commitQuestionAmong, commitQuestionOf, isPastTheYes } from './commit-question-in-the-chat'
 import { parseForYou } from './for-you'
@@ -45,7 +45,7 @@ import { readsBackAsWritten } from './code-path'
 import { fromOfStepRecord, pathLinkChangeNotes, pathLinkNotes, pathLinkProblems } from './path-links'
 import { inputProblems, isTextList, refusalOf, textOf } from './tool-input'
 import type { FieldTable, InputShape, JsonRecord, ToolAnswer } from './tool-input'
-import { nowWaitingNote, waitingAroundWrite } from './waiting-view'
+import { cameDueNote, nowWaitingNote, waitingAroundWrite } from './waiting-view'
 import type { WaitingAround } from './waiting-view'
 import { planStopNote, planStopOf } from './plan-stop'
 import { turnPhrase } from './whose-words'
@@ -470,6 +470,7 @@ const putWrittenStory = (working: Working, story: Story, operation: JsonRecord, 
   const written = applyStoryPatch(story, patch, working.stamp)
   putStory(working, written, done)
   if (patch.inShort) working.notes.push(...longShortVersionNote(written))
+  if (patch.analysis) working.notes.push(...numberedQuestionsInAnalysisNote(written))
   working.notes.push(
     ...optionsOverOtherCostsLine(numbersWithOptionsAndOtherCosts(operation)),
     ...pathLinkNotes(operation.path),
@@ -722,11 +723,12 @@ const doneLine = (working: Working, notWritten: ReadonlySet<string>): string => 
 const sameKeyAsCreated = (working: Working, files: BoardFiles, saidPairs: ReadonlySet<string>): ConflictNotice =>
   sameKeyNotice(pickChanged(working.tickets, new Set(working.createdTickets)), files.tickets, saidPairs)
 
-const waitingAroundOf = (working: Working): WaitingAround =>
+// A question that came due with the write is this session's to ask, so it is read as touched here, not as earlier work.
+const waitingAroundOf = (working: Working, cameDue: readonly Ticket[] = []): WaitingAround =>
   waitingAroundWrite(
     { stories: [...working.stories.values()], checkedOutBranch: working.checkedOutBranch, projectName: working.projectName },
     working.turn.ticketsThisSessionTouched ?? new Set(),
-    working.changedTickets,
+    [...working.changedTickets, ...cameDue.map(ticket => ticket.id)],
     working.stamp,
   )
 
@@ -752,9 +754,13 @@ const replyText = (working: Working, files: BoardFiles, notWritten: ReadonlySet<
 
   // The commit question's block goes in its own chat ending, beside what the person says yes to.
   const commitQuestion = commitQuestionWritten(working, files)
-  const waiting = startedWaiting(working, files).filter(ticket => ticket !== commitQuestion)
+  const after = { tickets: [...working.tickets.values()], stories: [...working.stories.values()] }
+  const written = startedWaiting(working, files)
+  const waiting = written.filter(ticket => ticket.id !== commitQuestion?.id)
+  const cameDue = ticketsThatCameDue(written, files, after).filter(ticket => ticket.id !== commitQuestion?.id)
+  const around = waitingAroundOf(working, cameDue)
 
-  return `${notes}${nowWaitingNote(waiting, [...working.tickets.values()], waitingAroundOf(working))}`
+  return `${notes}${nowWaitingNote(waiting, after.tickets, around)}${cameDueNote(cameDue, after.tickets, around)}`
 }
 
 const commitQuestionWritten = (working: Working, files: BoardFiles): Ticket | undefined =>
