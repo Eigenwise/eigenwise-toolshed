@@ -6,6 +6,8 @@ Two older forms are read: the folder `.claude/live-rules/rules/*.md`, and the si
 
 ## 1. Show the plan
 
+Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it, so a person can allow `node` once.
+
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade-rules-convert.mjs" --project "<project root>"
 ```

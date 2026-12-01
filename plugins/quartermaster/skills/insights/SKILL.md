@@ -12,6 +12,8 @@ The pane never starts a process, so the facts come from a small file this skill 
 
 ## 1. Take the look
 
+Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it, so a person can allow `node` once.
+
 ```sh
 node "${CLAUDE_PLUGIN_ROOT}/scripts/insights-summary.mjs" "${CLAUDE_PROJECT_DIR}"
 ```

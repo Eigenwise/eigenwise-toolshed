@@ -9,7 +9,7 @@ Prove each Toolshed capability is installed, loaded in this session and exercise
 
 ## 1. Each installed plugin
 
-The plugin list covers the whole machine, hundreds of rows on a busy one. Keep only this project's:
+The plugin list covers the whole machine, hundreds of rows on a busy one. Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it, so a person can allow `node` once. Keep only this project's:
 
 ```sh
 node "${CLAUDE_PLUGIN_ROOT}/scripts/inspect-facts.mjs" plugins --project "${CLAUDE_PROJECT_DIR}"
@@ -27,13 +27,19 @@ A row marked the older Toolshed is not updated yet: report it with the move, `/q
 
 ## 2. Routing killers
 
-These silently defeat per-category model routing. Check each one in the process environment (`printenv <NAME>` in Bash) and in the `env` block of `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json`:
+These silently defeat per-category model routing. One script reads each of them, in the process environment and in the user settings (in `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`), `.claude/settings.json` and `.claude/settings.local.json`:
+
+```sh
+node "${CLAUDE_PLUGIN_ROOT}/scripts/inspect-facts.mjs" routing --project "${CLAUDE_PROJECT_DIR}"
+```
+
+It prints JSON with only what is set, each value under the file it came from. Read these three:
 
 - `CLAUDE_CODE_EFFORT_LEVEL`: when set at all, the Agent tool loses its `effort` parameter, so every routed effort is ignored.
 - `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`: when set, the Agent tool loses its `model` parameter and every subagent runs on one model.
 - `availableModels` in any of those settings files: compare it against the models routing uses (`.sidequest/board.json` tiers, or the defaults `sonnet`, `opus`, `fable`). A blocked alias steps down to an allowed model or inherits the parent, with only a warning.
 
-Name the file or the environment as the source. Only report what is set.
+Name the file or the environment as the source. Only report what is set. An empty `processEnvironment` and no `settingsFiles` means none of the three is set.
 
 ## 3. Hook failures
 

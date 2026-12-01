@@ -31,7 +31,7 @@ If there is no `.claude/rules/codebase-map.md` and no card under `.claude/rules/
 
    Also look at the index. If areas were added, removed or renamed, or a key flow changed, it needs an edit too. The script does not watch the index, so check it against the changed cards. Keep its last line word for word, replace an older wording of it, and add it when it is missing:
 
-   Working in an area that has a card in `.claude/rules/map/`, or editing that card by hand: check the card against `git diff <verified-at> -- <its paths>` yourself, never asking the person; correct only a line that no longer holds and set `verified-at` to `git rev-parse HEAD` in the same commit as your change, under 2.5 KB; leave a card that still holds as it is (the codebase-mapper plugin's `record_check` tool records that check on this machine); never stamp a card nobody checked.
+   Working in an area that has a card in `.claude/rules/map/`, or editing that card by hand: check the card against `git diff <verified-at> -- <its paths>` yourself, never asking the person; correct only a line that no longer holds and set `verified-at` to `git rev-parse HEAD` in the same commit as your change, under 2.5 KB; a card that still holds is recorded with the codebase-mapper plugin's `record_check` tool and nothing is committed for it; never make a commit only to move `verified-at`, which need not name the commit it sits in; never stamp a card nobody checked.
 
 3. **Check each changed card against its diff.** This is the first path.
    1. Run its `diffStatCommand`. If `diffCommand` is null, or the stat shows more than 400 changed lines, the diff is too large to read: re-derive the card (step 4) and say on one line which card and why.
@@ -45,11 +45,11 @@ If there is no `.claude/rules/codebase-map.md` and no card under `.claude/rules/
 
    For several such cards in a large repo, you may send read-only scouts, one per card. If Sidequest is installed, tag each spawn `[route:explore]`. Scouts return findings and never write the map.
 
-5. **Stamp or record.** A card you edited or re-derived: set `verified-at` to the current `git rev-parse HEAD`. A card you checked and left as it is: call `mcp__codebase-mapper__record_check` with its file name. It writes on this machine only, in a folder that keeps itself out of git, so nothing is left to commit. Never stamp or record a card nobody checked. The stamp vouches for every commit before it, committed or not; a commit that changes card and area together vouches for itself only, and a wording fix for nothing.
+5. **Stamp or record.** A card you edited or re-derived: set `verified-at` to the current `git rev-parse HEAD`. A card you checked and left as it is: call `mcp__codebase-mapper__record_check` with its file name. It writes on this machine only, so nothing is left to commit. Never commit only to move a stamp. Never stamp or record a card nobody checked. The stamp vouches for every commit before it, committed or not; a commit that changes card and area together vouches for itself only, and a wording fix for nothing.
 
 6. **Re-run the status script.** Every card you checked should show no changes since its check and no empty globs.
 
-7. **Show the diff** (`git diff`). Leave the files in the working tree and do not commit. Keep `paths` free of negation: the status script does not read it. Braces are fine (`src/**/*.{ts,tsx}`).
+7. **Show the diff** (`git diff`). Leave the files in the working tree and do not commit.
 
 ## Cadence
 

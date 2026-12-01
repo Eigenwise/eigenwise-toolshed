@@ -90,7 +90,13 @@ Then one reader, a `Plan` agent that did not write the findings, gets them with 
 
 **What a model can read.** The evidence tool, the published state, the status entry and the line Claude is told name an approved command as `approved <program> <hash>`, never its arguments. A command you typed yourself is named by its first two words, after masking. A yes you give to a command from a subagent is not recorded. Its whole command is in the pane's row, drawn for you and kept only in memory. When you ask for a round, the round asks you for the command; once a proposal holds it, the proposal tool shows that proposal, body included, to the model that reads it.
 
-**How long.** The day files are read for 30 days. At a session start, each day file older than that which still holds lines is emptied, one write per file, once (a first start with 60 such files makes 60 small writes; after that none, since an empty file is skipped). The file names stay, empty. To delete it all now, delete the day files in `~/.claude/quartermaster/events/<project-slug>/` (`<date>.<session>.jsonl`, and `<date>.jsonl` from older versions), and in `.claude/quartermaster/events/` in the project when a home write ever failed. A command copied into a proposal stays in `.claude/quartermaster/proposals/P-<n>.md` and, once applied, in `.claude/quartermaster/changes/C-<n>/`: delete those files too.
+**How long.** The day files are read for 30 days. At a session start, each day file older than that which still holds lines is emptied, one write per file, once (a first start with 60 such files makes 60 small writes; after that none, since an empty file is skipped). The file names stay, empty. To delete it all now, delete the day files in `<config dir>/quartermaster/events/<project-slug>/` (`<date>.<session>.jsonl`, and `<date>.jsonl` from older versions), and in `.claude/quartermaster/events/` in the project when a home write ever failed. A command copied into a proposal stays in `.claude/quartermaster/proposals/P-<n>.md` and, once applied, in `.claude/quartermaster/changes/C-<n>/`: delete those files too.
+
+## What a newcomer on a team is asked about
+
+Quartermaster's own tools (the evidence tool and the proposal tool, which also writes the proposal and change records) are answered inside the plugin before Claude Code's permission step, so using them asks nobody and needs no allow rule. The one thing a person is asked about is running `node` for its scripts, once: every skill runs one plain `node "<script>" <arguments>` command per call, never chained, so a single allow rule for `node` covers them. They are never asked about its tools, about reading its files, or about the records it writes under `.claude/quartermaster/`. A plugin install, and any change a proposal makes to the project, still ask as they always do.
+
+`<config dir>` in the paths on this page is the folder `CLAUDE_CONFIG_DIR` names, and `~/.claude` when it is not set.
 
 ## What it will never do
 
@@ -98,7 +104,7 @@ Then one reader, a `Plan` agent that did not write the findings, gets them with 
 - **No scoring.** No friction score, no quality score, no CRAP numbers. Candidates are named counts, verdicts are counts against a baseline you can read.
 - **No auto-apply.** Every change to your setup is offered, approved per item and reversible. A request to apply is not an approval; only an `accepted` proposal gets applied.
 - **No orchestration.** Running work is Sidequest's job.
-- **Two things in your home directory**: what it notices in each session, under `~/.claude/quartermaster/events/<project>/`, so that noticing never writes into someone's repository, and the small files under `~/.claude/quartermaster/drafts/` through which the sessions of the machine agree on the day's one new proposal. Nothing else goes there unless you ask for it by name.
+- **Two things in your home directory**: what it notices in each session, under `<config dir>/quartermaster/events/<project>/`, so that noticing never writes into someone's repository, and the small files under `<config dir>/quartermaster/drafts/` through which the sessions of the machine agree on the day's one new proposal. Nothing else goes there unless you ask for it by name.
 
 ## Where its files live
 
@@ -109,7 +115,7 @@ Then one reader, a `Plan` agent that did not write the findings, gets them with 
 | Changes and prior bytes | `.claude/quartermaster/changes/C-0007/change.json` and `prior/` |
 | Rejections | `.claude/quartermaster/rejected.md` |
 | What you kept on purpose in the upgrade | `.claude/quartermaster/upgrade-kept.md`, one line each with the date and your reason |
-| Impressions (Later, Ignore, which proposal Claude was told about) | `~/.claude/quartermaster/events/<project-slug>/impressions.jsonl` (with the events) |
+| Impressions (Later, Ignore, which proposal Claude was told about) | `<config dir>/quartermaster/events/<project-slug>/impressions.jsonl` (with the events) |
 | The day each skill was first seen | `~/.claude/quartermaster/events/<project-slug>/skills-first-seen.json` (with the events) |
 | The day's one new proposal | `~/.claude/quartermaster/drafts/<UTC date>/<time>.<session>.<project-slug>.claim`, one per session that had a draft to write; with no home folder, or one that refuses the write, `.claude/quartermaster/drafts/` in the project, and then the day is per project |
 

@@ -19,9 +19,7 @@ Reproduce it or find it in evidence: the refusal text, the error, the hook that 
 
 ## 3. Search before drafting
 
-```sh
-gh issue list --repo <owner/repo> --state all --search "<two or three generic words from the error>" --limit 20
-```
+Run `gh issue list --repo <owner/repo> --state all --search "<two or three generic words from the error>" --limit 20` as one command, alone.
 
 Search with generic words from the error text only. If an existing issue matches, show it and offer a comment with the new version and repro on that issue instead of a new one.
 
