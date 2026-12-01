@@ -14,10 +14,13 @@ Generic capability words and nothing else: "image resize", "database migration",
 
 ## Steps for each finding
 
-1. Search the local catalog with two to four generic terms, and list what is installed:
+1. Search the local catalog with two to four generic terms, and list what is installed. Each command is run alone:
 
    ```sh
    node "${CLAUDE_PLUGIN_ROOT}/scripts/catalog.mjs" --query "<terms>" --project "${CLAUDE_PROJECT_DIR}"
+   ```
+
+   ```sh
    node "${CLAUDE_PLUGIN_ROOT}/scripts/catalog.mjs" --installed --project "${CLAUDE_PROJECT_DIR}"
    ```
 

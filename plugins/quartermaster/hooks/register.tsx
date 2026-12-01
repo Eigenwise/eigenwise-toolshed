@@ -21,7 +21,7 @@ import type { Offer, RoundRecord } from './round-due'
 import { rejectedFingerprints } from './rejections'
 import { changeRoundRecord, forgetStoredProposals, readImpressions, readProposal, readRejections, readRoundRecord, recordImpression } from './store'
 import type { FileSystem } from './store'
-import { homeOf } from './home'
+import { configDirectoryOfSession } from './older-toolshed-session'
 import { tellAboutOlderToolshedForAll } from './register-older-notice'
 import { stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
@@ -40,7 +40,7 @@ const userSkillsOf = async ($: EngineInterface): Promise<string[]> =>
   (await $.command.list().catch(() => [])).filter(command => command.source === 'user').map(command => command.name)
 
 const openMemory = async ($: EngineInterface, cwd: string): Promise<SessionMemory> => {
-  const session = new SessionMemory(filesOf($), cwd, eventsDirectoryFor(await homeOf($), cwd), await userSkillsOf($), (await $.clock.now()).toString(36))
+  const session = new SessionMemory(filesOf($), cwd, eventsDirectoryFor(await configDirectoryOfSession($), cwd), await userSkillsOf($), (await $.clock.now()).toString(36))
   await session.load(await $.clock.now())
 
   return session
@@ -90,7 +90,7 @@ const eventsFolderOf = async ($: EngineInterface): Promise<string | undefined> =
   try {
     const loaded = await memory?.catch(() => undefined)
 
-    return loaded?.eventsDirectory ?? eventsDirectoryFor(await homeOf($), await $.session.cwd())
+    return loaded?.eventsDirectory ?? eventsDirectoryFor(await configDirectoryOfSession($), await $.session.cwd())
   } catch {
     return undefined
   }
@@ -106,24 +106,24 @@ const hostResultOf = (answer: ToolAnswer): ToolCallResult => ('deny' in answer ?
 const SUBAGENT_WRITE = ownToolFailure('a subagent cannot write proposals; return the draft to the main session, which writes it')
 
 const draftDueProposal = async ($: EngineInterface, session: SessionMemory): Promise<void> => {
-  const home = await homeOf($)
-  const places = { impressionsPath: impressionsPathFor(home, session.cwd), draftsDirectory: draftsDirectoryFor(home, session.cwd) }
+  const configDirectory = await configDirectoryOfSession($)
+  const places = { impressionsPath: impressionsPathFor(configDirectory, session.cwd), draftsDirectory: draftsDirectoryFor(configDirectory, session.cwd) }
   await session.draftDueProposal(await $.clock.now(), places)
 }
 
 const firstPromptNotice = new FirstPromptNotice()
 
 const proposalToName = async ($: EngineInterface, session: SessionMemory): Promise<ProposalNotice | undefined> =>
-  session.proposalToName(await $.clock.now(), impressionsPathFor(await homeOf($), session.cwd))
+  session.proposalToName(await $.clock.now(), impressionsPathFor(await configDirectoryOfSession($), session.cwd))
 
 const recordNamed = async ($: EngineInterface, notice: ProposalNotice): Promise<void> => {
   const session = await memoryOf($)
-  const impressionsPath = impressionsPathFor(await homeOf($), session.cwd)
+  const impressionsPath = impressionsPathFor(await configDirectoryOfSession($), session.cwd)
   await recordImpression(session.files, session.cwd, impressionsPath, namedImpression(notice, await $.clock.now()))
 }
 
 const stillWaits = async ($: EngineInterface, session: SessionMemory, notice: ProposalNotice): Promise<boolean> => {
-  const impressionsPath = impressionsPathFor(await homeOf($), session.cwd)
+  const impressionsPath = impressionsPathFor(await configDirectoryOfSession($), session.cwd)
   const [stored, rejections, impressions] = await Promise.all([
     readProposal(session.files, session.cwd, notice.id),
     readRejections(session.files, session.cwd),
@@ -173,11 +173,12 @@ const recordOffered = async ($: EngineInterface): Promise<void> => {
 // A record that cannot be written leaves the prompt and its line as they were.
 const recordTold = async ($: EngineInterface, notice: ProposalNotice | undefined, offer: Offer | undefined): Promise<void> => {
   if (notice !== undefined) await recordNamed($, notice).catch(() => undefined)
+  if (offer !== undefined) offerInThisSession.markOffered()
   if (offer !== undefined) await recordOffered($).catch(() => undefined)
 }
 
 const noteCorrection = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<void> => {
-  if (!isPersonsOwnWords(e) || !(await memoryOf($)).buffer.hasSeenToolCalls()) return
+  if (!isPersonsOwnWords(e) || offerInThisSession.takeAnswerFor(e) || !(await memoryOf($)).buffer.hasSeenToolCalls()) return
   const correction = correctionEvent(e.text, await isoNow($))
   if (correction !== undefined) await sense($, [correction])
 }
@@ -209,6 +210,7 @@ const offerRoundAtPause = async ($: EngineInterface, session: SessionMemory, due
   if (round === undefined || !offerInThisSession.isPauseOpen() || !(await isOfferedInThisSession($, session, due))) return
   if (!hasSomeoneToTell(await $.session.surfaces())) return
   offerInThisSession.spendPause()
+  offerInThisSession.markOffered()
   await showRoundAtPause($, round)
   await recordOffered($)
 }
@@ -393,7 +395,7 @@ export const registerCore = (on: On): void => {
     const answer = await runProposalOperation(input, {
       files: session.files,
       cwd: session.cwd,
-      impressionsPath: impressionsPathFor(await homeOf($), session.cwd),
+      impressionsPath: impressionsPathFor(await configDirectoryOfSession($), session.cwd),
       now,
     })
     await publish($, await session.refreshRejections(now))

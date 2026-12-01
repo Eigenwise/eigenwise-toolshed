@@ -19,7 +19,7 @@ You do every reversible step yourself and say how to undo it. An upgrade that co
 
 ## 1. Scan
 
-Opened as the skill `quartermaster:upgrade`, run the scan from the project root:
+Opened as the skill `quartermaster:upgrade`, run the scan from the project root. Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it, so a person can allow `node` once.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade-scan.mjs" --project "${CLAUDE_PROJECT_DIR}"

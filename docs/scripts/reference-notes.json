@@ -65,7 +65,7 @@
         "proof": "quartermaster/changes"
       },
       {
-        "path": ".claude/quartermaster/insights.json",
+        "path": ".claude/quartermaster/private/insights.json",
         "what": "The last look at how the work went: the window, the heaviest sessions, goals never met, areas, what got in the way, what is used. Written by `/quartermaster:insights`, read by the pane.",
         "shared": "Personal by default.",
         "proof": "insights.json"
@@ -172,7 +172,7 @@
       },
       {
         "file": "scripts/insights-summary.mjs",
-        "what": "Runs the mining and writes `.claude/quartermaster/insights.json`, the small summary How the work went in `/quartermaster` draws. Numbers, names and a clipped, masked quote; on this machine only. `--all-projects` for every project."
+        "what": "Runs the mining and writes `.claude/quartermaster/private/insights.json`, the small summary How the work went in `/quartermaster` draws. Numbers, names and a clipped, masked quote; on this machine only. `--all-projects` for every project."
       },
       {
         "file": "scripts/inspect-facts.mjs",

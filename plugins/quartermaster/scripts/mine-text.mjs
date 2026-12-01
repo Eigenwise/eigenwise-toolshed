@@ -10,7 +10,7 @@ export const AFTER_LIMIT = 120;
 // A copy of the patterns in hooks/corrections.ts, which a script cannot import. scripts/correction-patterns.test.mjs runs both
 // against one fixture and fails when they differ: change a pattern in both files.
 const CORRECTION_OPENERS =
-  /^\s*(?:(?:no|nope)(?=\s*[,.;:!-]\s*\S)(?!\s*,?\s*(?:problem|thanks?|thank you|worries|rush)\b)|stop\b|wrong\b|(?:don'?t|do not)\b(?!\s+(?:worry|mind)\b)|actually\b(?=,?\s+(?:no|not|don'?t|do not|never|wait|stop|use|it should|i (?:meant|want|said|didn'?t)|that'?s (?:not|wrong)|you should|please)\b)|not (?:like )?that\b|that'?s not\b|revert\b|undo\b|never\b(?!\s+mind\b)|please (?:don'?t|stop)\b)/i;
+  /^\s*(?:(?:no|nope)(?=\s*[,.;:!-]\s*\S)(?!\s*,?\s*(?:problem|thanks?|thank you|worries|rush)\b)(?!\s*,?\s*(?:not (?:right )?now|(?:maybe )?later|skip it)\s*[.!]*$)|stop\b|wrong\b|(?:don'?t|do not)\b(?!\s+(?:worry|mind)\b)|actually\b(?=,?\s+(?:no|not|don'?t|do not|never|wait|stop|use|it should|i (?:meant|want|said|didn'?t)|that'?s (?:not|wrong)|you should|please)\b)|not (?:like )?that\b|that'?s not\b|revert\b|undo\b|never\b(?!\s+mind\b)|please (?:don'?t|stop)\b)/i;
 const CORRECTION_PHRASES =
   /\b(?:i (?:already )?(?:told you|asked you|asked for|said (?:to|you|not|no|use|don'?t|only))|you keep|again,|why did you|i didn'?t ask|that'?s wrong|not what i)\b/i;
 

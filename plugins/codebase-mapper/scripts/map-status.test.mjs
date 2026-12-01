@@ -732,9 +732,10 @@ describe("isDependencyOrTestFile", () => {
 describe("the size limit and the line about hand edits, as the skills and the README say them", () => {
   const pluginFolder = join(dirname(fileURLToPath(import.meta.url)), "..");
   const read = (relativePath) => readFileSync(join(pluginFolder, relativePath), "utf8");
+  const markerTheHooksLookFor = read("hooks/areas-changed-later.ts").match(/UPKEEP_SENTENCE_MARKER = '([^']+)'/)?.[1] ?? "marker not found";
   const limitInWords = `${CARD_BYTE_LIMIT / 1024} KB`;
   const handEditLine =
-    "Working in an area that has a card in `.claude/rules/map/`, or editing that card by hand: check the card against `git diff <verified-at> -- <its paths>` yourself, never asking the person; correct only a line that no longer holds and set `verified-at` to `git rev-parse HEAD` in the same commit as your change, under 2.5 KB; leave a card that still holds as it is (the codebase-mapper plugin's `record_check` tool records that check on this machine); never stamp a card nobody checked.";
+    "Working in an area that has a card in `.claude/rules/map/`, or editing that card by hand: check the card against `git diff <verified-at> -- <its paths>` yourself, never asking the person; correct only a line that no longer holds and set `verified-at` to `git rev-parse HEAD` in the same commit as your change, under 2.5 KB; a card that still holds is recorded with the codebase-mapper plugin's `record_check` tool and nothing is committed for it; never make a commit only to move `verified-at`, which need not name the commit it sits in; never stamp a card nobody checked.";
 
   test("both skills and the README name the script's limit and no other", () => {
     for (const page of ["skills/map/SKILL.md", "skills/refresh/SKILL.md", "README.md"]) {
@@ -748,6 +749,8 @@ describe("the size limit and the line about hand edits, as the skills and the RE
     assert.ok(handEditLine.includes("never asking the person"));
     assert.ok(handEditLine.includes("in the same commit as your change"));
     assert.ok(handEditLine.includes("`record_check`"));
+    assert.ok(handEditLine.includes("nothing is committed for it"));
+    assert.ok(handEditLine.includes(markerTheHooksLookFor));
     for (const page of ["skills/map/SKILL.md", "skills/refresh/SKILL.md"]) assert.ok(read(page).includes(handEditLine), page);
   });
 });

@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { configDirectoryOf } from "./config-directory.mjs";
+import { routingFacts } from "./routing-facts.mjs";
 import { EARLIER_NAME, OLDER, OLDER_ONLY_PLUGINS, THIS_VERSION, installStateOf, splitPluginId } from "./toolshed-installs.mjs";
 import { hostProjectSlug, isSamePath } from "./upgrade-scan.mjs";
 
@@ -142,7 +143,8 @@ export async function runInspectFacts(commandLineArguments, environment, cwd, li
   const topic = commandLineArguments[0];
   if (topic === "plugins") return pluginReport(listPlugins(project), project);
   if (topic === "hooks") return hookReport(configDirectoryOf(environment, homedir()), project);
-  return ["usage: inspect-facts.mjs plugins|hooks [--project <path>]"];
+  if (topic === "routing") return [JSON.stringify(routingFacts({ environment, configDirectory: configDirectoryOf(environment, homedir()), project }), null, 2)];
+  return ["usage: inspect-facts.mjs plugins|hooks|routing [--project <path>]"];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

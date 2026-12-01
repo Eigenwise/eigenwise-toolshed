@@ -24,6 +24,13 @@ export const NOT_CORRECTIONS = [
   'I said that already works',
   'Add a retry to the upload, it actually fails a lot',
   'Looks good, ship it',
+  'no thanks',
+  'not now',
+  'later',
+  'no, not now',
+  'No, maybe later.',
+  'no, skip it',
+  'skip it',
 ];
 
 export const THEMES = [

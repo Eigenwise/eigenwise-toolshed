@@ -25,15 +25,15 @@ const WAITING_STATUSES: readonly string[] = ['draft', 'offered']
 const isWaitingOfKindStillWanted = (proposal: Proposal, rejected: ReadonlySet<string>): boolean =>
   WAITING_STATUSES.includes(proposal.status) && !rejected.has(wholeKindFingerprint(proposal.kind))
 
-export const homeEventsDirectory = (home: string, cwd: string): string =>
-  `${home}/.claude/quartermaster/events/${projectSlug(cwd)}`
+export const homeEventsDirectory = (configDirectory: string, cwd: string): string =>
+  `${configDirectory}/quartermaster/events/${projectSlug(cwd)}`
 
-export const eventsDirectoryFor = (home: string | undefined, cwd: string): string =>
-  home === undefined || home === '' ? projectEventsDirectory(cwd) : homeEventsDirectory(home, cwd)
+export const eventsDirectoryFor = (configDirectory: string | undefined, cwd: string): string =>
+  configDirectory === undefined || configDirectory === '' ? projectEventsDirectory(cwd) : homeEventsDirectory(configDirectory, cwd)
 
 /** Impressions sit with the events, outside the project, so a press in the pane never writes into someone's repository. */
-export const impressionsPathFor = (home: string | undefined, cwd: string): string =>
-  `${eventsDirectoryFor(home, cwd)}/impressions.jsonl`
+export const impressionsPathFor = (configDirectory: string | undefined, cwd: string): string =>
+  `${eventsDirectoryFor(configDirectory, cwd)}/impressions.jsonl`
 
 /** `wholeCommands` is handed to the pane in memory and never set as state: a model reads the state, the person the pane. */
 export type Published = { waiting: number; candidates: Candidate[]; wholeCommands: ReadonlyMap<string, string> }
@@ -52,7 +52,7 @@ const addTurns = (turns: Map<string, string[]>, session: string, times: readonly
 const approvedCommandsIn = (events: readonly SensedEvent[]): Set<string> =>
   new Set(events.flatMap(event => (event.kind === 'shell-command' && event.source === 'approved' ? [event.command] : [])))
 
-/** Where a session's draft and the day's agreement go, worked out from the home folder by the caller. */
+/** Where a session's draft and the day's agreement go, worked out from the config folder by the caller. */
 export type DraftingPlaces = { impressionsPath: string; draftsDirectory: string }
 
 /**

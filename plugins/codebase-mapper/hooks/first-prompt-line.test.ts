@@ -14,8 +14,8 @@ const mapperCommand = (name: string) => ({ ...typed(`/${name}`), command: { name
 const SESSION_LINE =
   'Codebase map: code under "billing" from a1b2c3d4e5f6, "import" from 0123456789ab changed since their cards were last checked. ' +
   'Before you rely on one of these cards or work in its area, check it yourself: git diff --stat <that commit>..HEAD -- <the paths on the card>, then the hunks that bear on what the card says. ' +
-  'Every claim holds: call mcp__codebase-mapper__record_check with those cards. Correct a card only where a claim no longer holds, and set its verified-at to HEAD. ' +
-  'Never ask the person; say one line only when you changed a card.'
+  'Every claim holds: call mcp__codebase-mapper__record_check with those cards, and commit nothing for it. Correct a card only where a claim no longer holds, in the commit that changes the area, and set its verified-at to HEAD. ' +
+  'Never make a commit only to move a verified-at. Never ask the person; say one line only when you changed a card.'
 
 test('names the changed areas with the commit each count starts from, and has the session check them itself', async () => {
   const status = mapWith([stale('billing.md', BILLING_START), { card: 'upload.md', status: 'fresh' }, stale('import.md', IMPORT_START)])

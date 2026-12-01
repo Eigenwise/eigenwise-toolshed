@@ -10,9 +10,15 @@ Transform this project into a working setup, empty or years old. Check first, th
 
 ## 1. Explore before asking
 
-Without the human:
+Without the human. Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it, so a person can allow `node` once. Read files with your file tool, never with the shell.
 
-- Read the project root: its manifests, `CLAUDE.md`, `.claude/`, `.sidequest/`, the test and build commands. An existing `.claude/` gets added to, never overwritten.
+- Look at the project root with the script that lists it:
+
+  ```sh
+  node "${CLAUDE_PLUGIN_ROOT}/scripts/project-folder.mjs" "${CLAUDE_PROJECT_DIR}"
+  ```
+
+  It prints JSON: the root's entries, what is in `.claude/`, the manifests and instruction files found, whether it is a git repository and whether a board is there. Then read the manifests, `CLAUDE.md`, the test and build commands with your file tool. An existing `.claude/` gets added to, never overwritten.
 - Look for written coding guidelines: `.claude/rules/` files, a contributing or style page, linter and formatter config.
 - Decide: real codebase or not (a notes vault skips the map), solo or team (git authors, a committed `.claude/settings.json`).
 - An empty folder is a new project. Ask what it is for. Rules, permissions and the map wait until there is code. No git repository yet: `references/new-folder.md` first.
@@ -23,7 +29,13 @@ Without the human:
   ```
 
   `humanSessions: 0` means no history yet. It reads every project on this machine: use `attribution` for the plugins and connectors the person really uses, and `friction.corrections` for the corrections that keep coming back, and let both shape what you propose.
-- List what is installed: `claude plugin list --json`.
+- List what is installed:
+
+  ```sh
+  node "${CLAUDE_PLUGIN_ROOT}/scripts/inspect-facts.mjs" plugins --project "${CLAUDE_PROJECT_DIR}"
+  ```
+
+  It runs `claude plugin list --json` itself and keeps this project's rows.
 - Look for the older version and for installs made by hand:
 
   ```sh
@@ -98,4 +110,4 @@ Nothing is written into the home directory unless the human asks by name.
 
 ## 5. Activate and verify
 
-Check: `claude plugin list --json` shows each piece enabled at the scope you installed it at, the files you wrote are there, and any promised check passes. Report what you confirmed and what you could not. Only a new, empty project then loads Sidequest's `sidequest:plan` skill. An existing project is done here.
+Check: the `plugins` listing above, run again, shows each piece enabled at the scope you installed it at, the files you wrote are there, and any promised check passes. Report what you confirmed and what you could not. Only a new, empty project then loads Sidequest's `sidequest:plan` skill. An existing project is done here.

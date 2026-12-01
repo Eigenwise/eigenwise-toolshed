@@ -10,12 +10,27 @@ export class OfferInThisSession {
   private isLineDue = false
   private isLineSpent = false
   private isPauseSpent = false
+  private isAnswerPending = false
 
   /** `isLineDue` is what the session start found, so a session with nothing due reads nothing at its prompts. */
   startSession(isLineDue: boolean): void {
     this.isLineDue = isLineDue
     this.isLineSpent = false
     this.isPauseSpent = false
+    this.isAnswerPending = false
+  }
+
+  /** The offer reached the person, in words beside a prompt or in the pane: their next own words are the answer to it. */
+  markOffered(): void {
+    this.isAnswerPending = true
+  }
+
+  /** True once for the person's first own words after the offer, which answer it and correct nothing. */
+  takeAnswerFor(prompt: Pick<PromptSubmitInput, 'origin' | 'command' | 'isMeta' | 'text'>): boolean {
+    if (!this.isAnswerPending || !isPersonsOwnWords(prompt)) return false
+    this.isAnswerPending = false
+
+    return true
   }
 
   takeLineFor(prompt: Pick<PromptSubmitInput, 'origin' | 'command' | 'isMeta' | 'text'>): boolean {
