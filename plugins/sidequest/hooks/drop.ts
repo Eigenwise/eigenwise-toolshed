@@ -1,5 +1,6 @@
 import { isRecord } from './board-config'
 import { lastAgentIdOf } from './interrupted-work'
+import { madeWorktreeOfLastStart } from './linked-worktree-root'
 import { runBranchOf } from './resume-facts'
 import type { Ticket } from './tickets'
 import { isTextList, textOf } from './tool-input'
@@ -14,25 +15,33 @@ const STATUSES_WITH_A_RUN = ['doing', 'review']
 
 const NOT_OPEN = ['done', 'parked', DROPPED]
 
-export type RunLeftovers = { ticketId: string; branch: string; agentId?: string }
+// madeFolder: the worktree Sidequest made for the run when the project's worktree folder is a link.
+export type RunLeftovers = { ticketId: string; branch: string; agentId?: string; madeFolder?: string }
 
 // The branch the ticket was filed on, or the one checked out now, is the person's own and never a run's leftover.
+const runFoldersOf = (ticket: Ticket): Pick<RunLeftovers, 'agentId' | 'madeFolder'> => {
+  const agentId = lastAgentIdOf(ticket)
+  const made = madeWorktreeOfLastStart(ticket)
+
+  return { ...(agentId === undefined ? {} : { agentId }), ...(made === undefined ? {} : { madeFolder: made.folder }) }
+}
+
 export const leftoversOf = (ticket: Ticket, checkedOutBranch: string | undefined): RunLeftovers | undefined => {
   const branch = runBranchOf(ticket)
   const isPersonsBranch = branch === ticket.branch || branch === checkedOutBranch
-  const agentId = lastAgentIdOf(ticket)
 
-  return branch === undefined || isPersonsBranch ? undefined : { ticketId: ticket.id, branch, ...(agentId === undefined ? {} : { agentId }) }
+  return branch === undefined || isPersonsBranch ? undefined : { ticketId: ticket.id, branch, ...runFoldersOf(ticket) }
 }
 
-const HOST_NAMED_BRANCH = /^worktree-agent-/
+const BRANCH_NAMED_FOR_A_RUN = /^worktree-(agent|sidequest)-/
 
 // Seen in review: a board can carry main as a ticket's branch, and a removal narrowed to main took a person's worktree
-// on it. So the board names only the worktree its agent's host made for the run, found through git's own record, and a
-// branch that host named. The script also never acts on the default branch.
-export const leftoverArguments = (leftovers: RunLeftovers, agentFolder: string | undefined): string[] => [
-  ...(HOST_NAMED_BRANCH.test(leftovers.branch) ? [`--branch=${leftovers.branch}`] : []),
-  ...(agentFolder === undefined ? [] : [`--worktree=${agentFolder}`]),
+// on it. So the board names only the worktree made for the run (by the agent's host, found through git's own record,
+// or by Sidequest under a linked worktree folder, found on the start line) and a branch named for a run. The script
+// also never acts on the default branch.
+export const leftoverArguments = (leftovers: RunLeftovers, runFolder: string | undefined): string[] => [
+  ...(BRANCH_NAMED_FOR_A_RUN.test(leftovers.branch) ? [`--branch=${leftovers.branch}`] : []),
+  ...(runFolder === undefined ? [] : [`--worktree=${runFolder}`]),
 ]
 
 // A landing records each ticket it landed as done, so that write is when its run's worktree goes, under the same verdict.

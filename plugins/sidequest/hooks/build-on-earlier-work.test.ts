@@ -43,7 +43,7 @@ test('a run without its own worktree gets no merge section', () => {
 })
 
 test('a run in a folder with no git gets no merge section', () => {
-  const brief = briefFor(ticketWith({ blockedBy: ['SQ-1'] }), undefined, undefined, isolatedRun, undefined, '/work/projects')
+  const brief = briefFor(ticketWith({ blockedBy: ['SQ-1'] }), undefined, undefined, isolatedRun, undefined, { noGitFolder: '/work/projects' })
 
   expect(brief).not.toContain(HEADING)
   expect(brief).toContain('## No git here')

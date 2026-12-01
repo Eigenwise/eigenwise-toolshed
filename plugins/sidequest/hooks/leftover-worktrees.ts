@@ -53,6 +53,13 @@ const AGENT_WORKTREE = /(?:^|[\\/])\.claude[\\/]worktrees[\\/]agent-([^\\/]+)[\\
 
 const agentIdOfFolder = (path: string): string | undefined => AGENT_WORKTREE.exec(path)?.[1]
 
+const folderNameOf = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) ?? ''
+
+// Where the project's .claude/worktrees is a link, Sidequest made the run's worktree under the link's target, so its
+// folder is not under .claude/worktrees. It is the board's own only when a start line on the board names it.
+const isRunsWorktree = (worktree: LinkedWorktree, madeNames: ReadonlySet<string>): boolean =>
+  agentIdOfFolder(worktree.path) !== undefined || madeNames.has(folderNameOf(worktree.path))
+
 export type OpenRuns = { branches: ReadonlySet<string>; agentIds: ReadonlySet<string> }
 
 // Set aside promises that a ticket's files, branch and worktree stay as they are, and a ticket waiting on the person or
@@ -99,13 +106,13 @@ export type KeptRecords = Readonly<Record<string, KeptRecord>>
 const isUnchangedSince = (worktree: LinkedWorktree, record: KeptRecord | undefined, mainHead: string): boolean =>
   record !== undefined && record.head === worktree.head && record.indexChangedAt === worktree.indexChangedAt && record.mainHead === mainHead
 
-export type JudgeFacts = UseFacts & { kept: KeptRecords; mainHead: string }
+export type JudgeFacts = UseFacts & { kept: KeptRecords; mainHead: string; madeNames: ReadonlySet<string> }
 
 // A worktree a person made (its folder is not an agent's) is no leftover. One an agent may still be using is not judged
 // whatever the script would say, and one judged and kept before costs nothing until it changed. One whose folder git's
 // own record does not name cannot be pointed at.
 const isToJudge = (worktree: LinkedWorktree, facts: JudgeFacts): boolean =>
-  agentIdOfFolder(worktree.path) !== undefined &&
+  isRunsWorktree(worktree, facts.madeNames) &&
   !SIGNS_OF_USE.some(isSign => isSign(worktree, facts)) &&
   !isUnchangedSince(worktree, facts.kept[pathKey(worktree.path)], facts.mainHead)
 
