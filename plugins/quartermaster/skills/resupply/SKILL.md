@@ -14,7 +14,7 @@ If an argument was given, it is one candidate fingerprint. Work on that candidat
 
 ## 1. Mine the history
 
-A full round starts here. With no argument, first call `mcp__quartermaster__proposal` with `operation: round-started`, so the offer waits until enough piles up again; drafting one named candidate does not start a round, so with an argument skip that call. Then:
+A full round starts here. With no argument, first call `mcp__quartermaster__proposal` with `operation: round-started`, so the offer waits until enough piles up again; drafting one named candidate does not start a round, so with an argument skip that call. Then mine the history. Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it, so a person can allow `node` once.
 
 ```sh
 node "${CLAUDE_PLUGIN_ROOT}/scripts/mine.mjs" "${CLAUDE_PROJECT_DIR}"

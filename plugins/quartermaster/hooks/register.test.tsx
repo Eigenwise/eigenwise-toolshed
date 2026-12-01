@@ -28,6 +28,8 @@ let drawnSurfaces: RenderSurface[] = ['terminal']
 
 let testClock: MockClock | undefined
 
+let sessionEnvironment: Record<string, string> = { HOME: '/home' }
+
 /** An in-memory disk beneath the plugin, standing in for the engine's `$.fs`. */
 const fakeDisk = (on: On): Map<string, string> => {
   const files = new Map<string, string>()
@@ -59,7 +61,8 @@ const startSession = async (
   seed(files)
   beneath(on)
   testClock = mock.clock(on, { now: NOW })
-  mock.env(on, { HOME: '/home' })
+  mock.env(on, sessionEnvironment)
+  sessionEnvironment = { HOME: '/home' }
   on('tool.register', (_, e) => ({ value: { tool: `mcp__quartermaster__${e.name}` } }))
   on('command.list', () => ({ value: installedUserSkills.map(name => ({ name, description: name, source: 'user' as const })) }))
   on('session.cwd', () => ({ value: '/repo' }))
@@ -385,6 +388,20 @@ test('PowerShell is sensed as a shell: its denials group by command', async ($, 
   const answer = await $.tool.call({ tool: 'mcp__quartermaster__evidence' })
 
   expect(textOf(answer)).toContain('1 candidate in the last 30 days:\n- permission:powershell: git push: Claude tried `git push` 4 times and was blocked each time')
+})
+
+test('events go to the folder CLAUDE_CONFIG_DIR names, not to the home folder', async ($, on) => {
+  sessionEnvironment = { HOME: '/home', CLAUDE_CONFIG_DIR: '/elsewhere/claude' }
+  const files = await startSession($, on, beneath => {
+    beneath('tool.call', () => ({ result: 'ok', text: '' }))
+  })
+  await typeShellLine($, 'npm test')
+  await endTurn($)
+
+  const written = [...files.keys()].filter(path => path.endsWith('.jsonl'))
+
+  expect(written.length).toBeGreaterThan(0)
+  expect(written.every(path => path.startsWith('/elsewhere/claude/quartermaster/events/repo/'))).toBe(true)
 })
 
 test('evidence since a date counts only what came after it', async ($, on) => {
@@ -981,6 +998,20 @@ test('a round that is due is told beside the first prompt only, once per session
   expect(contexts).toEqual([undefined, [DUE_LINE], undefined])
   expect(JSON.parse(files.get(ROUND_RECORD) ?? '{}')).toEqual({ latersInARow: 0, lastOfferAt: '2026-11-16T10:00:00.000Z', lastOfferSession: NOW.toString(36), unansweredOffers: 1 })
   expect(files.get('/repo/.claude/quartermaster/.gitignore')).toContain('*')
+})
+
+test('the prompt that answers a told offer is no correction', async ($, on) => {
+  const files = await startSession($, on, beneath => {
+    recordingContexts([])(beneath)
+    beneath('tool.call', () => ({ result: 'done' }))
+  }, seedWorkedSessions(4))
+  await typePrompt($, 'what is next')
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await endTurn($)
+  await typePrompt($, 'No, use the other file')
+  await endTurn($)
+
+  expect(writtenEvents(files).filter(event => event.kind === 'correction')).toEqual([])
 })
 
 test('nothing due adds nothing to any prompt and writes no record', async ($, on) => {

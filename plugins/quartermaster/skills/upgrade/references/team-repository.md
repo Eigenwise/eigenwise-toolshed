@@ -41,8 +41,8 @@ A step whose row says "only on a yes" never runs on a "go on". A step with no qu
 
 ## The review refs command
 
-The same line works in bash and PowerShell. It deletes only refs under the older version's three namespaces whose commits the checked-out branch already has.
+One script, the same in bash and PowerShell. It deletes only refs under the older version's three namespaces whose commits the checked-out branch already has, and prints how many it deleted and how many it kept. Run it alone and as written.
 
 ```bash
-git for-each-ref --merged HEAD --format="delete %(refname)" refs/sidequest/ refs/sidequest-archived/ refs/sidequest-rounds/ | git update-ref --stdin
+node "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade-review-refs.mjs" "<project root>"
 ```

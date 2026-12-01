@@ -12,7 +12,7 @@ import type { FileSystem } from '../store'
 import { isSetAsideForNow, waitEndsOn } from '../impressions'
 import type { Impression } from '../impressions'
 import type { ImpressionKind } from '../impressions'
-import { homeOf } from '../home'
+import { configDirectoryOfSession } from '../older-toolshed-session'
 import { impressionsPathFor } from '../session-memory'
 import {
   EMPTY_RECORDS,
@@ -60,7 +60,7 @@ function filesOf($: EngineInterface): FileSystem {
 async function workspaceOf($: EngineInterface): Promise<Workspace> {
   const cwd = await $.session.cwd()
 
-  return { files: filesOf($), cwd, impressionsPath: impressionsPathFor(await homeOf($), cwd), now: await $.clock.now() }
+  return { files: filesOf($), cwd, impressionsPath: impressionsPathFor(await configDirectoryOfSession($), cwd), now: await $.clock.now() }
 }
 
 /** Set at each turn's end and cleared by the first turn whose events were written, so the status clears itself. */

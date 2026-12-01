@@ -12,10 +12,11 @@ import {
   withCardsChecked,
 } from './check-record'
 import type { CheckRecorded } from './check-record'
+import { AreasChangedLater, lacksCurrentUpkeepSentence } from './areas-changed-later'
 import { CommitOfLine, headCommitOf } from './checkout-head'
 import type { ReadText } from './checkout-head'
 import { FirstPromptLine, hasSomeoneToTell, changedAreasLine } from './first-prompt-line'
-import type { PromptWords } from './first-prompt-line'
+import type { PromptWords } from './prompt-words'
 import { isMainConversation } from './main-conversation'
 import { tellAboutOlderToolshed } from './older-toolshed-session'
 import { ComputationsAfterRefresh, isRefreshCommand, isRefreshSkill } from './refresh-turn'
@@ -23,9 +24,11 @@ import { NewestComputation, lineForThePerson, readMapStatus } from './person-lin
 import type { MapCheck, MapStatus } from './person-line'
 
 const CARD_DIRECTORY = '.claude/rules/map'
+const MAP_INDEX = '.claude/rules/codebase-map.md'
 
 // Kept in the module: a reload starts the session again, and with it the check.
 const firstPromptLine = new FirstPromptLine()
+const areasChangedLater = new AreasChangedLater()
 const computationsAfterRefresh = new ComputationsAfterRefresh()
 const newestComputation = new NewestComputation()
 const commitOfLine = new CommitOfLine()
@@ -57,15 +60,17 @@ const readMapCheck = async ($: EngineInterface, cwd: string): Promise<MapCheck> 
   return hasMap ? { hasMap: true, status: await runStatusScript($, cwd) } : { hasMap: false }
 }
 
+type WhenKnown = (status: MapStatus | undefined, indexLacksSentence: boolean) => void
+
 const statusOf = (check: MapCheck): MapStatus | undefined => (check.hasMap ? check.status : undefined)
 
 // Seen: a line stayed under the prompt after every card was refreshed and the plugin reloaded, because nothing set it
 // when there was nothing to say. So every computation sets it or clears it.
-const showMapStatus = async ($: EngineInterface, cwd: string, whenKnown: (status: MapStatus | undefined) => void): Promise<void> => {
+const showMapStatus = async ($: EngineInterface, cwd: string, whenKnown: WhenKnown): Promise<void> => {
   const computation = newestComputation.start()
   const check = await readMapCheck($, cwd)
   if (!newestComputation.isNewest(computation)) return
-  whenKnown(statusOf(check))
+  whenKnown(statusOf(check), check.hasMap && lacksCurrentUpkeepSentence(await readTextOf($)(`${cwd}/${MAP_INDEX}`)))
   await $.ui.status(lineForThePerson(check))
 }
 
@@ -73,7 +78,7 @@ const agentList = async ($: EngineInterface): Promise<unknown> => $.agent.list()
 
 const showMapStatusAfterRefresh = async ($: EngineInterface): Promise<void> => {
   computationsAfterRefresh.noteAgentsAtTurnEnd(await agentList($))
-  await showMapStatus($, sessionFolder, () => undefined)
+  await showMapStatus($, sessionFolder, status => areasChangedLater.noteAllTold(status))
 }
 
 // Seen as a gap in 3.2.0: a commit or a branch switch left the line saying what the checkout no longer was until the
@@ -83,8 +88,10 @@ const showMapStatusWhenCheckoutMoved = async ($: EngineInterface): Promise<void>
   const folder = await $.session.cwd().catch(() => sessionFolder)
   if (folder !== sessionFolder) {
     sessionFolder = folder
-    await showMapStatus($, folder, () => undefined)
-  } else if (commitOfLine.isTracking() && commitOfLine.hasMovedTo(await currentCommit($, sessionFolder))) await showMapStatus($, sessionFolder, () => undefined)
+    await showMapStatus($, folder, status => areasChangedLater.noteAllTold(status))
+  } else if (commitOfLine.isTracking() && commitOfLine.hasMovedTo(await currentCommit($, sessionFolder))) {
+    await showMapStatus($, sessionFolder, (status, indexLacksSentence) => areasChangedLater.noteAfterMove(status, indexLacksSentence))
+  }
 }
 
 const noteRefresh = async ($: EngineInterface): Promise<void> => {
@@ -121,14 +128,18 @@ const registerRecordCheckWhereMapped = async ($: EngineInterface, cwd: string): 
 }
 
 const lineForPrompt = async ($: EngineInterface, prompt: PromptWords): Promise<string | undefined> =>
-  hasSomeoneToTell(await $.session.surfaces()) ? firstPromptLine.takeFor(prompt) : undefined
+  hasSomeoneToTell(await $.session.surfaces()) ? (firstPromptLine.takeFor(prompt) ?? areasChangedLater.takeFor(prompt)) : undefined
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const session = firstPromptLine.startSession()
+    areasChangedLater.startSession()
     computationsAfterRefresh.startSession()
     sessionFolder = e.cwd
-    const tellSession = (status: MapStatus | undefined) => firstPromptLine.arrive(session, changedAreasLine(status, statusScriptOf($)))
+    const tellSession: WhenKnown = (status, indexLacksSentence) => {
+      areasChangedLater.noteAllTold(status)
+      firstPromptLine.arrive(session, changedAreasLine(status, statusScriptOf($), indexLacksSentence))
+    }
     void showMapStatus($, e.cwd, tellSession).catch(() => undefined)
     await registerRecordCheckWhereMapped($, e.cwd).catch(() => undefined)
     await tellAboutOlderToolshed($, e.cwd, 'map').catch(() => undefined)
@@ -147,6 +158,7 @@ export const register: Register = on => {
   on('skill.prompt', async ($, e, next) => {
     if (isRefreshSkill(e)) {
       firstPromptLine.drop()
+      areasChangedLater.drop()
       await noteRefresh($)
     }
 

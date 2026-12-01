@@ -6,10 +6,10 @@ export const projectDraftsDirectory = (cwd: string): string => `${quartermasterD
 
 /**
  * Where the sessions of one machine agree on the day's one new proposal: beside the events, outside every project,
- * so it holds across projects. Without a home folder there is no place they share, and the day is per project.
+ * so it holds across projects. Without a config folder there is no place they share, and the day is per project.
  */
-export const draftsDirectoryFor = (home: string | undefined, cwd: string): string =>
-  home === undefined || home === '' ? projectDraftsDirectory(cwd) : `${home}/.claude/quartermaster/drafts`
+export const draftsDirectoryFor = (configDirectory: string | undefined, cwd: string): string =>
+  configDirectory === undefined || configDirectory === '' ? projectDraftsDirectory(cwd) : `${configDirectory}/quartermaster/drafts`
 
 export type Claimant = { files: FileSystem; directory: string; cwd: string; sessionTag: string; now: number }
 

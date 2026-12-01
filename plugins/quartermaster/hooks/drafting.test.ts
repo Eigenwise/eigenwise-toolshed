@@ -12,7 +12,7 @@ import type { DirectoryEntry, FileSystem } from './store'
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
 const MINUTE_MS = 60 * 1000
 const HOUR_MS = 60 * MINUTE_MS
-const DRAFTS = draftsDirectoryFor('/home', '/first')
+const DRAFTS = draftsDirectoryFor('/home/.claude', '/first')
 const TODAY = `${DRAFTS}/2026-11-16`
 
 type Disk = { files: Map<string, string>; listed: string[]; refusedWrites: string[] }
@@ -294,5 +294,5 @@ test('a settings file with other keys and no skillOverrides still gets its draft
 
 test('without a home folder the day is counted per project', async () => {
   expect(draftsDirectoryFor(undefined, '/first')).toBe('/first/.claude/quartermaster/drafts')
-  expect(draftsDirectoryFor('/home', '/first')).toBe('/home/.claude/quartermaster/drafts')
+  expect(draftsDirectoryFor('/home/.claude', '/first')).toBe('/home/.claude/quartermaster/drafts')
 })

@@ -35,7 +35,7 @@ Then `operation: update` with `id` and `status: applied`. That also saves what e
 
 ## 4. Run its check
 
-Run the proposal's `expect` check now if it can run now (a command exits 0, a file parses, a rule loads). A new or changed skill, agent or plugin manifest is always checked with:
+Run the proposal's `expect` check now if it can run now (a command exits 0, a file parses, a rule loads). Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it. A new or changed skill, agent or plugin manifest is always checked with:
 
 ```sh
 claude plugin validate <plugin or skill folder>

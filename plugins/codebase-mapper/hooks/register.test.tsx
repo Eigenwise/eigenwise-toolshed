@@ -21,8 +21,8 @@ const FRESH_OUTPUT = JSON.stringify({ stale: 0, withOversize: 0, line: 'Codebase
 const SESSION_LINE =
   'Codebase map: code under "billing" from 1111111111aa, "import" from 2222222222bb changed since their cards were last checked. ' +
   'Before you rely on one of these cards or work in its area, check it yourself: git diff --stat <that commit>..HEAD -- <the paths on the card>, then the hunks that bear on what the card says. ' +
-  'Every claim holds: call mcp__codebase-mapper__record_check with those cards. Correct a card only where a claim no longer holds, and set its verified-at to HEAD. ' +
-  'Never ask the person; say one line only when you changed a card.'
+  'Every claim holds: call mcp__codebase-mapper__record_check with those cards, and commit nothing for it. Correct a card only where a claim no longer holds, in the commit that changes the area, and set its verified-at to HEAD. ' +
+  'Never make a commit only to move a verified-at. Never ask the person; say one line only when you changed a card.'
 const processResult = (stdout: string) => ({
   value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
 })
@@ -766,4 +766,156 @@ test('a session that moved to another folder gets the line of that folder at its
   await finishTurnAndWait($, script)
   expect(script.starts).toBe(2)
   expect(script.statusLines).toEqual([STALE_LINE, undefined])
+})
+
+const BILLING_ONLY_OUTPUT = JSON.stringify({
+  cards: [
+    { card: 'billing.md', status: 'stale', commits: 2, since: '1111111111aa1111111111aa1111111111aa1111' },
+    { card: 'upload.md', status: 'fresh', commits: 0 },
+    { card: 'import.md', status: 'fresh', commits: 0 },
+  ],
+})
+const BILLING_AND_UPLOAD_OUTPUT = JSON.stringify({
+  cards: [
+    { card: 'billing.md', status: 'stale', commits: 2, since: '1111111111aa1111111111aa1111111111aa1111' },
+    { card: 'upload.md', status: 'stale', commits: 1, since: '3333333333cc3333333333cc3333333333cc3333' },
+    { card: 'import.md', status: 'fresh', commits: 0 },
+  ],
+})
+const AFTER_COMMIT_LINE =
+  'Codebase map: code under "upload" now changed since the card was last checked. ' +
+  'If the card still holds, call mcp__codebase-mapper__record_check with it: no commit, no stamp edit. ' +
+  'If a claim no longer holds, correct that line in the commit that changes the area. Never ask the person.'
+
+test('a commit that leaves a new area changed gives the next prompt one line naming only that area, then nothing', async ($, on) => {
+  const contexts = recordingContexts(on)
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, [BILLING_ONLY_OUTPUT, BILLING_AND_UPLOAD_OUTPUT])
+
+  await startSession($)
+  await script.nextStatus()
+  await typePrompt($, 'fix the billing')
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+  await typePrompt($, 'now the upload')
+  await typePrompt($, 'and again')
+
+  expect(contexts?.[0]?.[0]?.startsWith('Codebase map: code under "billing"')).toBe(true)
+  expect(contexts.slice(1)).toEqual([[AFTER_COMMIT_LINE], undefined])
+  expect(script.statusLines).toEqual([undefined, undefined])
+})
+
+test('a commit that leaves no new area changed gives the next prompt nothing', async ($, on) => {
+  const contexts = recordingContexts(on)
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, [BILLING_ONLY_OUTPUT, BILLING_ONLY_OUTPUT])
+
+  await startSession($)
+  await script.nextStatus()
+  await typePrompt($, 'fix the billing')
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+  await typePrompt($, 'more billing')
+
+  expect(contexts.slice(1)).toEqual([undefined])
+})
+
+test('areas checked since a later commit are told again when they change again', async ($, on) => {
+  const contexts = recordingContexts(on)
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, [BILLING_AND_UPLOAD_OUTPUT, BILLING_ONLY_OUTPUT, BILLING_AND_UPLOAD_OUTPUT])
+
+  await startSession($)
+  await script.nextStatus()
+  await typePrompt($, 'first')
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+  commit.current = 'c'.repeat(40)
+  await finishTurnAndWait($, script)
+  await typePrompt($, 'second')
+
+  expect(contexts.slice(1)).toEqual([[AFTER_COMMIT_LINE]])
+})
+
+const INDEX_PATH = '/repo/.claude/rules/codebase-map.md'
+const OLD_INDEX = '# Index\nWorking in an area that has a card: leave a card that still holds as it is; never stamp a card nobody checked.\n'
+const CURRENT_INDEX = '# Index\nWorking in an area that has a card: never make a commit only to move `verified-at`.\n'
+const INDEX_NOTE = " The index's line about keeping cards up is missing or old: the next change that edits a card may bring it up to date in the same commit."
+
+const checkoutWithIndex = (on: On, commit: { current: string }, index: string | undefined) =>
+  on('fs.read', (_, e) => {
+    const path = e.path.replaceAll('\\', '/').replace(/^[A-Za-z]:/, '')
+    if (path === '/repo/.git/HEAD') return { value: 'ref: refs/heads/main\n' }
+    if (path === '/repo/.git/refs/heads/main') return { value: `${commit.current}\n` }
+
+    return path === INDEX_PATH && index !== undefined ? { value: index } : { deny: `ENOENT ${e.path}` }
+  })
+
+test('an index without the current sentence adds the note to the once-per-session line and to the line after a commit, and nothing else', async ($, on) => {
+  const contexts = recordingContexts(on)
+  const commit = { current: FIRST_COMMIT }
+  checkoutWithIndex(on, commit, OLD_INDEX)
+  const script = statusScriptAnswering(on, [BILLING_ONLY_OUTPUT, BILLING_AND_UPLOAD_OUTPUT])
+
+  await startSession($)
+  await script.nextStatus()
+  await typePrompt($, 'fix the billing')
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+  await typePrompt($, 'now the upload')
+
+  expect(contexts[0]?.[0]?.endsWith(INDEX_NOTE)).toBe(true)
+  expect(contexts[1]).toEqual([AFTER_COMMIT_LINE + INDEX_NOTE])
+  expect(script.statusLines).toEqual([undefined, undefined])
+})
+
+test('an index with the current sentence adds nothing', async ($, on) => {
+  const contexts = recordingContexts(on)
+  const commit = { current: FIRST_COMMIT }
+  checkoutWithIndex(on, commit, CURRENT_INDEX)
+  const script = statusScriptAnswering(on, [BILLING_ONLY_OUTPUT, BILLING_AND_UPLOAD_OUTPUT])
+
+  await startSession($)
+  await script.nextStatus()
+  await typePrompt($, 'fix the billing')
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+  await typePrompt($, 'now the upload')
+
+  expect(contexts.flat().some(line => line?.includes('missing or old'))).toBe(false)
+  expect(contexts[1]).toEqual([AFTER_COMMIT_LINE])
+})
+
+test('an old index with no area changed gives the model nothing, and the person nothing', async ($, on) => {
+  const contexts = recordingContexts(on)
+  const commit = { current: FIRST_COMMIT }
+  checkoutWithIndex(on, commit, OLD_INDEX)
+  const script = statusScriptAnswering(on, [FRESH_OUTPUT, FRESH_OUTPUT])
+
+  await startSession($)
+  await script.nextStatus()
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+  await typePrompt($, 'go')
+
+  expect(contexts).toEqual([undefined])
+  expect(script.statusLines).toEqual([undefined, undefined])
+})
+
+test('after a commit a session that draws nowhere is told nothing', async ($, on) => {
+  const contexts = recordingContexts(on)
+  const commit = { current: FIRST_COMMIT }
+  checkoutOn(on, commit)
+  const script = statusScriptAnswering(on, [BILLING_ONLY_OUTPUT, BILLING_AND_UPLOAD_OUTPUT], Promise.resolve(), [])
+
+  await startSession($)
+  await script.nextStatus()
+  commit.current = SECOND_COMMIT
+  await finishTurnAndWait($, script)
+  await typePrompt($, 'go')
+
+  expect(contexts).toEqual([undefined])
 })
