@@ -69,7 +69,10 @@ const checkOfLastFinish = (ticket: Ticket, block: readonly string[]): string | u
 
 // Plain ways of saying none, after a list marker or quotes: nothing beyond them is guessed at.
 const LEADING_MARKS_OR_LIST_MARKER = /^[\s`"'*_-]+/
-const SAYS_NOTHING_LEFT = /^(?:none|nothing|n\/a|not applicable)?\W*$/i
+// A none on its own, a none whose short tail only says all is clear ("None, all checked", "No open questions"), or a
+// plain all-clear phrase. A none followed by anything else ("None of the edge cases were tested") is a doubt.
+const SAYS_NOTHING_LEFT =
+  /^(?:(?:none|nothing|no|n\/a|not applicable)\b[^a-z]*(?:(?:all |everything )?(?:checked|verified|tested|to report|uncertain|open questions?|open|left|doubts?|issues?|concerns?))?|all good|all clear)?\W*$/i
 
 const saysSomethingLeft = (uncertain: string | undefined): uncertain is string => {
   const words = (uncertain ?? '').replace(LEADING_MARKS_OR_LIST_MARKER, '').trim()
@@ -103,10 +106,21 @@ const uncheckedFinishWords = (ticket: Ticket, block: readonly string[]): string 
 const unverifiedWords = (ticket: Ticket, block: readonly string[]): string =>
   [uncheckedFinishWords(ticket, block), notMeasuredVerifyWords(ticket)].filter(words => words !== '').join(' ')
 
+// Seen in a real run: a finish whose uncertain said the deliverable was incomplete answered plain "moved to done", and
+// the person read the done ticket's Left uncertain as a contradiction. A note after the finish that starts with these
+// words says what became of it, and closes it.
+export const SETTLED_NOTE = 'settled:'
+
+const isSettledAfterLastFinish = (log: readonly string[]): boolean => {
+  const texts = logTextsSinceLastStart(log)
+
+  return texts.slice(texts.findLastIndex(isFinishLine) + 1).some(text => text.toLowerCase().startsWith(`note ${SETTLED_NOTE}`))
+}
+
 const leftUncertainWords = (ticket: Ticket, block: readonly string[]): string => {
   const uncertain = fieldOfFinish(block, 'uncertain') ?? workReturnFieldOf(ticket, 'uncertain')
 
-  return saysSomethingLeft(uncertain) ? uncertain : ''
+  return saysSomethingLeft(uncertain) && !isSettledAfterLastFinish(ticket.log) ? uncertain : ''
 }
 
 export const finishedRunWordsOf = (ticket: Ticket): FinishedRunWords => {
@@ -117,3 +131,5 @@ export const finishedRunWordsOf = (ticket: Ticket): FinishedRunWords => {
 }
 
 export const isUnverifiedDone = (ticket: Ticket): boolean => ticket.status === 'done' && finishedRunWordsOf(ticket).unverified !== ''
+
+export const hasSomethingLeftOpen = (ticket: Ticket): boolean => finishedRunWordsOf(ticket).leftUncertain !== ''

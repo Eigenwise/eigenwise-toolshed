@@ -1,4 +1,4 @@
-import { LOG_NAMES, logTextOf, logTextsSinceLastStart } from './agent-returns'
+import { cutToLength, LOG_NAMES, logTextOf, logTextsSinceLastStart, wholeReturnOf } from './agent-returns'
 import { isOpenWorkOnOtherBranch, otherBranchLine } from './branch-and-issue'
 import { blockerWaits } from './blocked-work'
 import { briefFor } from './brief'
@@ -25,7 +25,9 @@ import type { Story, Ticket } from './tickets'
 import type { TicketToolResult } from './ticket-tool'
 import { ignoredFieldsNote, isTextList, textOf } from './tool-input'
 import type { JsonRecord } from './tool-input'
-import { checkedSinceLastStart, NOTHING_WAS_CHECKED, saysNothingWasChecked } from './nothing-checked'
+import { checkedSinceLastStart, finishedRunWordsOf, NOTHING_WAS_CHECKED, saysNothingWasChecked, SETTLED_NOTE } from './nothing-checked'
+import { statusWords } from './status-words'
+import { wholeReportWords } from './whole-returns'
 import { cameDueNote, nowWaitingNote, waitingAroundWrite } from './waiting-view'
 import { reviewRouteOf, waveAnswerText, waveEntryFor } from './wave-entry'
 import type { ReviewRoute } from './wave-entry'
@@ -452,6 +454,22 @@ const finishLogLines = (fields: FinishFields, outcome: FinishOutcome, log: reado
 
 const UNCHECKED_NOTE =' Nothing was checked, so nobody has seen this work pass a check yet.'
 
+const LONGEST_OPEN_WORDS = 200
+
+const leftOpenNote = (finished: Ticket): string => {
+  const open = finishedRunWordsOf(finished).leftUncertain
+
+  return open === ''
+    ? ''
+    : ` It reads as ${statusWords(finished.status)}, with something left open: "${cutToLength(oneLine(open), LONGEST_OPEN_WORDS)}". A later finish with uncertain none, or a note that starts ${SETTLED_NOTE}, closes it.`
+}
+
+const wholeReportNote = (finished: Ticket, boardFolder: string | undefined): string => {
+  const words = wholeReportWords(wholeReturnOf(finished, boardFolder))
+
+  return words === '' ? '' : ` The return was longer than the log holds: ${words}.`
+}
+
 const finishWaitingNote = (finished: Ticket, files: BoardFiles, facts: FinishFacts, stamp: string): string => {
   const tickets = withChangedTickets(files.tickets, [finished])
   const waiting = finished.status === 'needs-you' ? [finished] : []
@@ -473,7 +491,8 @@ export const finishTicket = (input: JsonRecord, files: BoardFiles, stamp: string
   const waitingNote = finishWaitingNote(finished, files, facts, stamp)
   const sameFiles = sameFilesNotice(ticket, facts.overlaps, files.tickets, facts.saidPairs)
   const uncheckedNote = isUnchecked ? UNCHECKED_NOTE : ''
-  const notes = `${outcomeNote(fields.outcome, outcome)}${resultNote(fields)}${ignoredFieldsNote(input, FINISH_FIELDS)}${verifyNote(ticket, status, files)}${uncheckedNote}${waitingNote}${noticeOnItsOwnLine(sameFiles)}`
+  const runNotes = `${uncheckedNote}${leftOpenNote(finished)}${wholeReportNote(finished, files.folderRead)}`
+  const notes = `${outcomeNote(fields.outcome, outcome)}${resultNote(fields)}${ignoredFieldsNote(input, FINISH_FIELDS)}${verifyNote(ticket, status, files)}${runNotes}${waitingNote}${noticeOnItsOwnLine(sameFiles)}`
 
   return {
     answer: { text: finishAnswer(ticket, status, stamp, notes) },

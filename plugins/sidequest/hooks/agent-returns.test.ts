@@ -121,7 +121,7 @@ test('a needs the board could not find is read as none, and the line says so', (
   const proseOnly = { ...doing, log: ['started scout opus/high', 'returned build run after 3m', 'result It works.', 'needs not recorded'].map(line => `${STAMP} ${line}`) }
 
   expect(recordedByBoard(proseOnly, STAMP).ticket.log.at(-1)).toBe(
-    `${STAMP} finished done, recorded by the board because finish was not called; needs not recorded, read as none`,
+    `${STAMP} finished done, recorded by the board because finish was not called; needs not recorded, read as none; returned, not read yet`,
   )
 })
 

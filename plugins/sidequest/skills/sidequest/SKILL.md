@@ -76,6 +76,7 @@ Nothing goes out under their name unseen (a review reply, a tracker comment, a m
 - It opens by itself with the first work on it. `/board` reopens it.
 - An approval or answer given in the board arrives as one line, already on the ticket. Act on it. So do words on a ticket or plan: fold them in, say what changed, record decisions they change as decided by `human`; if they answer no decision, say so and ask the decisions again.
 - `mcp__sidequest__board` reads it (`routing` shows the categories in force), `mcp__sidequest__ticket` writes tickets and stories, and `mcp__sidequest__start` and `mcp__sidequest__finish` run a ticket, as the `run` skill says.
+- An agent's return that looks cut or says it was truncated: read the file its ticket view names before asking the agent for the rest.
 
 Tools listed as deferred are there: load them by name before calling them missing. Only when they are nowhere is the mod not loaded: say so and edit the files under `.sidequest/` in their format.
 

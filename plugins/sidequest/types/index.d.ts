@@ -57,6 +57,8 @@ export type BoardCard = {
   agentWroteAt?: number
   // A done ticket whose last finish wrote that nothing was checked, or whose last verify note was not measured.
   isUnverified?: true
+  // Moved on by the board because finish was not called, and not recorded by the session since: nobody read it yet.
+  isReturnedNotRead?: true
   // The stamp of the last line on the ticket's log, else the day it was last written: how the pane tells old work.
   lastTouched?: string
   // Blockers of this ticket that were dropped, so it waits on them for good until someone patches blockedBy.
@@ -129,6 +131,8 @@ export type TicketDetail = {
   dropWords: string
   options: AnswerOption[]
   body: string
+  // The work's last return as the board kept it whole, and the file it is in; the body draws it as the report.
+  storedReturn?: { text: string; path: string }
   takesAnswer: boolean
   // What the person sent from the board while the answer is with the session, drawn in place of the form; else empty.
   answerSent: string

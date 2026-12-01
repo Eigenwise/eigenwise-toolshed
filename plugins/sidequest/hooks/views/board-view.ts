@@ -1,6 +1,6 @@
 import type { AnswerOption, BoardCard, LiveAgents, ProposedTicket, RoutedKind, SayingYesToShown, SidequestRun, StoryDetail, StoryToRead, TicketDetail } from '../../types'
 import { A_WEEK, daysWords, lastTouchedOf, oldestAge } from '../ages'
-import { isReturnedNotRecorded } from '../agent-returns'
+import { isReturnedNotReadYet, isReturnedNotRecorded, NOT_READ_YET } from '../agent-returns'
 import type { BoardConfig } from '../board-config'
 import { handleDetails } from '../branch-and-issue'
 import { namedDecisionsOnly } from '../brief'
@@ -15,7 +15,7 @@ import { NO_STORIES, OTHER_TICKETS_HEADING, pieceOfEachTicket, shortPieceName } 
 import type { BoardWork, PieceOfATicket } from '../pieces-of-work'
 import { awaitsHumanAnswer, canBeApproved, isAnswerWithSession, ticketsWithThePerson } from '../human-answers'
 import { isRunningElsewhereAt, NO_INTERRUPTED_WORK, RUNNING_IN_ANOTHER_SESSION } from '../interrupted-work'
-import { finishedRunWordsOf, isUnverifiedDone } from '../nothing-checked'
+import { finishedRunWordsOf, hasSomethingLeftOpen, isUnverifiedDone } from '../nothing-checked'
 import { proposedTicketsOf } from '../proposed-tickets'
 import { diffOfHunks, hasAfterTheReview, hasSayingYesTo, PART_NAMES, SAYING_YES_TO_PARTS } from '../saying-yes-to'
 import type { SayingYesTo, SayingYesToPart } from '../saying-yes-to'
@@ -32,6 +32,7 @@ import { routedModelWords } from './routing-section'
 import { permissionWaitText, runningTicketCount } from './running-agents'
 import type { BoardActivity, WaitingTicket } from './running-agents'
 import { tablesAsLines } from './tables-as-lines'
+import { reportForThePane } from '../whole-returns'
 
 export type FinishedRun = { id: string; outcome: string }
 
@@ -81,6 +82,8 @@ const interruptedFact = (ticket: Ticket, interrupted: InterruptedWork, agentWrit
 // The row has room for one word; the ticket view has the run's words.
 const unverifiedFact = (ticket: Ticket): Pick<BoardCard, 'isUnverified'> => (isUnverifiedDone(ticket) ? { isUnverified: true } : {})
 
+const readingFacts = (ticket: Ticket): Pick<BoardCard, 'isReturnedNotRead'> => (isReturnedNotReadYet(ticket) ? { isReturnedNotRead: true } : {})
+
 const ageFacts = (ticket: Ticket, tickets: readonly Ticket[]): Pick<BoardCard, 'lastTouched' | 'droppedBlockers'> => {
   const lastTouched = lastTouchedOf(ticket)
   const droppedBlockers = droppedBlockerIds(ticket, tickets)
@@ -128,6 +131,7 @@ const cardOf = (ticket: Ticket, { tickets, config, interrupted, agentWrites, pie
     ...runFacts(ticket, tickets, config),
     ...interruptedFact(ticket, interrupted, agentWrites),
     ...unverifiedFact(ticket),
+    ...readingFacts(ticket),
     ...ageFacts(ticket, tickets),
     ...pieceFact(ticket, pieces),
   }
@@ -415,7 +419,15 @@ const nameOnBranch = (ticket: Ticket): string => {
   return ticket.branch === undefined ? name : `${name} on branch ${ticket.branch}`
 }
 
-const statusFact = (ticket: Ticket): string => (isAnswerWithSession(ticket) ? 'answered, with the session to act on' : statusWords(ticket.status))
+const LEFT_OPEN_WORDS = 'with something left open'
+
+const finishedStatusWords = (ticket: Ticket): string => {
+  if (isReturnedNotReadYet(ticket)) return NOT_READ_YET
+
+  return hasSomethingLeftOpen(ticket) ? `${statusWords(ticket.status)}, ${LEFT_OPEN_WORDS}` : statusWords(ticket.status)
+}
+
+const statusFact = (ticket: Ticket): string => (isAnswerWithSession(ticket) ? 'answered, with the session to act on' : finishedStatusWords(ticket))
 
 // Kind and mode are words for the model: a person reading the ticket has no use for them. The category is said beside
 // the model it routes to, since the pane's routing section names the work by it.
@@ -438,14 +450,35 @@ const LEFT_UNCERTAIN = 'Left uncertain'
 
 const unverifiedParagraph = (words: string): string => (words === '' ? '' : `${UNVERIFIED} ${words}`)
 
+const NOT_READ_PARAGRAPH =
+  'Returned, not read yet: the board recorded the agent\'s return because the session did not call finish. It reads as done once the session records it.'
+
+const notReadParagraph = (ticket: Ticket): string => (isReturnedNotReadYet(ticket) ? NOT_READ_PARAGRAPH : '')
+
+// The Markdown block the host draws has a limit, so a longer report is cut here and the file keeps all of it.
+const LONGEST_REPORT_DRAWN = 30000
+
+export type StoredReturn = NonNullable<TicketDetail['storedReturn']>
+
+const reportSection = (stored: StoredReturn | undefined): string => {
+  if (stored === undefined || stored.text.trim() === '') return ''
+  const { shown, isCut } = reportForThePane(stored.text, LONGEST_REPORT_DRAWN)
+  const cutLine = isCut ? `\n\nCut here at about ${LONGEST_REPORT_DRAWN.toLocaleString('en-US')} characters.` : ''
+
+  return `## Report\n${tablesAsLines(shown.trim())}${cutLine}\n\nThe whole report is in ${stored.path}`
+}
+
 // The log is the model's audit trail and the For you section is drawn line by line above, so neither is in the body.
-// What the finished run said it did not check, or was unsure of, is in the log alone otherwise.
-const bodyForThePerson = (ticket: Ticket, story: Story | undefined): string => {
+// What the finished run said it did not check, or was unsure of, is in the log alone otherwise. A kept return is the
+// report itself, so it comes before the ticket's own words.
+const bodyForThePerson = (ticket: Ticket, story: Story | undefined, stored: StoredReturn | undefined): string => {
   const runWords = finishedRunWordsOf(ticket)
 
   return [
+    notReadParagraph(ticket),
     unverifiedParagraph(runWords.unverified),
     markdownSection(LEFT_UNCERTAIN, runWords.leftUncertain),
+    reportSection(stored),
     markdownSection('What', ticket.what),
     markdownSection('Done when', ticket.doneWhen),
     markdownSection('Already decided', decisionsOf(ticket, story)),
@@ -482,7 +515,7 @@ const sentAnswerOf = (ticket: Ticket): Pick<TicketDetail, 'answerSent' | 'answer
 
 const NO_ROUTING: readonly RoutedKind[] = []
 
-export const ticketDetail = (ticket: Ticket, story?: Story, routing: readonly RoutedKind[] = NO_ROUTING): TicketDetail => {
+export const ticketDetail = (ticket: Ticket, story?: Story, routing: readonly RoutedKind[] = NO_ROUTING, stored?: StoredReturn): TicketDetail => {
   const { diff, withoutDiff } = fencedDiffOf(ticket.forYou)
   const forYou = parseForYou(withoutDiff)
   const takesAnswer = awaitsHumanAnswer(ticket)
@@ -502,7 +535,8 @@ export const ticketDetail = (ticket: Ticket, story?: Story, routing: readonly Ro
     alsoYours: forYou.alsoYours.map(alsoYoursText),
     dropWords: dropWordsFor(ticket),
     options: takesAnswer ? answerOptions(forYou) : [],
-    body: bodyForThePerson(ticket, story),
+    body: bodyForThePerson(ticket, story, stored),
+    ...(stored === undefined ? {} : { storedReturn: stored }),
     takesAnswer,
     ...sentAnswerOf(ticket),
   }
@@ -588,14 +622,18 @@ const needsYouArrivals = (before: readonly BoardCard[] | null, after: readonly B
 const FINISH_WORDS: Record<string, string> = { done: 'Finished', failed: 'Run failed' }
 
 // "Finished: ..., now built, being checked" says it was done twice.
-const statusAfterFinish = (status: string): string => (status === 'review' ? REVIEW_WORDS_IN_A_COUNT : `now ${statusWords(status)}`)
+const statusAfterFinish = (card: BoardCard): string => {
+  if (card.isReturnedNotRead === true) return NOT_READ_YET
+
+  return card.status === 'review' ? REVIEW_WORDS_IN_A_COUNT : `now ${statusWords(card.status)}`
+}
 
 const finishNotice = (run: FinishedRun, after: readonly BoardCard[]): BoardNotice[] => {
   const word = FINISH_WORDS[run.outcome]
   const card = after.find(one => one.id === run.id)
   if (!word || !card) return []
 
-  return [{ text: `${word}: ${card.title} (${card.id}), ${statusAfterFinish(card.status)}`, key: `finished-${card.id}` }]
+  return [{ text: `${word}: ${card.title} (${card.id}), ${statusAfterFinish(card)}`, key: `finished-${card.id}` }]
 }
 
 // A finish call finishes one run; a board repair can finish several in one write.

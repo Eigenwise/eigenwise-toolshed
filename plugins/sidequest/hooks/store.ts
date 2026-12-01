@@ -29,6 +29,7 @@ import { NO_PROVIDERS, providersOf } from './routing'
 import type { Providers } from './routing'
 import { serializeStory, serializeTicket } from './tickets'
 import type { Story, Ticket } from './tickets'
+import { keptReturnText, RETURNS_FOLDER, wholeReturnFileName } from './whole-returns'
 
 type Engine = Pick<EngineInterface, 'fs' | 'process' | 'env'>
 
@@ -266,6 +267,37 @@ export async function keepBriefFile($: Engine, location: BoardLocation, brief: B
     return [BRIEF_FILE_FAILED]
   }
 }
+
+// `isAnswer` is false for a stop that was cut off, errored or refused.
+export type ReturnToKeep = { ticketId: string; agentId: string; answer: string; isAnswer: boolean }
+
+export type KeptReturn = { path: string; isEarlierReport?: true }
+
+// Seen in review: an agent resumed after its report and then cut off wrote its few words over the report. A stop that
+// is not an answer leaves a report already there and names it.
+async function earlierReportAt($: Engine, path: string, kept: ReturnToKeep): Promise<KeptReturn | undefined> {
+  if (kept.isAnswer) return undefined
+
+  return (await readOptional($, path)) === undefined ? undefined : { path, isEarlierReport: true }
+}
+
+// The folder ignores itself, as the briefs do. A failed write keeps nothing and names no file: the log's short
+// fields are written all the same.
+export async function keepWholeReturn($: Engine, location: BoardLocation, kept: ReturnToKeep): Promise<KeptReturn | undefined> {
+  const path = boardPath(location, RETURNS_FOLDER, wholeReturnFileName(kept.ticketId, kept.agentId))
+  try {
+    const earlier = await earlierReportAt($, path, kept)
+    if (earlier !== undefined) return earlier
+    await $.fs.write(boardPath(location, RETURNS_FOLDER, '.gitignore'), '*\n')
+    await $.fs.write(path, keptReturnText(kept.answer))
+
+    return { path }
+  } catch {
+    return undefined
+  }
+}
+
+export const boardFolderOf = (location: BoardLocation): string => boardPath(location)
 
 function writeFailure($: Engine, path: string, text: string): Promise<string | undefined> {
   return $.fs.write(path, text).then(

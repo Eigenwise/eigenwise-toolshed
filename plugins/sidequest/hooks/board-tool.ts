@@ -1,4 +1,4 @@
-import { finishNowLines } from './agent-returns'
+import { finishNowLines, notReadYetLines, wholeReportLines } from './agent-returns'
 import { boardConfigProblems } from './board-config'
 import { unusableFileLines, unusableFileProblem } from './board-folder'
 import type { BoardFolder } from './board-folder'
@@ -122,7 +122,8 @@ const blockedLines = (files: BoardFiles, startable: readonly Ticket[]): string[]
 
 const plansWaitingWords = (count = 0): string => (count === 0 ? '' : ` ${count === 1 ? '1 plan has' : `${count} plans have`} decisions or a yes waiting on the person, besides the tickets counted above.`)
 
-const summaryText = (files: BoardFiles, counts: PublishedSummary, interrupted: InterruptedWork, team: TeamFacts, changes: SessionChanges, now: number): string => {
+// `boardFolder` comes from the whole read: the open-work copy of the files leaves the folder out on purpose.
+const summaryText = (files: BoardFiles, counts: PublishedSummary, interrupted: InterruptedWork, team: TeamFacts, changes: SessionChanges, now: number, boardFolder?: string): string => {
   const startable = frontierOf(inIdOrder(files.tickets), files.config.settings.worktrees)
   const nextLine = readyToStartLine(startable.map(ticket => ticket.id), counts.ready)
   const counted = `${statusCountsInWords(counts)}. ${nextLine}${plansWaitingWords(counts.plansWaiting)}${waitingViewLine(files, counts.plansWaiting ?? 0, files.projectName)}`
@@ -134,7 +135,8 @@ const summaryText = (files: BoardFiles, counts: PublishedSummary, interrupted: I
   )
   const theirs = theirsThatStopped(team.committedLastBySomeoneElse, interrupted)
   const lines = [
-    ...finishNowLines(files.tickets),
+    ...finishNowLines(files.tickets, boardFolder),
+    ...notReadYetLines(files.tickets),
     counted,
     ...answeredNotActedOnLines(files),
     ...blockedLines(files, startable),
@@ -155,7 +157,7 @@ const summaryCounts = (files: BoardFiles, interrupted: InterruptedWork, now: num
 })
 
 const summaryWithProposed = (files: BoardFiles, interrupted: InterruptedWork, team: TeamFacts, changes: SessionChanges, now: number): string =>
-  [summaryText(openWorkOf(files), summaryCounts(files, interrupted, now), interrupted, team, changes, now), ...proposedLines(files)].join('\n')
+  [summaryText(openWorkOf(files), summaryCounts(files, interrupted, now), interrupted, team, changes, now, files.folderRead), ...proposedLines(files)].join('\n')
 
 const heldNote = (ticket: Ticket, files: BoardFiles): string => {
   const held = heldThingsFor(ticket, files.tickets, files.config)
@@ -221,17 +223,19 @@ const listAnswer = (files: BoardFiles, input: JsonRecord, interrupted: Interrupt
 }
 
 // The handle leads only when it says more than the id, so a plain ticket still reads as its file.
-const ticketViewText = (ticket: Ticket): string => {
+const ticketViewText = (ticket: Ticket, boardFolder: string | undefined): string => {
   const handle = ticketHandle(ticket)
 
-  return handle === ticket.id ? serializeTicket(ticket) : `${handle}\n${serializeTicket(ticket)}`
+  const lead = [...(handle === ticket.id ? [] : [handle]), ...wholeReportLines(ticket, boardFolder)]
+
+  return [...lead, serializeTicket(ticket)].join('\n')
 }
 
 const fileTextOf = (files: BoardFiles, id: string | undefined): string | undefined => {
   const ticket = files.tickets.find(candidate => candidate.id === id)
   const story = files.stories.find(candidate => candidate.id === id)
 
-  return ticket ? ticketViewText(ticket) : story && serializeStory(story)
+  return ticket ? ticketViewText(ticket, files.folderRead) : story && serializeStory(story)
 }
 
 const NO_ID_NOTE = '\nNo id was given, so this is the ticket list.'
@@ -321,7 +325,7 @@ const VIEW_ANSWERS: Record<BoardView, ViewAnswer> = {
     text: waitingText(files.tickets, team.pullRequests, Date.parse(stamp), new Set(changes.keys()), storiesAndCheckoutOf(files)),
   }),
   now: (files, input, stamp, interrupted, team, changes, noAgentHere) => ({
-    text: whatCanMoveText(openWorkOf(files).tickets, files.config, stamp, noAgentHere, team.committedLastBySomeoneElse, new Set(changes.keys()), storiesAndCheckoutOf(files)),
+    text: whatCanMoveText(openWorkOf(files).tickets, files.config, stamp, noAgentHere, team.committedLastBySomeoneElse, new Set(changes.keys()), storiesAndCheckoutOf(files), files.folderRead),
   }),
   closing: (files, input, stamp, interrupted, team, changes) => ({ text: closingReportText(files.tickets, changes, interrupted, storiesAndCheckoutOf(files)) }),
   frontier: files => ({ text: frontierText(openWorkOf(files)) }),

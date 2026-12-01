@@ -6,7 +6,8 @@ import { boardIdsOf, idsOnBoard, nextNumberAfter, storyIdOn, ticketIdOn } from '
 import type { BoardIds, IdsOnBoard } from './board-ids'
 import { choosePrefix, prefixChoiceNote, withMoreTrackerKeys } from './board-prefix'
 import type { PrefixFacts } from './board-prefix'
-import { trackerKeyAtTitleStart, trackerKeysInBranch, withBranchAndIssue } from './branch-and-issue'
+import { trackerKeyAtTitleStart, trackerKeyFor, trackerKeysInBranch, withBranchAndIssue } from './branch-and-issue'
+import type { BranchWork } from './branch-and-issue'
 import { optionOf, withForYouInput } from './for-you'
 import { awaitsHumanAnswer, ticketsThatCameDue } from './human-answers'
 import { NO_PAIRS_SAID, noticeOnItsOwnLine, sameKeyNotice } from './leftover-conflicts'
@@ -369,6 +370,14 @@ const repairedPatchFor = (working: Working, ticket: Ticket, patch: TicketPatch):
   return repaired.patch
 }
 
+// A ticket left at the default kind but filed under a category a scout runs is research, not the branch's build work.
+const branchWorkOf = (working: Working, ticket: Ticket): BranchWork => {
+  const storyTitle = ticket.story === undefined ? undefined : working.stories.get(ticket.story)?.title
+  const isBuildWork = ticket.kind === 'build' && working.config.categories[ticket.category]?.role !== 'scout'
+
+  return storyTitle === undefined ? { isBuildWork } : { isBuildWork, storyTitle }
+}
+
 const createTicket = (working: Working, operation: JsonRecord): void => {
   const number = nextNumber(working.config.nextTicket, working.tickets.keys(), working.idsOnDisk.tickets)
   const id = ticketIdOn(idsForNewId(working), number)
@@ -378,7 +387,7 @@ const createTicket = (working: Working, operation: JsonRecord): void => {
   working.createdTickets.push(id)
   const patch = repairedPatchFor(working, newTicket(id, {}, working.stamp), ticketPatchFrom(operation))
   const created = withForYouInput(newTicket(id, patch, working.stamp), operation.forYou)
-  const ticket = withoutEmptyOptionalFields(withBranchAndIssue(created, working.checkedOutBranch, idsOnThisBoard(working).isTicketId))
+  const ticket = withoutEmptyOptionalFields(withBranchAndIssue(created, working.checkedOutBranch, idsOnThisBoard(working).isTicketId, branchWorkOf(working, created)))
   putTicket(working, ticket, `created ${id}`)
   noteProposedWrite(working, ticket, undefined)
 }
@@ -436,9 +445,20 @@ const withReaskLogged = (working: Working, before: Ticket, after: Ticket): Ticke
     ? appendLogLine(after, working.stamp, 'asked again after the answer from the board')
     : after
 
+// A ticket filed as research and patched into the branch's build work takes the key create would have given it.
+const becameBranchWork = (working: Working, before: Ticket, after: Ticket): boolean =>
+  !branchWorkOf(working, before).isBuildWork && branchWorkOf(working, after).isBuildWork
+
+const withKeyOfNewBranchWork = (working: Working, before: Ticket, after: Ticket): Ticket => {
+  if (after.issue !== undefined || !becameBranchWork(working, before, after)) return after
+  const issue = trackerKeyFor(after.title, after.branch ?? working.checkedOutBranch, idsOnThisBoard(working).isTicketId, branchWorkOf(working, after))
+
+  return issue === undefined ? after : { ...after, issue }
+}
+
 const patchedTicket = (working: Working, ticket: Ticket, operation: JsonRecord): Ticket => {
   const patch = repairedPatchFor(working, ticket, ticketPatchFrom(operation))
-  const patched = withoutEmptyOptionalFields(withForYouInput(applyTicketPatch(ticket, patch, working.stamp), operation.forYou))
+  const patched = withKeyOfNewBranchWork(working, ticket, withoutEmptyOptionalFields(withForYouInput(applyTicketPatch(ticket, patch, working.stamp), operation.forYou)))
   const logged = withReaskLogged(working, ticket, withWordsChangeLogged(working, ticket, withReplacedValuesLogged(working, ticket, patched)))
   noteProposedWrite(working, logged, ticket)
 

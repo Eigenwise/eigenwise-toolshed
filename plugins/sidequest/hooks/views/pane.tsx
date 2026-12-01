@@ -503,13 +503,14 @@ const commitSummaryOf = (drawing: Drawing, detail: TicketDetail): RenderElement 
   )
 }
 
-const titleAndFacts = (drawing: Drawing, detail: TicketDetail): RenderElement => {
+const titleAndFacts = (drawing: Drawing, detail: TicketDetail, scrollCue?: string): RenderElement => {
   const { Box, Text } = drawing.elements
 
   return (
     <Box flexDirection="column">
       <Text bold>{detail.title}</Text>
       <Text dimColor>{detail.facts}</Text>
+      {scrollCue !== undefined && <Text dimColor>{scrollCue}</Text>}
     </Box>
   )
 }
@@ -590,12 +591,12 @@ const STATUSES_THAT_ARE_OVER = ['done', 'dropped']
 // that had asked a question showed it again as open. A ticket that is over is a record of what happened.
 const isOver = (detail: TicketDetail): boolean => STATUSES_THAT_ARE_OVER.includes(detail.status)
 
-const ticketHead = (drawing: Drawing, detail: TicketDetail): RenderElement => {
+const ticketHead = (drawing: Drawing, detail: TicketDetail, scrollCue?: string): RenderElement => {
   const { Box } = drawing.elements
 
   return (
     <Box key="ticket-head" flexDirection="column" gap={1}>
-      {titleAndFacts(drawing, detail)}
+      {titleAndFacts(drawing, detail, scrollCue)}
       {!isOver(detail) && questionOf(drawing, detail)}
       {detail.answerSent !== '' && sentLines(drawing, 'answer-sent', sentAtWords(detail.answerSent, detail.answerSentAt))}
       {sayingYesToOf(drawing, detail)}
@@ -620,7 +621,11 @@ const fieldAndSend = (drawing: Drawing, detail: TicketDetail, form: TicketForm):
 
 // Seen in the desktop app on a released board: a ticket with a question drew its field and its buttons above the What
 // that explains the question. Where there is a question, what explains it comes before anything to press.
-const ticketView = (drawing: Drawing, detail: TicketDetail, form: TicketForm): RenderElement => {
+// A kept report can run to pages, so the ticket says under its facts that more is below, as the plan view does.
+const reportScrollCue = (drawing: Drawing, detail: TicketDetail, props: RenderPropsOf['Pane']): string | undefined =>
+  detail.storedReturn === undefined ? undefined : readingScrollCue([detail.body], scrollWindowOf(props), drawing.columns)
+
+const ticketView = (drawing: Drawing, detail: TicketDetail, form: TicketForm, props: RenderPropsOf['Pane']): RenderElement => {
   const { Box, Markdown } = drawing.elements
   const explanationLeads = detail.question !== '' && !isOver(detail)
   const body = <Markdown key="ticket-body" text={detail.body} />
@@ -628,7 +633,7 @@ const ticketView = (drawing: Drawing, detail: TicketDetail, form: TicketForm): R
 
   return (
     <Box flexDirection="column" gap={1}>
-      {ticketHead(drawing, detail)}
+      {ticketHead(drawing, detail, reportScrollCue(drawing, detail, props))}
       {explanationLeads ? [body, ...fieldAndButtons] : [...fieldAndButtons, body]}
     </Box>
   )
@@ -636,8 +641,8 @@ const ticketView = (drawing: Drawing, detail: TicketDetail, form: TicketForm): R
 
 // The question view is the form a person answers in. A ticket that carries a question it no longer waits on (answered
 // and taken up, set aside, finished) is read, not answered: seen in a review, such a ticket still opened as the form.
-const detailView = (drawing: Drawing, detail: TicketDetail, form: TicketForm): RenderElement =>
-  detail.takesAnswer && detail.question !== '' ? questionView(drawing, detail, form) : ticketView(drawing, detail, form)
+const detailView = (drawing: Drawing, detail: TicketDetail, form: TicketForm, props: RenderPropsOf['Pane']): RenderElement =>
+  detail.takesAnswer && detail.question !== '' ? questionView(drawing, detail, form) : ticketView(drawing, detail, form, props)
 
 const analysisOf = (drawing: Drawing, story: StoryDetail): RenderElement => {
   const { Markdown, Text } = drawing.elements
@@ -1134,7 +1139,7 @@ const boardOrList = (drawing: Drawing, state: BoardPaneState): RenderElement => 
 
 const openedView = (drawing: Drawing, state: BoardPaneState): RenderElement => {
   if (state.story) return storyView(drawing, state.story, state.props, state.forms.plan)
-  if (state.detail) return detailView(drawing, state.detail, state.forms.ticket)
+  if (state.detail) return detailView(drawing, state.detail, state.forms.ticket, state.props)
   if (state.finishedAgent) return finishedAgentView(drawing, state.finishedAgent, state.props)
 
   return boardOrList(drawing, state)
