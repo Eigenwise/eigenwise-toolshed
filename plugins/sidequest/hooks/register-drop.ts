@@ -29,7 +29,7 @@ async function agentFolderOf($: EngineInterface, location: BoardLocation, agentI
 }
 
 async function runToRemove($: EngineInterface, location: BoardLocation, leftovers: RunLeftovers): Promise<RunToRemove> {
-  const agentFolder = await agentFolderOf($, location, leftovers.agentId)
+  const agentFolder = leftovers.madeFolder ?? (await agentFolderOf($, location, leftovers.agentId))
 
   return { leftovers, agentFolder, argv: leftoverArguments(leftovers, agentFolder) }
 }

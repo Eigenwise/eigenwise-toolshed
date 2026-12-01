@@ -2,11 +2,14 @@ import { cutToLength, LOG_NAMES, logTextOf, logTextsSinceLastStart, wholeReturnO
 import { isOpenWorkOnOtherBranch, otherBranchLine } from './branch-and-issue'
 import { blockerWaits } from './blocked-work'
 import { briefFor } from './brief'
+import type { WhereTheRunWorks } from './brief'
 import type { BoardConfig } from './board-config'
 import { ticketsThatCameDue } from './human-answers'
 import { wasCutOffHere } from './interrupted-work'
 import { effortLevelOf, fallbackCategoryOf, isClaudeAlias, resolveRoute } from './routing'
 import type { ClaudeAlias, EffortLevel, Providers, Route } from './routing'
+import { failedWorktreeNote, fellBackLogPart, hasFailed, isMade, madeWorktreeLogPart, madeWorktreeNotice } from './linked-worktree-root'
+import type { OwnWorktree } from './linked-worktree-root'
 import { namesARepository, noGitAnswerNote } from './own-worktree'
 import { isUnderPlanWaitingForYes, PLAN_WAITS_FOR_YES, storiesWaitingForYes } from './proposed-tickets'
 import type { WithoutGit } from './own-worktree'
@@ -65,19 +68,26 @@ const shortDescription = (ticket: Ticket): string => `${ticket.id} ${ticket.titl
 
 // When the ticket's own category has no route, the tag carries the one it runs on, so the spawn hook routes and
 // records it the same way. The ref leads, as a workflow stage's does, because only a leading ref routes.
-type BriefParts = { story?: Story; delivery?: string; resume?: ResumeFacts; noGitFolder?: string; branchToMerge?: string }
+type BriefParts = { story?: Story; delivery?: string; resume?: ResumeFacts; noGitFolder?: string; branchToMerge?: string; ownWorktree?: OwnWorktree }
 
 const isIsolatedOn = (route: Route, config: BoardConfig): boolean => route.role === 'worker' && config.settings.worktrees
 
+const hasNoHostWorktree = (parts: BriefParts): boolean => parts.noGitFolder !== undefined || parts.ownWorktree !== undefined
+
+// A run whose worktree Sidequest could not make works in the main checkout, as with worktrees false.
+const worksInAWorktree = (route: Route, config: BoardConfig, parts: BriefParts): boolean => isIsolatedOn(route, config) && !hasFailed(parts.ownWorktree)
+
+const placeOf = (parts: BriefParts): WhereTheRunWorks => ({ noGitFolder: parts.noGitFolder, ...(isMade(parts.ownWorktree) ? { madeWorktree: parts.ownWorktree.made } : {}) })
+
 const briefTextFor = (ticket: Ticket, route: Route, config: BoardConfig, parts: BriefParts): string =>
-  briefFor(ticket, parts.story, parts.delivery, { config, isIsolated: isIsolatedOn(route, config), branchToMerge: parts.branchToMerge }, parts.resume, parts.noGitFolder)
+  briefFor(ticket, parts.story, parts.delivery, { config, isIsolated: worksInAWorktree(route, config, parts), branchToMerge: parts.branchToMerge }, parts.resume, placeOf(parts))
 
 const promptFor = (ticket: Ticket, route: Route, brief: string): string =>
   route.category === ticket.category ? brief : `${ticket.id} [route:${route.category}] ${brief}`
 
 export const agentCallFor = (ticket: Ticket, route: Route, config: BoardConfig, parts: BriefParts = {}): AgentCall => {
   const effort = effortLevelOf(route.effort)
-  const isIsolated = isIsolatedOn(route, config) && parts.noGitFolder === undefined
+  const isIsolated = isIsolatedOn(route, config) && !hasNoHostWorktree(parts)
 
   return {
     subagent_type: `sidequest:${route.role}`,
@@ -119,6 +129,7 @@ type StartRequest = {
   isAlongside: boolean
   resume?: ResumeFacts
   withoutGit?: WithoutGit
+  ownWorktree?: OwnWorktree
   branchToMerge?: string
   repeat?: RepeatStart
   lastAgentNotBack?: string
@@ -132,9 +143,15 @@ type StartRequest = {
 const repeatLogPart = (repeat: RepeatStart | undefined): string | undefined =>
   repeat === undefined || repeat.neverBecameAnAgent ? undefined : `repeat start${repeat.startedAt === undefined ? '' : `, already started ${repeat.startedAt}`}`
 
+const ownWorktreeLogPart = (own: OwnWorktree | undefined): string | undefined => {
+  if (isMade(own)) return madeWorktreeLogPart(own.made)
+
+  return hasFailed(own) ? fellBackLogPart(own.failure) : undefined
+}
+
 const startLogLine = (request: StartRequest, held: readonly HeldThing[]): string => {
   const { route, categoryReason } = request.start
-  const parts = [`started ${route.role} ${route.model}/${route.effort}`, route.reason, categoryReason, repeatLogPart(request.repeat), ...alongsidePart(held)]
+  const parts = [`started ${route.role} ${route.model}/${route.effort}`, route.reason, categoryReason, repeatLogPart(request.repeat), ownWorktreeLogPart(request.ownWorktree), ...alongsidePart(held)]
   const routed = parts.filter(part => part !== undefined).join('. ')
 
   return request.delivery ? `${routed}. delivery ${JSON.stringify(oneLine(request.delivery))}` : routed
@@ -210,8 +227,18 @@ const notStartedFromItsBranchNote = (ticket: Ticket, checkedOutBranch: string | 
 const withoutGitNote = (ticket: Ticket, withoutGit: WithoutGit | undefined): string[] =>
   withoutGit === undefined ? [] : [noGitAnswerNote(namesARepository(ticket, withoutGit.repositoryFolders))]
 
+const failedWorktreeNoteOf = (own: OwnWorktree | undefined): string[] => (hasFailed(own) ? [failedWorktreeNote(own.failure)] : [])
+
 const startLeadOf = (ticket: Ticket, files: BoardFiles, request: StartRequest): string =>
-  [...reopenedNote(ticket), ...parkedNote(ticket), ...blockerNote(ticket, files), ...notStartedFromItsBranchNote(ticket, files.checkedOutBranch), leadOf(ticket, request), ...withoutGitNote(ticket, request.withoutGit)].join(' ')
+  [
+    ...reopenedNote(ticket),
+    ...parkedNote(ticket),
+    ...blockerNote(ticket, files),
+    ...notStartedFromItsBranchNote(ticket, files.checkedOutBranch),
+    leadOf(ticket, request),
+    ...withoutGitNote(ticket, request.withoutGit),
+    ...failedWorktreeNoteOf(request.ownWorktree),
+  ].join(' ')
 
 const withoutLastStartLine = (ticket: Ticket): Ticket => {
   const at = ticket.log.map(logTextOf).findLastIndex(text => text.startsWith('started '))
@@ -226,9 +253,9 @@ const loggedStart = (ticket: Ticket, stamp: string, request: StartRequest, held:
 }
 
 const startedResult = (ticket: Ticket, files: BoardFiles, stamp: string, request: StartRequest, held: readonly HeldThing[]): TicketToolResult => {
-  const { start, delivery, resume, withoutGit } = request
+  const { start, delivery, resume, withoutGit, ownWorktree } = request
   const story = files.stories.find(one => one.id === ticket.story)
-  const parts = { story, delivery, resume, noGitFolder: withoutGit?.folder, branchToMerge: request.branchToMerge }
+  const parts = { story, delivery, resume, noGitFolder: withoutGit?.folder, branchToMerge: request.branchToMerge, ownWorktree }
   const call = agentCallFor(ticket, start.route, files.config, parts)
   const started = loggedStart(ticket, stamp, request, held)
   const modelNote = call.model ? '' : `\nThe routing hook sets model ${start.route.model} from the ticket ref in the prompt.`
@@ -243,6 +270,7 @@ const startedResult = (ticket: Ticket, files: BoardFiles, stamp: string, request
     conflictPairs: sameKey.pairs,
     ...briefFileOf(ticket, start.route, files, request, parts),
     ...(call.isolation === 'worktree' ? { madeWorktree: true } : {}),
+    ...(isMade(ownWorktree) ? { madeWorktreeNotice: madeWorktreeNotice(ownWorktree.made) } : {}),
   }
 }
 
@@ -283,6 +311,8 @@ export type StartFacts = {
   // The id of the ticket's last agent when the views read it as running in another session.
   agentRunningElsewhere?: string
   withoutGit?: WithoutGit
+  // Present only when the project's .claude/worktrees is a link: the worktree Sidequest made, or why it could not.
+  ownWorktree?: OwnWorktree
   hasRemote?: boolean
 }
 
@@ -320,6 +350,7 @@ const startRequestOf = (input: JsonRecord, start: StartRoute, facts: StartFacts,
   isAlongside: isAlongsideIn(input),
   resume: facts.resume,
   withoutGit: facts.withoutGit,
+  ownWorktree: facts.ownWorktree,
   branchToMerge: facts.hasRemote === true ? files.checkedOutBranch : undefined,
   saidPairs: facts.saidPairs ?? NO_PAIRS_SAID,
   othersOnIt: facts.othersOnIt ?? NOBODY_ELSE_ON_THE_KEY,
@@ -348,6 +379,10 @@ export const startTicket = (
 
   return startOrAnswerHeld(ticket, files, stamp, startRequestOf(input, start, facts, reviewRouteOf(resolveRoute('review', files.config, providers)), ticket, files))
 }
+
+// Pure, so a start can ask before it makes anything: would this start, as the board stands, ask the host for a worktree?
+export const asksTheHostForAWorktree = (input: JsonRecord, files: BoardFiles, providers: Providers, facts: StartFacts): boolean =>
+  startTicket(input, files, providers, '', facts).madeWorktree === true
 
 // finish takes what it is given: a number, a list or a text all read as the text the log holds.
 const looseTextOf = (value: unknown): string | undefined => {

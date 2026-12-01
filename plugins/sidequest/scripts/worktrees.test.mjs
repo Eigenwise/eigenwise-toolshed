@@ -3,7 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -935,6 +935,122 @@ describe("--branch narrows the verdict and the removal to one ticket's run", () 
     const main = runScript(repository.main, "--remove-safe", "--branch=main");
     assert.deepEqual([main.worktrees, main.branches], [[], []]);
     assert.equal(branchNames().includes("main"), true);
+  });
+});
+
+// The start line the board writes when it makes a run's worktree itself.
+function recordMadeWorktrees(main, folders) {
+  const ticketsFolder = join(main, ".sidequest", "tickets");
+  mkdirSync(ticketsFolder, { recursive: true });
+  folders.forEach((folder, index) => {
+    const line = `2026-11-20T10:02Z started worker sonnet/high. worktree made by Sidequest at ${folder.replaceAll("\\", "/")} on branch worktree-${basename(folder)}`;
+    writeFileSync(join(ticketsFolder, `PA-${index + 1}.md`), `---
+id: PA-${index + 1}
+---
+
+## Log
+- ${line}
+`);
+  });
+}
+
+// Public issue 898: with .claude/worktrees a link the host makes no worktree, so the board makes one under the link's
+// target, named sidequest-<ticket>-<id> on worktree-sidequest-<ticket>-<id>.
+describe("a worktree Sidequest made under a linked worktree folder", () => {
+  let repository;
+  let folders;
+
+  before(() => {
+    repository = makeScratchRepository();
+    const { scratch, main } = repository;
+    const secondVolume = join(scratch, "second-volume");
+    mkdirSync(secondVolume);
+    mkdirSync(join(main, ".claude"));
+    symlinkSync(secondVolume, join(main, ".claude", "worktrees"), "junction");
+    folders = {
+      finished: addWorktree(main, join(secondVolume, "sidequest-pa-1-a1b2c3"), "worktree-sidequest-pa-1-a1b2c3"),
+      withWork: addWorktree(main, join(secondVolume, "sidequest-pa-2-d4e5f6"), "worktree-sidequest-pa-2-d4e5f6"),
+      persons: addWorktree(main, join(secondVolume, "sidequest-notes"), "notes"),
+    };
+    writeFileSync(join(folders.withWork, "draft.txt"), "not committed\n");
+    recordMadeWorktrees(main, [folders.finished, folders.withWork]);
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  const branchNames = () => git(repository.main, "branch", "--format=%(refname:short)").split("\n");
+
+  test("it reads as a run's worktree, and a folder a person named the same way on their own branch stays theirs", () => {
+    const named = Object.fromEntries(runScript(repository.main).worktrees.map((worktree) => [worktree.branch, worktree.isNamedByAPerson]));
+    assert.deepEqual(named, { "worktree-sidequest-pa-1-a1b2c3": false, "worktree-sidequest-pa-2-d4e5f6": false, notes: true });
+  });
+
+  test("a drop or landing removes a clean one with its branch, unasked, and keeps one with uncommitted work", () => {
+    const finished = runScript(repository.main, "--remove-safe", "--unasked", "--branch=worktree-sidequest-pa-1-a1b2c3", `--worktree=${folders.finished}`);
+    assert.deepEqual(finished.removals.map((removal) => [removal.isRemoved, removal.branchDeletion.isDeleted]), [[true, true]]);
+    assert.equal(existsSync(folders.finished), false);
+    assert.equal(branchNames().includes("worktree-sidequest-pa-1-a1b2c3"), false);
+
+    const withWork = runScript(repository.main, "--remove-safe", "--unasked", "--branch=worktree-sidequest-pa-2-d4e5f6", `--worktree=${folders.withWork}`);
+    assert.deepEqual(withWork.worktrees.map((worktree) => worktree.reasons), [["it has uncommitted or untracked files"]]);
+    assert.deepEqual(withWork.removals, []);
+    assert.equal(existsSync(folders.withWork), true);
+  });
+});
+
+// Seen in review: a clean worktree a person made at sidequest-notes, and a merged branch worktree-sidequest-personal-merged
+// with no worktree, both went with a plain --remove-safe, because the name alone said the plugin made them.
+describe("a worktree or branch a person named like the plugin's is theirs for any name", () => {
+  let repository;
+  let folders;
+  let boardElsewhere;
+
+  before(() => {
+    repository = makeScratchRepository();
+    const { scratch, main } = repository;
+    folders = {
+      detached: join(scratch, "sidequest-notes"),
+      onItsBranch: addWorktree(main, join(scratch, "sidequest-mine-1a2b3c"), "worktree-sidequest-mine-1a2b3c"),
+      recorded: addWorktree(main, join(scratch, "sidequest-pa-1-a1b2c3"), "worktree-sidequest-pa-1-a1b2c3"),
+      recordedOnABoardElsewhere: addWorktree(main, join(scratch, "sidequest-pa-9-f9e8d7"), "worktree-sidequest-pa-9-f9e8d7"),
+    };
+    boardElsewhere = join(scratch, "board-elsewhere");
+    recordMadeWorktrees(boardElsewhere, [folders.recordedOnABoardElsewhere]);
+    git(main, "worktree", "add", "-q", "--detach", folders.detached);
+    git(main, "branch", "worktree-sidequest-personal-merged");
+    recordMadeWorktrees(main, [folders.recorded]);
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  const branchNames = () => git(repository.main, "branch", "--format=%(refname:short)").split("\n");
+
+  test("a plain --remove-safe removes only the worktree the board recorded making, with its branch", () => {
+    const answer = runScript(repository.main, "--remove-safe");
+
+    assert.deepEqual(answer.removals.map((removal) => removal.path), [folders.recorded]);
+    assert.equal(existsSync(folders.detached), true);
+    assert.equal(existsSync(folders.onItsBranch), true);
+    assert.equal(existsSync(folders.recorded), false);
+  });
+
+  test("the branches a person made stay, and a branch with no worktree is not listed as the plugin's", () => {
+    const answer = runScript(repository.main, "--remove-safe");
+
+    assert.deepEqual(answer.branchRemovals, []);
+    assert.equal(answer.branches.length, 0);
+    assert.ok(branchNames().includes("worktree-sidequest-personal-merged"));
+    assert.ok(branchNames().includes("worktree-sidequest-mine-1a2b3c"));
+    assert.equal(branchNames().includes("worktree-sidequest-pa-1-a1b2c3"), false);
+  });
+
+  test("a board kept in another folder is read when the call names it with --board", () => {
+    assert.equal(existsSync(folders.recordedOnABoardElsewhere), true);
+
+    const answer = runScript(repository.main, "--remove-safe", `--board=${boardElsewhere}`);
+
+    assert.deepEqual(answer.removals.map((removal) => removal.path), [folders.recordedOnABoardElsewhere]);
+    assert.equal(existsSync(folders.detached), true);
   });
 });
 

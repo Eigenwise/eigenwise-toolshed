@@ -1,5 +1,7 @@
 import type { BoardConfig, SharedThing } from './board-config'
 import { buildOnEarlierWorkSection } from './build-on-earlier-work'
+import { madeWorktreeSection } from './linked-worktree-root'
+import type { MadeWorktree } from './linked-worktree-root'
 import { ownWorktreeSection } from './own-worktree'
 import { earlierRunOf, earlierRunSection, humanAnswersSection } from './earlier-run'
 import { resumeSection } from './resume-facts'
@@ -113,11 +115,19 @@ const doneWhenSection = (ticket: Ticket): string => {
 // 0.42.4 split off when a session wrote `## Approach` inside a field. Seen twice: a worker's brief came without the approach.
 const sectionsWithNoField = (ticket: Ticket): string[] => ticket.otherSections.map(section => `## ${section.heading}\n${section.text}`)
 
-export const briefFor = (ticket: Ticket, story?: Story, delivery?: string, sharedRun?: SharedRun, resume?: ResumeFacts, noGitFolder?: string): string =>
+// Where a run works when the host makes it no worktree: a board folder with no git, or a worktree Sidequest made.
+export type WhereTheRunWorks = { noGitFolder?: string; madeWorktree?: MadeWorktree }
+
+const placeSections = (place: WhereTheRunWorks): string[] => [
+  ...(place.noGitFolder === undefined ? [] : ownWorktreeSection(place.noGitFolder)),
+  ...(place.madeWorktree === undefined ? [] : madeWorktreeSection(place.madeWorktree)),
+]
+
+export const briefFor = (ticket: Ticket, story?: Story, delivery?: string, sharedRun?: SharedRun, resume?: ResumeFacts, place: WhereTheRunWorks = {}): string =>
   [
     ticketRefLine(ticket),
-    ...(noGitFolder === undefined ? [] : ownWorktreeSection(noGitFolder)),
-    ...buildOnEarlierWorkSection(ticket, sharedRun?.isIsolated === true && noGitFolder === undefined, sharedRun?.branchToMerge),
+    ...placeSections(place),
+    ...buildOnEarlierWorkSection(ticket, sharedRun?.isIsolated === true && place.noGitFolder === undefined, sharedRun?.branchToMerge),
     ...storySections(story, ticket),
     `## What\n${ticket.what || '(not written yet)'}`,
     doneWhenSection(ticket),

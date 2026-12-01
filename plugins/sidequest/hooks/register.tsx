@@ -31,9 +31,11 @@ import {
   spawnOnTicketOf,
   spawnRouteFor,
 } from './routing'
-import type { EffortLevel, SpawnRoute, SpawnShape } from './routing'
+import type { EffortLevel, Providers, SpawnRoute, SpawnShape } from './routing'
+import { madeWorktreeName, makeWorktreeUnderLink, worktreeRootLinkOf } from './linked-worktree-root'
+import type { OwnWorktree } from './linked-worktree-root'
 import { withoutGitFor } from './repository-folders'
-import { finishTicket, startTicket } from './run-tools'
+import { asksTheHostForAWorktree, finishTicket, startTicket } from './run-tools'
 import type { StartFacts } from './run-tools'
 import { createdThisSession, currentTurnWords, noteSessionStart, rememberCreatedTickets, tellPersonOfUnaskedStarts } from './register-whose-words'
 import { boardIdsOf, EARLIER_BOARD_IDS } from './board-ids'
@@ -210,7 +212,7 @@ const answerAfterWrite = async ($: EngineInterface, location: BoardLocation, wri
   handOnPathToPlace(storyThatReachedDisk(decision.storyGivenAPath, saved))
   const removals = await removeSafeLeftovers($, decision.leftovers ?? [])
   const briefWords = await keepBriefFile($, location, decision.briefFile)
-  const worktreeWords = await worktreeFolderWords($, location, decision)
+  const worktreeWords = [...(await worktreeFolderWords($, location, decision)), ...sayOnce(MADE_WORKTREE_NOTICE, decision.madeWorktreeNotice)]
   const brokenBoardJson = sayOnce(BOARD_JSON_ON_WRITE, brokenBoardJsonNotice(files))
   const otherBoard = await otherBoardWords($, location, decision)
   const answer = withNotice(toolResultOf(answerLeavingOut(decision, saved.notWritten)), saved.newBoardNotice)
@@ -253,6 +255,25 @@ async function startFactsFor($: EngineInterface, location: BoardLocation, files:
   return { resume, saidPairs: conflictPairsSaid(), othersOnIt, briefPath: briefPathOf(location, id ?? ''), ...runFacts, withoutGit, hasRemote: isRemoteKnown }
 }
 
+// The look is one stat with no process. Only a start that would ask the host for a worktree under a linked
+// .claude/worktrees makes one, with one git call; anything that throws leaves the start as it was.
+async function ownWorktreeFor($: EngineInterface, location: BoardLocation, files: BoardFiles, input: JsonRecord, providers: Providers, facts: StartFacts): Promise<OwnWorktree | undefined> {
+  if (location.gitCommonDir === undefined) return undefined
+  const link = await worktreeRootLinkOf($, location.root)
+  if (link === undefined || !asksTheHostForAWorktree(input, files, providers, facts)) return undefined
+
+  return makeWorktreeUnderLink($, location.root, link, madeWorktreeName(textOf(input, 'id') ?? '', await $.clock.now()))
+}
+
+async function startFactsWithOwnWorktree($: EngineInterface, location: BoardLocation, files: BoardFiles, input: JsonRecord, providers: Providers): Promise<StartFacts> {
+  const facts = await startFactsFor($, location, files, input)
+  const ownWorktree = await ownWorktreeFor($, location, files, input, providers, facts).catch(() => undefined)
+
+  return ownWorktree === undefined ? facts : { ...facts, ownWorktree }
+}
+
+const MADE_WORKTREE_NOTICE = 'a worktree Sidequest made under a linked worktree folder'
+
 // Seen on 2026-11-22: after the first worker, git status in the main checkout listed the folder its worktree is in,
 // so a git add -A would stage a nested checkout. Only a start that asked for a worktree touches the exclude file.
 async function worktreeFolderWords($: EngineInterface, location: BoardLocation, decision: RecordedOutcome): Promise<string[]> {
@@ -268,7 +289,7 @@ const startOnBoard = async ($: EngineInterface, input: JsonRecord): Promise<Tool
   return queueBoardWrite(async () => {
     const location = await boardLocation($)
     const firstRead = await readBoardForWrite($, location)
-    const facts = await startFactsFor($, location, firstRead.files, input)
+    const facts = await startFactsWithOwnWorktree($, location, firstRead.files, input, providers)
 
     return writeBoardFrom($, location, firstRead, (files, stamp) => startTicket(input, files, providers, stamp, facts))
   })
