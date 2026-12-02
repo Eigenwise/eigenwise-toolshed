@@ -1,10 +1,10 @@
-import type { DecisionAnswer, PlanForm, ProposedTicketAnswer, StoryDetail, TicketForm } from '../../types'
+import type { DecisionAnswer, PlanForm, StoryDetail, TicketForm } from '../../types'
 import { answerToDecision } from '../decisions-for-you'
 import { sentenceEnd } from '../human-answers'
 import { oneLine } from '../tickets'
 
 export const NO_TICKET_FORM: TicketForm = { id: '', picked: '', ticked: [], typed: '', remarkSent: '' }
-export const NO_PLAN_FORM: PlanForm = { id: '', answers: [], ticketAnswers: [], typed: '', remarkSent: '' }
+export const NO_PLAN_FORM: PlanForm = { id: '', answers: [], typed: '', remarkSent: '' }
 
 // A form left from another ticket or plan starts over, so a pick never carries to the wrong question.
 export const ticketFormFor = (form: TicketForm, id: string): TicketForm => (form.id === id ? form : { ...NO_TICKET_FORM, id })
@@ -47,7 +47,13 @@ const withDecisionAnswer = (form: PlanForm, id: string, decision: number, change
 
 // `option` is null when the person picks none of the options and answers in their own words alone.
 export const withDecisionOptionPicked = (form: PlanForm, id: string, decision: number, option: number | null): PlanForm =>
-  withDecisionAnswer(form, id, decision, { option })
+  withDecisionAnswer(form, id, decision, { option, isOptionPicked: true })
+
+export const isPickedIn = (form: PlanForm, decision: number, option: number | null): boolean => {
+  const answer = decisionAnswerIn(form, decision)
+
+  return answer.isOptionPicked && answer.option === option
+}
 
 export const withDecisionWordsTyped = (form: PlanForm, id: string, decision: number, typed: string): PlanForm =>
   withDecisionAnswer(form, id, decision, wordsAfterTyping(decisionAnswerIn(planFormFor(form, id), decision), typed))
@@ -58,32 +64,9 @@ export const withDecisionWordsKept = (form: PlanForm, id: string, decision: numb
 export const keptWordsLine = (words: string, carriedBy: string): string =>
   `Kept for ${carriedBy}: "${words}". Type above to change it, or type and erase to drop it.`
 
-export const proposedTicketAnswerIn = (form: PlanForm, ticket: string): ProposedTicketAnswer =>
-  form.ticketAnswers.find(answer => answer.ticket === ticket) ?? { ticket, isDropped: false, words: '', areWordsKept: false }
-
-const withProposedTicketAnswer = (form: PlanForm, id: string, ticket: string, change: Partial<Omit<ProposedTicketAnswer, 'ticket'>>): PlanForm => {
-  const current = planFormFor(form, id)
-  const changed = { ...proposedTicketAnswerIn(current, ticket), ...change }
-
-  return { ...current, ticketAnswers: [...current.ticketAnswers.filter(answer => answer.ticket !== ticket), changed] }
-}
-
-// A pick the person can take back: nothing is dropped until the yes or the correction goes out.
-export const withProposedTicketDropToggled = (form: PlanForm, id: string, ticket: string): PlanForm =>
-  withProposedTicketAnswer(form, id, ticket, { isDropped: !proposedTicketAnswerIn(planFormFor(form, id), ticket).isDropped })
-
-export const withProposedTicketWordsTyped = (form: PlanForm, id: string, ticket: string, typed: string): PlanForm =>
-  withProposedTicketAnswer(form, id, ticket, wordsAfterTyping(proposedTicketAnswerIn(planFormFor(form, id), ticket), typed))
-
-export const withProposedTicketWordsKept = (form: PlanForm, id: string, ticket: string, typed: string): PlanForm =>
-  withProposedTicketAnswer(form, id, ticket, wordsAfterEnter(proposedTicketAnswerIn(planFormFor(form, id), ticket), typed))
-
-export const isEveryProposedTicketDropped = (form: PlanForm, tickets: readonly string[]): boolean =>
-  tickets.length > 0 && tickets.every(ticket => proposedTicketAnswerIn(form, ticket).isDropped)
-
 // Each Send empties what it carried and keeps the rest for the press that carries it: the decisions' Send carries the
-// picks and the plan's words, the correction what was said on each ticket and the plan's words.
-export const formAfterDecisionsSent = (form: PlanForm): PlanForm => ({ ...NO_PLAN_FORM, id: form.id, ticketAnswers: form.ticketAnswers })
+// picks and the plan's words, the correction the plan's words.
+export const formAfterDecisionsSent = (form: PlanForm): PlanForm => ({ ...NO_PLAN_FORM, id: form.id })
 
 export const formAfterCorrectionSent = (form: PlanForm): PlanForm => ({ ...NO_PLAN_FORM, id: form.id, answers: form.answers })
 

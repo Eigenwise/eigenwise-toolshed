@@ -120,6 +120,7 @@ const cardOf = (ticket: Ticket, { tickets, config, interrupted, agentWrites, pie
     id: ticket.id,
     title: ticket.title,
     status: ticket.status,
+    kind: ticket.kind,
     category: ticket.category,
     updated: ticket.updated,
     ...(isReturnedNotRecorded(ticket) ? { isReturnedNotRecorded: true } : {}),

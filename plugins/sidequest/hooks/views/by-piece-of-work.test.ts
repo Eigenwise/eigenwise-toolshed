@@ -72,6 +72,9 @@ test('across three pieces of work the pane draws one block per piece, the touche
   expect(paneLinesAsText(lines)).toBe(
     [
       'Now',
+      '  PAY-57 Export the ledger as CSV: 1 of 3 built',
+      '  Tidy the settings page: 1 of 3 built',
+      '  PAY-41 Refunds can be partial: 1 of 3 built',
       '  PAY-57: Stream the rows  sonnet',
       '',
       'Being checked',
@@ -105,13 +108,15 @@ test('a board with one story draws its pane and its band as before, with the tra
   const cardsAsBefore = boardCards(ONE_STORY, DEFAULT_BOARD_CONFIG)
   const pane = paneLinesAsText(boardPaneLines({ ...contentOf(cards, ONE_STORY_TOUCHED), running: [] }))
 
-  expect(pane).toBe(paneLinesAsText(boardPaneLines({ ...contentOf(cardsAsBefore, ONE_STORY_TOUCHED), running: [] })))
+  // Only the story's progress bar is new: with no story behind the tickets there is no plan to measure.
+  expect(pane.replace('\n  PAY-41 Refunds can be partial: 1 of 3 built', '')).toBe(paneLinesAsText(boardPaneLines({ ...contentOf(cardsAsBefore, ONE_STORY_TOUCHED), running: [] })))
   expect(pane).toBe(
     [
       'Waits on you',
       '  PAY-41 LA-2 Show the remaining amount in red?  recommended: Yes',
       '',
       'Nothing is running.',
+      '  PAY-41 Refunds can be partial: 1 of 3 built',
       '',
       'Being checked',
       '  PAY-41 LA-5 Refund twice on one payment',
@@ -183,6 +188,8 @@ test('under a heading a pane row shows the key, branch and pull request the head
   expect(paneLinesAsText(lines)).toBe(
     [
       'Nothing is running.',
+      '  PAY-41 Refunds can be partial: 0 of 3 built',
+      '  Tidy the settings page: 0 of 2 built',
       '',
       'PAY-41 Refunds can be partial',
       '  waits on you: Round to cents?  recommended: Yes  LA-1, branch refunds',

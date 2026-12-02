@@ -18,8 +18,8 @@ const COMPACTION_PROMPT = /^\s*Below is a conversation log from a Claude Code co
 // A prompt that opens with a markup tag is the harness talking: a slash-command wrapper, piped command output, an injected line.
 // Taking one as the opening ask would report "/clear" back as what the person wanted.
 const HARNESS_PROMPT = /^\s*(?:<[a-z][a-z-]*>|Below is a conversation log from a Claude Code coding session\.)/i;
-const HARNESS_BLOCK_START = /^\s*<(?:agent-message|command-message|command-name|local-command(?:-caveat|-stdout)?|system-reminder|task-(?:notification|progress|result))\b/i;
-const HARNESS_BLOCK_OPEN = /^\s*<(agent-message|command-message|command-name|local-command(?:-caveat|-stdout)?|system-reminder|task-(?:notification|progress|result))\b[^>]*>/i;
+const HARNESS_BLOCK_START = /^\s*<(?:agent-message|command-message|command-name|cross-session-message|local-command(?:-caveat|-stdout)?|system-reminder|task-(?:notification|progress|result)|teammate-message)\b/i;
+const HARNESS_BLOCK_OPEN = /^\s*<(agent-message|command-message|command-name|cross-session-message|local-command(?:-caveat|-stdout)?|system-reminder|task-(?:notification|progress|result)|teammate-message)\b[^>]*>/i;
 
 const CORRECTION_THEMES = [
   ['commit/git', /\b(?:commit(?:s|ted|ting)?|push(?:es|ed|ing)?|branch(?:es|ed|ing)?|merg(?:e|es|ed|ing)|rebas(?:e|es|ed|ing)|git)\b/],

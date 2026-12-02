@@ -25,7 +25,7 @@ Read `settings.checks` first (`mcp__sidequest__board` view `routing`). A ticket 
 
 ## How it gets delivered
 
-Asked once per story, in the last grill round; when an earlier story file recorded an answer, recommend that one. Record the answer as a decision.
+Asked once per story, in the last round of questions; when an earlier story file recorded an answer, recommend that one. Record the answer as a decision.
 
 - **In checkpoints**: thin slices they look at as each one lands. Propose the slices that fit this work, for example the screens and the flow on dummy data first, the real logic once they approve that.
 - **All at once**: build the whole thing, they look at the finished result.

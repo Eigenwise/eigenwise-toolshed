@@ -55,7 +55,7 @@ test('the chat block counts the decisions, gives each the question and its lette
       '   - A. Recommended: a failed upload is retried twice',
       '   - B. A unit test alone never sees the real queue.',
       '',
-      'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes all three recommended answers. The reasoning for each is in the plan on the board (/board opens it).',
+      'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes all three recommended answers. "You decide" takes the recommended answer for everything still open and ends the questions. The reasoning for each is in the plan on the board (/board opens it).',
     ].join('\n'),
   )
   expect(chatBlockOf(QUESTIONS.slice(0, 1))).toMatch(/^One decision for you\n[\s\S]*yes takes the recommended answer\./)
@@ -125,7 +125,7 @@ test('a decision the session gave three options draws each lettered, A the recom
     '   - C. `provider: third`: the best scores on the sample. Costs: twice the price per page.',
   ])
   expect(chatBlockOf([PROVIDER_QUESTION]).split('\n').at(-1)).toBe(
-    'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes the recommended answer. The reasoning for each is in the plan on the board (/board opens it).',
+    'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes the recommended answer. "You decide" takes the recommended answer for everything still open and ends the questions. The reasoning for each is in the plan on the board (/board opens it).',
   )
 })
 

@@ -166,10 +166,10 @@ test('with several due, one is named: the session hears of one thing', () => {
 
 const typed = (text: string) => ({ text, origin: { kind: 'composer' as const } })
 
-test('the person typing, sending from the phone or through the SDK carries the line, and nobody else does', () => {
+test('the person typing or sending from the phone carries the line, and nobody else does, a run through the SDK included', () => {
   expect(isPersonsOwnWords(typed('what is next'))).toBe(true)
   expect(isPersonsOwnWords({ text: 'from the phone', origin: { kind: 'bridge' } })).toBe(true)
-  expect(isPersonsOwnWords({ text: 'from the desktop app', origin: { kind: 'sdk' } })).toBe(true)
+  expect(isPersonsOwnWords({ text: 'a headless run', origin: { kind: 'sdk' } })).toBe(false)
   expect(isPersonsOwnWords({ text: 'done', origin: { kind: 'task-notification' } })).toBe(false)
   expect(isPersonsOwnWords({ text: 'hello', origin: { kind: 'peer' } })).toBe(false)
   expect(isPersonsOwnWords({ ...typed('hidden'), isMeta: true })).toBe(false)

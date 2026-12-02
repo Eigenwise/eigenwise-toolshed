@@ -323,7 +323,7 @@ export const TICKET_TOOL: ToolSpec = {
                 "For story and patch on a story: true at the playback, in the call that files the plan's tickets under this story. Until the yes they are proposed: never started, counted or listed as open work, shown in the plan view as Proposed tickets with Yes, build it, and the reply ends with what to say in the chat (a pointer when the board pane is placed, else the ticket blocks for the whole playback). Patch the tickets for a correction. false on the person's yes, which makes them live; stop with the story parks them and clears it.",
             },
             forYou: FOR_YOU_FIELD,
-            text: { type: 'string', description: 'For note: the line to append to the ticket log. One line. A note starting settled: after a finish closes what that finish left open; a note starting read: says a return the board recorded by itself was read.' },
+            text: { type: 'string', description: 'For note: the line to append to the ticket log. One line. A note starting settled: after a finish closes what that finish left open; a note starting read: says a return the board recorded by itself was read. The review pass: or review skipped: note that makes every build ticket of a story of several back and reviewed says, once per story, that the three reviews of its whole change are due.' },
           },
           required: ['op'],
         },

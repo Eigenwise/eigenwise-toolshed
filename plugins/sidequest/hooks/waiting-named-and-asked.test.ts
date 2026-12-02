@@ -192,7 +192,7 @@ test('words that already end a sentence get no second full stop, and an inner qu
 
 test('words alone at a playback are a correction in the story, the session\'s line and the waiting view, never the yes', () => {
   const playback = planWith([], { awaitsYes: true })
-  const corrected = correctedAtThePlayback(playback, { proposed: [], ticketAnswers: [], decisionAnswers: [], typed: 'ok' }, STAMP)
+  const corrected = correctedAtThePlayback(playback, { proposed: [], decisionAnswers: [], typed: 'ok' }, STAMP)
   const said = saidAboutStory(playback, 'ok', STAMP)
   const leftWithBareWords = { ...playback, playbackAnswerSent: 'ok' }
 
@@ -206,7 +206,7 @@ test('words alone at a playback are a correction in the story, the session\'s li
 
 test('a correction at a playback with decisions open says it answers none of them', () => {
   const playback = planWith(TWO_DECISIONS, { awaitsYes: true })
-  const corrected = correctedAtThePlayback(playback, { proposed: [], ticketAnswers: [], decisionAnswers: [], typed: 'fewer tickets' }, STAMP)
+  const corrected = correctedAtThePlayback(playback, { proposed: [], decisionAnswers: [], typed: 'fewer tickets' }, STAMP)
 
   expect(corrected?.sessionLine).toBe('My correction on ST-1 (Retries), from the board, not a yes. And: "fewer tickets". The board adds: this answers none of the 2 decisions open on this plan.')
 })

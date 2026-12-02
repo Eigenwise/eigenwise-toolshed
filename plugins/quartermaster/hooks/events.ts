@@ -22,7 +22,8 @@ export type ShellCommandEvent = { kind: 'shell-command'; at: string; session: st
  */
 export type FailureEvent = { kind: 'failure'; at: string; tool: string; signature: string; error?: string }
 export type DenialEvent = { kind: 'denial'; at: string; tool: string; target: string }
-export type TurnEvent = { kind: 'turn'; at: string; durationMs: number; toolCount: number }
+/** `person` is false for a turn the person did not start; a turn written before it existed has none and counts as the person's. */
+export type TurnEvent = { kind: 'turn'; at: string; durationMs: number; toolCount: number; person?: boolean }
 export type SkillEvent = { kind: 'skill'; at: string; skill: string }
 export type CompactionEvent = { kind: 'compaction'; at: string; trigger: string }
 /** The person told Claude it went the wrong way. Only what it was about is kept, never the words. */

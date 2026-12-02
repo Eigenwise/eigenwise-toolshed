@@ -5,6 +5,7 @@ import type { Candidate } from './detectors'
 import type { SensedEvent } from './events'
 import { isSetAsideForNow } from './impressions'
 import type { Impression } from './impressions'
+import { isPersonsTurn } from './person-turn.mjs'
 import type { Proposal, parseProposal } from './proposals'
 import { cutForStatus, proposalInWordsForAModel } from './views/inbox'
 
@@ -133,14 +134,11 @@ export const namedImpression = (notice: ProposalNotice, now: number): Impression
   evidenceCount: notice.evidenceCount,
 })
 
-// The person's own words: typed at the terminal, sent from their phone, or given through the SDK, which is how the
-// desktop app and `claude -p` both submit. Another session's message, a task notification, a schedule or a plugin is
-// not the person. A slash command's own prompt and a prompt the person never saw as typed are left alone too, so the
-// line rides the first prompt Claude answers in words.
-const PERSON_ORIGINS: readonly string[] = ['composer', 'bridge', 'sdk']
-
+// The person's own words: typed at the terminal or sent from their phone. A run through the SDK or `claude -p`, another
+// session's message, a task notification, a schedule or a plugin is not the person. A slash command's own prompt and a
+// prompt the person never saw as typed are left alone too, so the line rides the first prompt Claude answers in words.
 export const isPersonsOwnWords = (prompt: Pick<PromptSubmitInput, 'origin' | 'command' | 'isMeta' | 'text'>): boolean =>
-  PERSON_ORIGINS.includes(prompt.origin.kind) && prompt.command === undefined && prompt.isMeta !== true && prompt.text.trim() !== ''
+  isPersonsTurn(prompt.origin.kind, prompt.text) && prompt.command === undefined && prompt.isMeta !== true && prompt.text.trim() !== ''
 
 /**
  * A session that draws nowhere has nobody to read the answer or open /quartermaster: a plain `claude -p` run. The

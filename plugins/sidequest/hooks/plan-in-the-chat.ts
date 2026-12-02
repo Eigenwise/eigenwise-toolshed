@@ -1,6 +1,6 @@
 import { SHOW_THE_WHOLE_TEXT, sayOnly } from './chat-ending'
 import type { ChatEnding } from './chat-ending'
-import { chatBlockOf, missingOtherCostsLine } from './decisions-for-you'
+import { chatBlockOf, missingOtherCostsLine, YOU_DECIDE_ENDS_THE_QUESTIONS } from './decisions-for-you'
 import type { Story, Ticket } from './tickets'
 import { endingForPlace, READ_IN_THE_CHAT } from './where-plans-show'
 import type { PlanPlace, SessionCan } from './where-plans-show'
@@ -39,7 +39,7 @@ const missingShortVersionNote = (story: Story): string[] =>
   story.inShort.trim() === '' ? [`${story.id} has no inShort (written anyway): patch it with the short version, which the plan view leads with.`] : []
 
 export const pointerLine = (count: number): string =>
-  `The analysis and ${count} ${count === 1 ? 'decision' : 'decisions'} are on the board (/board opens it). Pick there and Send, or type yes to take the recommended ${count === 1 ? 'answer' : 'answers'}.`
+  `The analysis and ${count} ${count === 1 ? 'decision' : 'decisions'} are on the board (/board opens it). Pick there and Send, or type yes to take the recommended ${count === 1 ? 'answer' : 'answers'}. ${YOU_DECIDE_ENDS_THE_QUESTIONS}`
 
 const SAY_ONLY_THE_POINTER = `Above the line below write one sentence on what is asked and one on the way you recommend, and nothing else: no analysis, no options, no decisions. ${sayOnly('three lines at most')}`
 

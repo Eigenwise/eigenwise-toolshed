@@ -56,6 +56,7 @@ import { cameDueNote, nowWaitingNote, waitingAroundWrite } from './waiting-view'
 import type { WaitingAround } from './waiting-view'
 import { planStopNote, planStopOf } from './plan-stop'
 import { turnPhrase } from './whose-words'
+import { isBuildTicket, THREE_REVIEWS_DUE, threeReviewsDueNote } from './whole-change-reviews'
 import type { TurnWords } from './whose-words'
 
 export const OPERATION_NAMES = ['create', 'story', 'patch', 'move', 'note', 'stop', 'drop'] as const
@@ -396,10 +397,9 @@ const repairedPatchFor = (working: Working, ticket: Ticket, patch: TicketPatch):
   return repaired.patch
 }
 
-// A ticket left at the default kind but filed under a category a scout runs is research, not the branch's build work.
 const branchWorkOf = (working: Working, ticket: Ticket): BranchWork => {
   const storyTitle = ticket.story === undefined ? undefined : working.stories.get(ticket.story)?.title
-  const isBuildWork = ticket.kind === 'build' && working.config.categories[ticket.category]?.role !== 'scout'
+  const isBuildWork = isBuildTicket(ticket, working.config)
 
   return storyTitle === undefined ? { isBuildWork } : { isBuildWork, storyTitle }
 }
@@ -600,6 +600,16 @@ const noteTicket = (working: Working, operation: JsonRecord): void => {
   const id = textOr(operation, 'id', '')
   const text = textOr(operation, 'text', '')
   changeTicket(working, id, ticket => appendLogLine(ticket, working.stamp, `note ${text}`), `noted ${id}`)
+  sayOnceThatThreeReviewsAreDue(working, id)
+}
+
+// A review verdict is a note, so a note is where the last build ticket of a story can make the three reviews due.
+const sayOnceThatThreeReviewsAreDue = (working: Working, id: string): void => {
+  const noted = working.tickets.get(id)
+  const dueLine = noted === undefined ? '' : threeReviewsDueNote(noted, [...working.tickets.values()], working.config)
+  if (noted === undefined || dueLine === '') return
+  working.tickets.set(id, appendLogLine(noted, working.stamp, THREE_REVIEWS_DUE))
+  working.notes.push(dueLine)
 }
 
 const parkedByStop = (working: Working, ticket: Ticket): Ticket =>

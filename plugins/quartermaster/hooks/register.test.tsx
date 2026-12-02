@@ -864,7 +864,7 @@ test('a proposal approved after the session started is not named on the next pro
   expect(files.has(IMPRESSIONS)).toBe(false)
 })
 
-test('a prompt from the desktop app gets the line, and a plain -p run that draws nowhere does not', async ($, on) => {
+test('a prompt the person typed in the desktop app gets the line, and a run through the SDK that draws nowhere does not', async ($, on) => {
   const contexts: (readonly string[] | undefined)[] = []
   installedUserSkills = ['deploy-notes', 'commit']
   await startSession($, on, recordingContexts(contexts), seedQuietSkill)
@@ -872,7 +872,7 @@ test('a prompt from the desktop app gets the line, and a plain -p run that draws
   await typePrompt($, 'headless work', { kind: 'sdk' })
   await restartSession($)
   drawnSurfaces = ['desktop']
-  await typePrompt($, 'typed in the desktop app', { kind: 'sdk' })
+  await typePrompt($, 'typed in the desktop app', { kind: 'composer' })
   installedUserSkills = []
 
   expect(contexts).toEqual([undefined, [NAMED_LINE]])

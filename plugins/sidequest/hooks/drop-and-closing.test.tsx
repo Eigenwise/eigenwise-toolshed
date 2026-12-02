@@ -247,6 +247,7 @@ const cardTouched = (number: number, status: string, daysAgo: number): BoardCard
   id: `SQ-${number}`,
   title: `Ticket ${number}`,
   status,
+  kind: 'build',
   category: 'build',
   updated: '2026-11-01',
   lastTouched: new Date(NOW - daysAgo * DAY).toISOString().slice(0, 16).concat('Z'),

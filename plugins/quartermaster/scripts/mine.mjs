@@ -4,6 +4,8 @@
 // never a whole prompt, a command's arguments or a file's text. It makes no network call and writes nothing; what it prints
 // is read by the session that ran it and stays on this machine.
 // Usage: node mine.mjs [project path] [--days 30] [--sessions 40] [--all-projects]
+// --sessions caps sessions, not transcript files: transcripts that repeat each other's records are joined first. Reading stays
+// bounded by a cap on files, FILES_PER_SESSION_LIMIT times the session cap and never fewer than MINIMUM_FILE_LIMIT.
 import { createReadStream, readdirSync, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir, tmpdir } from 'node:os';
@@ -12,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { configDirectoryOf } from './config-directory.mjs';
 import { addSession, createAggregate, summarize } from './mine-aggregate.mjs';
 import { OUTPUT_BUDGET_BYTES, renderWithinBudget } from './mine-bound.mjs';
+import { oneTallyPerSession } from './mine-copies.mjs';
 import { readDecisions } from './mine-decisions.mjs';
 import { commandPrefix, createSessionTally, isUnderRoot, normalizedRoot, readRecord } from './mine-session.mjs';
 
@@ -19,6 +22,8 @@ export { OUTPUT_BUDGET_BYTES, commandPrefix, renderWithinBudget };
 
 export const DEFAULT_DAYS = 30;
 export const DEFAULT_SESSIONS = 40;
+const FILES_PER_SESSION_LIMIT = 5;
+const MINIMUM_FILE_LIMIT = 200;
 const DAY_MS = 86400000;
 const TRANSCRIPT_SUFFIX = '.jsonl';
 
@@ -66,16 +71,23 @@ function transcriptsIn(directory) {
     .filter((transcript) => transcript !== null);
 }
 
-/** The tighter of the day cutoff and the session cap, newest first, and which of the two bound it. */
+export function fileLimitOf(window) {
+  return Math.max(window.sessionLimit * FILES_PER_SESSION_LIMIT, MINIMUM_FILE_LIMIT);
+}
+
+/** The transcript files within the days, newest first, cut to the file cap that keeps the read bounded; the session cap comes after the copies are joined. */
 export function selectTranscripts(directories, nowMs, window) {
   const cutoffMs = nowMs - window.days * DAY_MS;
   const withinDays = directories.flatMap(transcriptsIn)
     .filter((transcript) => transcript.modifiedMs >= cutoffMs)
     .sort((first, second) => second.modifiedMs - first.modifiedMs);
-  return {
-    transcripts: withinDays.slice(0, window.sessionLimit),
-    boundBy: withinDays.length > window.sessionLimit ? 'sessions' : 'days',
-  };
+  const fileLimit = fileLimitOf(window);
+  return { transcripts: withinDays.slice(0, fileLimit), cutByFiles: withinDays.length > fileLimit };
+}
+
+function boundByOf(sessionCount, cutByFiles, window) {
+  if (sessionCount > window.sessionLimit) return 'sessions';
+  return cutByFiles ? 'files' : 'days';
 }
 
 function parseRecord(line) {
@@ -86,8 +98,8 @@ function parseRecord(line) {
   }
 }
 
-async function tallyTranscript(file, excludedRoots, onlyUnderRoot) {
-  const tally = createSessionTally(path.basename(file, TRANSCRIPT_SUFFIX), excludedRoots, onlyUnderRoot);
+async function tallyTranscript(file, excludedRoots, onlyUnderRoot, recordOwners) {
+  const tally = createSessionTally(path.basename(file, TRANSCRIPT_SUFFIX), excludedRoots, onlyUnderRoot, recordOwners);
   try {
     const lines = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
     for await (const line of lines) readRecord(tally, parseRecord(line));
@@ -115,12 +127,17 @@ export async function mine(projectPath, environment, nowMs, options = {}) {
   const window = windowOf(options);
   const slug = projectSlug(projectPath);
   const projectsRoot = path.join(configDirectory(environment), 'projects');
-  const { transcripts, boundBy } = selectTranscripts(transcriptDirectories(projectsRoot, slug, window.allProjects), nowMs, window);
+  const { transcripts, cutByFiles } = selectTranscripts(transcriptDirectories(projectsRoot, slug, window.allProjects), nowMs, window);
   const aggregate = createAggregate();
   const excludedRoots = areaExcludedRoots(projectPath, environment);
   // The project's worktrees sit inside its folder, so one root covers the checkout and every worktree.
   const onlyUnderRoot = window.allProjects ? null : normalizedRoot(path.resolve(projectPath));
-  for (const transcript of transcripts) addSession(aggregate, await tallyTranscript(transcript.file, excludedRoots, onlyUnderRoot));
+  const recordOwners = new Map();
+  const tallies = [];
+  for (const transcript of transcripts) tallies.push(await tallyTranscript(transcript.file, excludedRoots, onlyUnderRoot, recordOwners));
+  const sessions = oneTallyPerSession(tallies);
+  for (const session of sessions.slice(0, window.sessionLimit)) addSession(aggregate, session);
+  const boundBy = boundByOf(sessions.length, cutByFiles, window);
   return { ...summarize(aggregate, slug, { ...window, boundBy }), decisions: readDecisions(path.resolve(projectPath)) };
 }
 
