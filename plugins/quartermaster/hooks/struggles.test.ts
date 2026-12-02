@@ -5,7 +5,8 @@ import { numberedStruggles, themesOf } from './struggle-answers'
 import { parseStruggleCache, readingsToKeep, serializeStruggleCache, trailHash } from './struggle-cache'
 import type { StruggleCache } from './struggle-cache'
 import { THEME_JOINING_SYSTEM } from './struggle-words'
-import { parseTrailsOutput, readStruggles, struggleAnswerText } from './struggles'
+import type { Observation } from './observations'
+import { observationsOfTheLastDays, observedStrugglesOf, parseTrailsOutput, readStruggles, struggleAnswerText } from './struggles'
 import { keptThemes } from './views/struggle-themes'
 import type { ProjectTrails, StruggleReader, StruggleReading, Trail } from './struggles'
 
@@ -24,7 +25,15 @@ const STRUGGLE_REPLY = JSON.stringify({
 
 type FakeReader = StruggleReader & { prompts: string[]; cache: StruggleCache; foldersRead: string[]; mostAtOnce: number }
 
-const fakeReader = (trailsByFolder: Record<string, ProjectTrails>, reply: (prompt: string) => ModelCompleteResult): FakeReader => {
+const joinedAsOne = (prompt: string): ModelCompleteResult =>
+  answered(JSON.stringify({ themes: [{ about: 'Old props syntax.', kind: 'library-or-framework', members: JSON.parse(prompt).struggles.map((struggle: { id: string }) => struggle.id) }] }))
+
+const fakeReader = (
+  trailsByFolder: Record<string, ProjectTrails>,
+  reply: (prompt: string) => ModelCompleteResult,
+  observations: readonly Observation[] = [],
+  join: (prompt: string) => ModelCompleteResult = joinedAsOne,
+): FakeReader => {
   let running = 0
   const reader: FakeReader = {
     prompts: [],
@@ -41,7 +50,7 @@ const fakeReader = (trailsByFolder: Record<string, ProjectTrails>, reply: (promp
       reader.mostAtOnce = Math.max(reader.mostAtOnce, running)
       await Promise.resolve()
       running -= 1
-      if (system === THEME_JOINING_SYSTEM) return answered(JSON.stringify({ themes: [{ about: 'Old props syntax.', kind: 'library-or-framework', members: JSON.parse(prompt).struggles.map((struggle: { id: string }) => struggle.id) }] }))
+      if (system === THEME_JOINING_SYSTEM) return join(prompt)
       reader.prompts.push(prompt)
 
       return reply(prompt)
@@ -50,6 +59,7 @@ const fakeReader = (trailsByFolder: Record<string, ProjectTrails>, reply: (promp
     writeCache: async cache => {
       reader.cache = cache
     },
+    recentObservations: async () => observations,
   }
 
   return reader
@@ -75,7 +85,7 @@ test('three sessions with the same struggle are one attested theme, and the ordi
   const reading = await readingOf(fakeReader({ '/repo': threeStrugglesAndOneOrdinary() }, replyFor))
 
   expect(reading.themes.map(theme => [theme.about, theme.weight, theme.sessionCount])).toEqual([['Old props syntax.', 'attested', 3]])
-  expect([reading.sessionsInWindow, reading.sessionsWithRepeatedFailures, reading.readNow, reading.hadNothing, reading.noAnswer]).toEqual([6, 4, 4, 1, 0])
+  expect([reading.sessionsInWindow, reading.sessionsWithTrail, reading.readNow, reading.hadNothing, reading.noAnswer]).toEqual([6, 4, 4, 1, 0])
   expect(reading.spent).toEqual({ modelCalls: 5, inputTokens: 5000, outputTokens: 250 })
   expect(reading.model).toBe('haiku')
 })
@@ -229,4 +239,112 @@ test('the pane rebuilds the themes the tool grouped, whatever the session ids lo
 
   expect(reading.themes.map(theme => theme.sessionCount)).toEqual([4])
   expect(keptThemes(reader.cache)).toEqual(reading.themes)
+})
+
+type JoinedStruggle = { id: string; about: string; kind: string }
+
+// A joiner that puts struggles with the same sentence in one theme, as the small model is asked to.
+const joinedBySentence = (prompt: string): ModelCompleteResult => {
+  const struggles: JoinedStruggle[] = JSON.parse(prompt).struggles
+  const sentences = [...new Set(struggles.map(struggle => struggle.about))]
+  const themes = sentences.map(about => ({
+    about,
+    kind: struggles.find(struggle => struggle.about === about)?.kind,
+    members: struggles.filter(struggle => struggle.about === about).map(struggle => struggle.id),
+  }))
+
+  return answered(JSON.stringify({ themes }))
+}
+
+const conversationTrail = (session: string, personSaid: string): Trail => ({
+  session,
+  text: JSON.stringify({ session, episodes: [], conversation: { turns: 1, shown: [{ at: '2026-11-12T09:00Z', personSaid }] } }),
+})
+
+const NEW_HELPER = 'The agent adds a new helper class where the project rules say to reuse the existing ones.'
+const HELPER_CORRECTION = 'No, reuse the existing helper instead of a new class'
+const LEFTOVERS = 'The person has to ask the agent to remove the debug files it left behind.'
+const LEFTOVER_ASK = 'Please remove the debug files you left in the project'
+
+const conversationReply = (prompt: string): ModelCompleteResult => {
+  if (prompt.includes(HELPER_CORRECTION)) return answered(JSON.stringify({ struggles: [{ about: NEW_HELPER, kind: 'project-conventions', evidence: HELPER_CORRECTION }] }))
+
+  return answered(prompt.includes(LEFTOVER_ASK) ? JSON.stringify({ struggles: [], asked: [{ about: LEFTOVERS, evidence: LEFTOVER_ASK }] }) : 'nothing')
+}
+
+const observation = (session: string, about: string, evidence: string, at = '2026-11-14T09:00:00.000Z'): Observation => ({
+  session,
+  at,
+  sign: 'corrected',
+  kind: 'project-conventions',
+  about,
+  wouldHelp: 'rule',
+  evidence,
+})
+
+const GUESSED_DATES = 'The agent guesses how the date library formats a week instead of looking it up.'
+
+test('three sessions with only a conversation and two live observations of another session join into themes with the right session counts', async () => {
+  const trails = ['aaaa1111', 'bbbb2222', 'cccc3333'].map(session => conversationTrail(session, HELPER_CORRECTION))
+  const live = [observation('dddd4444', NEW_HELPER, 'stop making new helper classes'), observation('dddd4444', GUESSED_DATES, 'that is not how weeks work there')]
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 5, trails } }, conversationReply, live, joinedBySentence)
+
+  const reading = await readingOf(reader)
+
+  expect(reading.themes.map(theme => [theme.about, theme.sessionCount, theme.weight])).toEqual([
+    [NEW_HELPER, 4, 'attested'],
+    [GUESSED_DATES, 1, 'inferred'],
+  ])
+  expect(reading.themes[0]?.evidence).toContainEqual({ session: 'dddd4444', quote: 'stop making new helper classes' })
+  expect([reading.sessionsWithTrail, reading.observationsAdded, reading.readNow]).toEqual([3, 2, 3])
+  expect(reader.prompts.length).toBe(3)
+  expect(reader.cache.observed?.dddd4444?.map(struggle => struggle.about)).toEqual([NEW_HELPER, GUESSED_DATES])
+  expect(keptThemes(reader.cache)).toEqual(reading.themes)
+})
+
+test('one ask in each of four sessions is one theme, and one ask in one session is none', async () => {
+  const sessions = ['aaaa1111', 'bbbb2222', 'cccc3333', 'dddd4444']
+  const four = fakeReader({ '/repo': { sessionsLookedAt: 4, trails: sessions.map(session => conversationTrail(session, LEFTOVER_ASK)) } }, conversationReply, [], joinedBySentence)
+  const fourReading = await readingOf(four)
+  expect(fourReading.themes.map(theme => [theme.about, theme.kind, theme.sessionCount])).toEqual([[LEFTOVERS, 'working-agreement', 4]])
+  expect(four.cache.readings.aaaa1111?.struggles[0]?.isOnlyAnAsk).toBe(true)
+
+  const one = fakeReader({ '/repo': { sessionsLookedAt: 1, trails: [conversationTrail('aaaa1111', LEFTOVER_ASK)] } }, conversationReply, [], joinedBySentence)
+  const oneReading = await readingOf(one)
+  expect(oneReading.themes).toEqual([])
+  expect(oneReading.hadNothing).toBe(0)
+  expect(keptThemes(one.cache)).toEqual([])
+})
+
+test('with no trail at all, what the side reading saw still gives themes, and never says there was no session', async () => {
+  const live = [observation('dddd4444', NEW_HELPER, 'stop making new helper classes'), observation('eeee5555', NEW_HELPER, 'again a new helper class')]
+  const reader = fakeReader({}, conversationReply, live, joinedBySentence)
+
+  const reading = await readingOf(reader)
+
+  expect(reading.themes.map(theme => [theme.about, theme.sessionCount])).toEqual([[NEW_HELPER, 2]])
+  expect([reading.sessionsInWindow, reading.sessionsWithTrail, reading.observationsAdded, reading.spent.modelCalls]).toEqual([0, 0, 2, 1])
+})
+
+test('an observation older than thirty days is left out, and a session gives at most three distinct sentences', () => {
+  const now = Date.parse('2026-12-01T12:00:00.000Z')
+  const kept = observationsOfTheLastDays([observation('aaaa1111', NEW_HELPER, 'old', '2026-10-30T12:00:00.000Z'), observation('aaaa1111', NEW_HELPER, 'new', '2026-11-30T12:00:00.000Z')], now)
+  expect(kept.map(found => found.evidence)).toEqual(['new'])
+
+  const sentences = ['First thing.', 'Second thing.', 'First thing.', 'Third thing.', 'Fourth thing.']
+  const struggles = observedStrugglesOf(sentences.map((about, index) => observation('aaaa1111', about, `quote ${index}`)))
+  expect(struggles.aaaa1111?.map(struggle => [struggle.about, struggle.evidence])).toEqual([
+    ['First thing.', 'quote 2'],
+    ['Third thing.', 'quote 3'],
+    ['Fourth thing.', 'quote 4'],
+  ])
+})
+
+test('the cache keeps the ask mark and what was seen live, and a file of the older version is read as empty', () => {
+  const ask = { about: LEFTOVERS, kind: 'working-agreement' as const, evidence: LEFTOVER_ASK, isOnlyAnAsk: true as const }
+  const seen = { about: NEW_HELPER, kind: 'project-conventions' as const, evidence: 'stop making new helper classes' }
+  const cache: StruggleCache = { readings: { aaaa1111: { trail: 'h1', struggles: [ask] } }, observed: { dddd4444: [seen] } }
+
+  expect(parseStruggleCache(serializeStruggleCache(cache))).toEqual(cache)
+  expect(parseStruggleCache(serializeStruggleCache(cache).replace('"version": 3', '"version": 2'))).toEqual({ readings: {} })
 })

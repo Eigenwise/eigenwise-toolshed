@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { joiningPrompt, numberedStruggles, parseJoinAnswer, parseTrailAnswer, themesOf } from './struggle-answers'
-import type { Struggle } from './struggle-answers'
+import type { NumberedStruggle, Struggle } from './struggle-answers'
 import { UNNAMED_STRUGGLE } from './struggle-words'
 
 const OLD_SYNTAX: Struggle = {
@@ -107,4 +107,33 @@ test('a group that names a member twice quotes it once', () => {
     { session: 'aaaa1111', quote: GUARD.evidence },
     { session: 'bbbb2222', quote: GUARD.evidence },
   ])
+})
+
+const CLEANUP_ASK = { about: 'The person has to ask the agent to remove the debug files it left behind.', evidence: 'please remove the debug files' }
+
+test('asks beside the struggles are kept as working-agreement struggles marked as only an ask, three at most', () => {
+  const reply = JSON.stringify({ struggles: [GUARD], asked: [{ ...CLEANUP_ASK, kind: 'tooling' }, CLEANUP_ASK, CLEANUP_ASK, CLEANUP_ASK] })
+  const ask = { ...CLEANUP_ASK, kind: 'working-agreement', isOnlyAnAsk: true }
+
+  expect(parseTrailAnswer(reply)).toEqual([GUARD, ask, ask, ask])
+  expect(parseTrailAnswer(JSON.stringify({ asked: [CLEANUP_ASK] }))).toEqual([ask])
+  expect(parseTrailAnswer(JSON.stringify({ struggles: [], asked: [] }))).toEqual([])
+  expect(parseTrailAnswer(JSON.stringify({ struggles: [GUARD], asked: [{ about: 'no evidence given' }] }))).toBe(undefined)
+  expect(parseTrailAnswer(JSON.stringify({ asked: [{ ...CLEANUP_ASK, about: 'Run `rm -rf debug` to clean up' }] }))?.[0]?.about).toBe(UNNAMED_STRUGGLE)
+})
+
+const ASK: Struggle = { ...CLEANUP_ASK, kind: 'working-agreement', isOnlyAnAsk: true }
+
+test('a theme of asks only is kept when it spans two sessions, and one with a real struggle in it is kept as before', () => {
+  const asksInOne = numberedStruggles([{ session: 'aaaa1111', struggles: [ASK, ASK] }])
+  const allOfThem = (numbered: NumberedStruggle[]) => [{ about: 'Leftover debug files.', kind: 'working-agreement' as const, members: numbered.map(member => member.id) }]
+  expect(themesOf(asksInOne, allOfThem(asksInOne))).toEqual([])
+  expect(themesOf(asksInOne, [])).toEqual([])
+
+  const asksInTwo = numberedStruggles([{ session: 'aaaa1111', struggles: [ASK] }, { session: 'bbbb2222', struggles: [ASK] }])
+  expect(themesOf(asksInTwo, allOfThem(asksInTwo)).map(theme => [theme.about, theme.sessionCount, theme.weight])).toEqual([['Leftover debug files.', 2, 'attested']])
+
+  const askAndStruggle = numberedStruggles([{ session: 'aaaa1111', struggles: [ASK, GUARD] }])
+  expect(themesOf(askAndStruggle, allOfThem(askAndStruggle)).map(theme => theme.sessionCount)).toEqual([1])
+  expect(themesOf(numberedStruggles([{ session: 'aaaa1111', struggles: [GUARD] }]), []).map(theme => theme.about)).toEqual([GUARD.about])
 })

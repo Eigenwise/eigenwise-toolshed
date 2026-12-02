@@ -42,7 +42,7 @@ Every page explains a word the first time it uses it. This page has them all in 
 | **Scout** | An agent that only reads. |
 | **Worker** | An agent that changes files and commits on its own branch. |
 | **Checkpoint** | A planned stop where you look at a finished slice before the next one starts. |
-| **Evidence** | What Quartermaster noticed while you worked: counts of commands, failures and denials. Never your prompts or code. A resupply round also reads clipped quotes from your past sessions, on your machine only. |
+| **Evidence** | What Quartermaster noticed while you worked: counts of commands, failures and denials. The event records never hold your prompts or code. A small model on your own Claude login also reads the recent conversation and your past sessions' trails for what you had to correct or ask for, and when it sees you step in it can keep its own one-sentence note about it and a short quote of your words in `.claude/quartermaster/private/observations.json` on your machine. |
 | **Candidate** | Something Quartermaster noticed often enough to name, like a command you typed by hand 14 times. |
 | **Proposal** | One suggested change to your setup, with the reason, the exact change and how to undo it. |
 | **Map** | A short description of your code, split into one card per area. |

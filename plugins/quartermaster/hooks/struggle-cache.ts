@@ -12,11 +12,13 @@ export type RememberedReading = { trail: string; struggles: Struggle[] }
 
 /**
  * What earlier rounds paid for: each session's answer, the hash of each trail whose answer could not be read (so it is
- * not paid for again until it changes), and the last grouping with the hash of what it grouped.
+ * not paid for again until it changes), what the side reading saw live in each session that went into the last grouping,
+ * and that grouping with the hash of what it grouped.
  */
 export type StruggleCache = {
   readings: Record<string, RememberedReading>
   unreadable?: Record<string, string>
+  observed?: Record<string, Struggle[]>
   grouping?: { input: string; groups: ThemeGroup[] }
 }
 
@@ -24,7 +26,7 @@ export type StruggleCache = {
  * Bumped when what a file may keep gets stricter: a file without this number was written under looser rules, so it is
  * read as absent and the next round reads those sessions again.
  */
-export const STRUGGLE_CACHE_VERSION = 2
+export const STRUGGLE_CACHE_VERSION = 3
 
 export const struggleCachePath = (cwd: string): string => `${quartermasterDirectory(cwd)}/private/struggles.json`
 
@@ -42,11 +44,14 @@ const parsedJson = (text: string): unknown => {
 }
 
 // Kept answers are read back through the same parsing as a fresh reply, so a hand-edited file cannot carry anything else.
+const keptStrugglesOf = (listed: unknown): Struggle[] | undefined =>
+  parseKeptStruggles(listed)?.map(struggle => ({ ...struggle, evidence: plainQuote(struggle.evidence) }))
+
 const rememberedReadingOf = (value: unknown): RememberedReading | undefined => {
   if (!isJsonObject(value) || typeof value.trail !== 'string') return undefined
-  const struggles = parseKeptStruggles(value.struggles)
+  const struggles = keptStrugglesOf(value.struggles)
 
-  return struggles === undefined ? undefined : { trail: value.trail, struggles: struggles.map(struggle => ({ ...struggle, evidence: plainQuote(struggle.evidence) })) }
+  return struggles === undefined ? undefined : { trail: value.trail, struggles }
 }
 
 const readingsOf = (value: ToolInput): Record<string, RememberedReading> => {
@@ -77,13 +82,27 @@ const unreadableOf = (value: ToolInput): Pick<StruggleCache, 'unreadable'> => {
   return hashes.length === 0 ? {} : { unreadable: Object.fromEntries(hashes) }
 }
 
+const observedSessionOf = ([session, listed]: [string, unknown]): [string, Struggle[]][] => {
+  const struggles = keptStrugglesOf(listed)
+
+  return struggles === undefined || struggles.length === 0 ? [] : [[session, struggles]]
+}
+
+const observedOf = (value: ToolInput): Pick<StruggleCache, 'observed'> => {
+  const stored: unknown = value.observed
+  if (!isJsonObject(stored)) return {}
+  const sessions = Object.entries(stored).flatMap(observedSessionOf)
+
+  return sessions.length === 0 ? {} : { observed: Object.fromEntries(sessions) }
+}
+
 /** A missing or broken file is an empty cache: every trail is read again, nothing fails. */
 export const parseStruggleCache = (text: string | undefined): StruggleCache => {
   const value = text === undefined ? undefined : parsedJson(text)
   if (!isJsonObject(value) || value.version !== STRUGGLE_CACHE_VERSION) return { readings: {} }
   const grouping = groupingOf(value)
 
-  return { readings: readingsOf(value), ...unreadableOf(value), ...(grouping === undefined ? {} : { grouping }) }
+  return { readings: readingsOf(value), ...unreadableOf(value), ...observedOf(value), ...(grouping === undefined ? {} : { grouping }) }
 }
 
 export const serializeStruggleCache = (cache: StruggleCache): string => `${JSON.stringify({ version: STRUGGLE_CACHE_VERSION, ...cache }, null, 1)}\n`

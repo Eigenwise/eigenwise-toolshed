@@ -29,6 +29,8 @@ import { changeRoundRecord, forgetStoredProposals, readImpressions, readProposal
 import type { FileSystem } from './store'
 import { configDirectoryOfSession } from './older-toolshed-session'
 import { tellAboutOlderToolshedForAll } from './register-older-notice'
+import { SideReadingInThisSession } from './side-reading'
+import { readTheConversationAside } from './side-reading-start'
 import { publishShownIn, runShowIn } from './show-in-tool'
 import { stringField, stringListOr } from './tool-input'
 import type { ToolInput } from './tool-input'
@@ -203,9 +205,23 @@ const noteCorrection = async ($: EngineInterface, e: Parameters<Hook<'prompt.sub
   if (correction !== undefined) await sense($, [correction])
 }
 
-/** Senses a correction in the person's words, then adds the session's one Quartermaster line to its first prompt. */
+const sideReading = new SideReadingInThisSession()
+
+// Longer than the model call's own timeout, so a reading that answers in time is never cut off at the turn's end.
+const SIDE_READING_WAIT_MS = 25_000
+
+/** From the person's second typed prompt on, the conversation is read aside, one reading at a time, and the prompt never waits for it. */
+const startSideReading = ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): void => {
+  if (!isPersonsOwnWords(e) || !sideReading.takeTypedPrompt()) return
+  sideReading.start(async () => readTheConversationAside($, await memoryOf($), e.text))
+}
+
+const sideReadingWaitTimer = ($: EngineInterface) => (whenDue: () => void) => $.clock.after(SIDE_READING_WAIT_MS, whenDue)
+
+/** Senses a correction in the person's words and reads the conversation aside, then adds the session's one Quartermaster line to its first prompt. */
 const promptSubmitted: Hook<'prompt.submit'> = async ($, e, next) => {
   await noteCorrection($, e).catch(() => undefined)
+  startSideReading($, e)
   const notice = await noticeForThisPrompt($, e)
   // A due round that cannot be worked out must not cost the session its proposal's line.
   const offer = await offerForThisPrompt($, e).catch(() => undefined)
@@ -277,6 +293,7 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   verdictsByCall.clear()
   promptsShown.clear()
   firstPromptNotice.startSession(undefined)
+  sideReading.startSession()
   await $.tool.register(EVIDENCE_TOOL)
   await $.tool.register(PROPOSAL_TOOL)
   await $.tool.register(STRUGGLES_TOOL)
@@ -402,6 +419,8 @@ const endSession: Hook<'session.end'> = async ($, e, next) => {
 const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
   const result = await next(e)
   if (e.agentId !== undefined) return result
+  // A short session run without a person ends at its first turn: the reading its prompt started is kept, not lost with the process.
+  await sideReading.finished(sideReadingWaitTimer($))
   // A note of a prompt whose call never came (it was rewritten, or its hook chain broke) must not wait for a later
   // call of the same command that nobody was asked about.
   promptsShown.clear()

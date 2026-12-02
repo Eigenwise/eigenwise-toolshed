@@ -10,6 +10,9 @@ import { appendDayEvents, emptyDayFilesBeforeWindow, eventsByDay, isPersonsTurnE
 import type { FileSystem, SessionDayTurns, WrittenDayFiles } from './store'
 import { TurnBuffer } from './sensing'
 import { draftDueProposal } from './drafting'
+import { observedFindingOf } from './observed-friction'
+import { readObservations, sessionKeyOf } from './observations'
+import type { Observation } from './observations'
 import { hasWaitingProposal, proposalToName } from './proposal-notice'
 import type { ProposalNotice } from './proposal-notice'
 import { cameFromACandidate, settledFingerprints, wasDraftedByARound } from './proposals'
@@ -78,6 +81,7 @@ export class SessionMemory {
   private readonly landedAt = new Map<string, string>()
   private readonly writtenDayFiles: WrittenDayFiles = new Map()
   private roundReading: RoundReading | undefined
+  private observations: Observation[] = []
 
   /**
    * `sessionTag` names this load's day files, so a reload never writes over what the load before wrote.
@@ -124,6 +128,7 @@ export class SessionMemory {
     await emptyDayFilesBeforeWindow(this.files, evidence.history.filesBeforeWindow)
     this.rejected = rejectedFingerprints(await readRejections(this.files, this.cwd))
     this.roundReading = await readRoundReading(this.files, this.cwd)
+    this.observations = (await readObservations(this.files, this.cwd)).observations
 
     return this.published(now)
   }
@@ -217,6 +222,17 @@ export class SessionMemory {
     return seen === undefined ? {} : { seen }
   }
 
+  private observedNow(now: number, lastRoundAt: string | undefined): Pick<RoundSources, 'observed'> {
+    const observed = observedFindingOf(this.observations, sessionKeyOf(this.conversation), now, lastRoundAt)
+
+    return observed === undefined ? {} : { observed }
+  }
+
+  /** What the side reading of this conversation saw, kept beside what was read at the start, so a pause can count it. */
+  noteObservation(observation: Observation): void {
+    this.observations.push(observation)
+  }
+
   private async roundSources(now: number, impressionsPath: string, lastRoundAt: string | undefined): Promise<RoundSources> {
     const { proposals } = await readProposals(this.files, this.cwd)
     const impressions = await readImpressions(this.files, this.cwd, impressionsPath).catch(() => [])
@@ -226,6 +242,7 @@ export class SessionMemory {
       thingsToWorkOn: thingsToWorkOn(candidates, settledForARound(settledFingerprints(proposals, now), candidates, impressions, now)),
       proposalDates: proposals.filter(wasDraftedByARound).map(proposal => proposal.created),
       ...this.seenSince(lastRoundAt),
+      ...this.observedNow(now, lastRoundAt),
     }
   }
 

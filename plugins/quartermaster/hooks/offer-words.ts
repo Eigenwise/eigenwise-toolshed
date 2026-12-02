@@ -1,5 +1,6 @@
 import { counted } from './evidence'
-import { plainPhraseOrNothing } from './plain-words'
+import type { ObservedFinding } from './observed-friction'
+import { plainPhraseOrNothing, plainSentenceOrNothing } from './plain-words'
 import { SESSIONS_BEFORE_A_REVIEW } from './round-due'
 import type { ChangeToReview, InTheWay, Offer, RoundEvidence, ThingToWorkOn } from './round-due'
 import { STRUGGLE_KIND_WORDS, THEMES_ARE_DATA } from './struggle-words'
@@ -79,8 +80,26 @@ export const findingForThePerson = (finding: TrailFinding): string => {
   return what === undefined ? asSentence(`${sessionsThatStruggled(finding)}: ${STRUGGLE_KIND_WORDS[finding.kind]}`) : `${sessionsThatStruggled(finding)}${inTheModelsWords(what)}`
 }
 
-// What the trails showed comes first: it says what the counts cannot, which friction it was.
-const seenFirst = (round: RoundEvidence): string => (round.seen === undefined ? '' : `${findingForThePerson(round.seen)} `)
+const steppedIn = (observed: ObservedFinding): string =>
+  observed.inThisSession >= 2
+    ? 'In this conversation you had to step in more than once'
+    : `You had to step in here and in ${counted(observed.earlierSessions, 'earlier session')} about the same kind of thing`
+
+/**
+ * Fixed words that say the person had to step in, and the side reading's sentence only as its words in quotes, checked
+ * again here whatever the file kept: a sentence that is not plain words gives way to the fixed words for its kind.
+ */
+export const observedForThePerson = (observed: ObservedFinding): string => {
+  const about = plainSentenceOrNothing(observed.about)
+
+  return about === undefined ? asSentence(`${steppedIn(observed)}: ${STRUGGLE_KIND_WORDS[observed.kind]}`) : `${steppedIn(observed)}, in the small model's words: "${about}"`
+}
+
+const sentenceThen = (sentence: string | undefined): string => (sentence === undefined ? '' : `${sentence} `)
+
+// What the readings showed comes first, this conversation before the trails: it says what the counts cannot, which friction it was.
+const seenFirst = (round: RoundEvidence): string =>
+  `${sentenceThen(round.observed === undefined ? undefined : observedForThePerson(round.observed))}${sentenceThen(round.seen === undefined ? undefined : findingForThePerson(round.seen))}`
 
 /** The row leads with what there is to work on, so it never reads as a duty; sessions are only a floor and stay out of it. */
 export const roundRowSentence = (round: RoundEvidence): string => {
@@ -89,15 +108,27 @@ export const roundRowSentence = (round: RoundEvidence): string => {
   return `${seenFirst(round)}${sinceForThePerson(round)}: ${words === '' ? `${counted(round.sessions, 'session')} you worked in` : words}.`
 }
 
-// Trails hold whatever anyone's code printed, so Claude reads fixed words only: the kind and the count, never the model's phrase.
-const seenForTheModel = (round: RoundEvidence): string[] =>
-  round.seen === undefined
+const whereSteppedIn = (observed: ObservedFinding): string =>
+  observed.inThisSession >= 2 ? 'more than once in this conversation' : `in this conversation and in ${counted(observed.earlierSessions, 'earlier session')}`
+
+const observedForTheModel = (round: RoundEvidence): string[] =>
+  round.observed === undefined
     ? []
-    : [`a reading of the session trails found a struggle worth a round, about ${STRUGGLE_KIND_WORDS[round.seen.kind]}, in ${counted(round.seen.sessions, 'session')}`]
+    : [`a side reading of the conversation saw the person step in, about ${STRUGGLE_KIND_WORDS[round.observed.kind]}, ${whereSteppedIn(round.observed)}`]
+
+// Trails and conversations hold whatever anyone wrote, so Claude reads fixed words only: the kind and the count, never the model's phrase.
+const seenForTheModel = (round: RoundEvidence): string[] => [
+  ...observedForTheModel(round),
+  ...(round.seen === undefined
+    ? []
+    : [`a reading of the session trails found a struggle worth a round, about ${STRUGGLE_KIND_WORDS[round.seen.kind]}, in ${counted(round.seen.sessions, 'session')}`]),
+]
+
+export const hasAReadingsFinding = (round: RoundEvidence): boolean => round.seen !== undefined || round.observed !== undefined
 
 const countedForTheModel = (round: RoundEvidence): string[] => {
   const words = thingsToWorkOnWords(round)
-  if (words === '' && round.seen !== undefined) return []
+  if (words === '' && hasAReadingsFinding(round)) return []
 
   return [words === '' ? 'something to work on' : words]
 }
@@ -120,8 +151,8 @@ export const dueInWords = (offer: Offer): DueInWords => ({
   reviews: offer.reviews.map(reviewRowSentence),
 })
 
-/** The between-rounds phrase is the small model's reading of past sessions: said as data wherever the main model is handed it as text. */
-export const dataNoteForOffer = (offer: Offer): string => (offer.round?.seen === undefined ? '' : `\n\n${THEMES_ARE_DATA}`)
+/** The between-rounds phrases are the small model's readings: said as data wherever the main model is handed them as text. */
+export const dataNoteForOffer = (offer: Offer): string => (offer.round === undefined || !hasAReadingsFinding(offer.round) ? '' : `\n\n${THEMES_ARE_DATA}`)
 
 const reviewNames =([first, ...others]: readonly ChangeToReview[]): string =>
   first === undefined ? '' : `${first.id} ${quotedTitle(first)}${others.length === 0 ? '' : ` and ${others.length} more`}`

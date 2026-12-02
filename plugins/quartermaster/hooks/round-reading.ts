@@ -120,8 +120,22 @@ const episodesOf = (trail: Trail): Episode[] => {
   return Array.isArray(listed) ? listed.flatMap(episode => episodeOf(trail.session, episode)) : []
 }
 
-const newEpisodesOf = (trail: Trail, since: string | undefined): Episode[] =>
-  episodesOf(trail).filter(episode => since === undefined || episode.at > Date.parse(since))
+const isAfter = (moment: number, since: string | undefined): boolean => since === undefined || moment > Date.parse(since)
+
+const newEpisodesOf = (trail: Trail, since: string | undefined): Episode[] => episodesOf(trail).filter(episode => isAfter(episode.at, since))
+
+const turnMomentOf = (turn: unknown): number[] => (isJsonObject(turn) && isMoment(turn.at) ? [Date.parse(turn.at)] : [])
+
+const turnMomentsOf = (trail: Trail): number[] => {
+  const value = parsedJson(trail.text)
+  const conversation: unknown = isJsonObject(value) ? value.conversation : undefined
+  const shown: unknown = isJsonObject(conversation) ? conversation.shown : undefined
+
+  return Array.isArray(shown) ? shown.flatMap(turnMomentOf) : []
+}
+
+// The person speaking again since the last round is new to read, also in a session where nothing failed.
+const hasNewTurns = (trail: Trail, since: string | undefined): boolean => turnMomentsOf(trail).some(moment => isAfter(moment, since))
 
 const sessionsPerToolingFailure = (episodes: readonly Episode[]): Map<string, Set<string>> => {
   const sessions = new Map<string, Set<string>>()
@@ -136,15 +150,16 @@ const sessionsPerToolingFailure = (episodes: readonly Episode[]): Map<string, Se
 const hasRepeatedTooling = (episodes: readonly Episode[]): boolean =>
   [...sessionsPerToolingFailure(episodes).values()].some(sessions => sessions.size >= SESSIONS_FOR_A_REPEAT)
 
-/** New `code` or `gap` episodes since the last round, or a `tooling` one that came back in another session. */
+/** New `code` or `gap` episodes since the last round, a `tooling` one that came back in another session, or the person speaking again since. */
 export const isWorthAQuickRead = (trails: readonly Trail[], since: string | undefined): boolean => {
   const episodes = trails.flatMap(trail => newEpisodesOf(trail, since))
+  const isNewEpisodeWorthIt = episodes.some(episode => LABELS_WORTH_A_READ.includes(episode.label)) || hasRepeatedTooling(episodes)
 
-  return episodes.some(episode => LABELS_WORTH_A_READ.includes(episode.label)) || hasRepeatedTooling(episodes)
+  return isNewEpisodeWorthIt || trails.some(trail => hasNewTurns(trail, since))
 }
 
-export const trailsWithNewEpisodes = (trails: readonly Trail[], since: string | undefined): Trail[] =>
-  trails.filter(trail => newEpisodesOf(trail, since).length > 0)
+export const trailsWithSomethingNew = (trails: readonly Trail[], since: string | undefined): Trail[] =>
+  trails.filter(trail => newEpisodesOf(trail, since).length > 0 || hasNewTurns(trail, since))
 
 const sessionForTheRead = (trail: Trail, cache: StruggleCache): SessionForTheRead[] => {
   const remembered = rememberedStruggles(cache, trail.session, trailHash(trail.text))
@@ -176,7 +191,7 @@ const askTheModel = async (reader: RoundReader, sessions: readonly SessionForThe
 }
 
 const worthOfTheTrails = async (reader: RoundReader, trails: readonly Trail[], lastRoundAt: string | undefined): Promise<RoundWorth | undefined> => {
-  const fresh = trailsWithNewEpisodes(trails, lastRoundAt)
+  const fresh = trailsWithSomethingNew(trails, lastRoundAt)
   if (!isWorthAQuickRead(fresh, lastRoundAt)) return NOT_WORTH_A_ROUND
   const sessions = sessionsForTheRead(fresh, await reader.readCache().catch((): StruggleCache => ({ readings: {} })))
 
