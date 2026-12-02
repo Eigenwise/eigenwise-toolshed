@@ -242,6 +242,8 @@ declare module 'claude-code' {
       // The pane lists the open tickets nobody touched for a week in place of the board.
       showsOlderTickets: boolean
       firstPromptSession: string
+      // After a compaction, the session that has not loaded the front-door skill again and how many reminders it was given.
+      skillReloadOwed: { sessionId: string; remindersGiven: number }
       // What the person could do themselves while something runs, the same lines the board tool's now view gives.
       whatYouCouldDo: string[]
       // What the session start's sweep of leftover worktrees removed, and each kept one named for the first time.

@@ -20,7 +20,7 @@ Every page explains a word the first time it uses it. This page has them all in 
 | **Pane** | A panel beside the chat. The board is a pane. |
 | **Band** | One line above the message box. It counts what needs you and what is ready, names the running agents and their models, and has an `open board` button. |
 | **Rule** | A markdown file in `.claude/rules/` that Claude Code loads by itself. With a `paths` list it loads only when Claude touches a matching file. |
-| **Worktree** | A second working folder of the same git repository, on its own branch. Agents work in one so they don't disturb your files. |
+| **Worktree** | A second working folder of the same git repository, on its own branch. In a project that chose worktrees, agents build in one so they don't disturb your files. |
 | **Scope** | Where a plugin is switched on. `user` is you in every project, `project` is everyone who clones the repository, `local` is you in this one project. |
 
 ## Toolshed words

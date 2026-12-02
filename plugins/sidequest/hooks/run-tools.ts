@@ -35,6 +35,18 @@ import { cameDueNote, nowWaitingNote, waitingAroundWrite } from './waiting-view'
 import { reviewRouteOf, waveAnswerText, waveEntryFor } from './wave-entry'
 import type { ReviewRoute } from './wave-entry'
 import { alongsideNote, startableTickets } from './what-can-move'
+import {
+  boardForWhereBuildsRun,
+  buildsInWorktrees,
+  IN_ITS_OWN_WORKTREE_LOG_PART,
+  NOBODY_ASKED_LOG_PART,
+  NOBODY_ASKED_NOTE,
+  whereBuildsRunQuestion,
+  whereBuildsRunReading,
+  worktreesAsRead,
+  WRITTEN_FROM_EARLIER_BUILDS_NOTE,
+} from './where-builds-run'
+import type { BoardForWhereBuildsRun, WhereBuildsRunReading } from './where-builds-run'
 
 export type AgentCall = {
   subagent_type: string
@@ -46,7 +58,7 @@ export type AgentCall = {
   isolation?: 'worktree'
 }
 
-const START_FIELDS = ['id', 'delivery', 'alongside', 'forWave']
+const START_FIELDS = ['id', 'delivery', 'alongside', 'forWave', 'nobodyHere']
 
 const FINISH_FIELDS = ['id', 'outcome', 'result', 'checked', 'uncertain', 'needs', 'branch', 'commits', 'changedFiles'] as const
 
@@ -70,7 +82,7 @@ const shortDescription = (ticket: Ticket): string => `${ticket.id} ${ticket.titl
 // records it the same way. The ref leads, as a workflow stage's does, because only a leading ref routes.
 type BriefParts = { story?: Story; delivery?: string; resume?: ResumeFacts; noGitFolder?: string; branchToMerge?: string; ownWorktree?: OwnWorktree }
 
-const isIsolatedOn = (route: Route, config: BoardConfig): boolean => route.role === 'worker' && config.settings.worktrees
+const isIsolatedOn = (route: Route, config: BoardConfig): boolean => route.role === 'worker' && buildsInWorktrees(config.settings)
 
 const hasNoHostWorktree = (parts: BriefParts): boolean => parts.noGitFolder !== undefined || parts.ownWorktree !== undefined
 
@@ -138,20 +150,46 @@ type StartRequest = {
   briefPath?: string
   keptBriefPath?: string
   reviewRoute: ReviewRoute
+  whereBuildsRun: WhereBuildsRunNow
+  isInItsOwnWorktree: boolean
 }
+
+// A scout writes nothing, so where builds run is known for it whatever the board says.
+type WhereBuildsRunNow = 'known' | 'ask the person' | 'nobody here to ask' | 'written from earlier builds'
+
+const isNobodyHereIn = (input: JsonRecord): boolean => input.nobodyHere === true || input.nobodyHere === 'true'
+
+const whereBuildsRunNow = (route: Route, reading: WhereBuildsRunReading, input: JsonRecord): WhereBuildsRunNow => {
+  if (reading === 'read from earlier builds') return 'written from earlier builds'
+  if (route.role !== 'worker' || reading !== 'not asked yet') return 'known'
+
+  return isNobodyHereIn(input) ? 'nobody here to ask' : 'ask the person'
+}
+
+const writtenFromEarlierBuildsNote = (request: StartRequest): string[] =>
+  request.whereBuildsRun === 'written from earlier builds' ? [WRITTEN_FROM_EARLIER_BUILDS_NOTE] : []
+
+const answerWrittenFromEarlierBuilds = (request: StartRequest, config: BoardConfig): { config?: BoardConfig } =>
+  request.whereBuildsRun === 'written from earlier builds' ? { config } : {}
+
+const nobodyAskedLogPart = (request: StartRequest): string | undefined =>
+  request.whereBuildsRun === 'nobody here to ask' ? NOBODY_ASKED_LOG_PART : undefined
+
+const nobodyAskedNote = (request: StartRequest): string[] => (request.whereBuildsRun === 'nobody here to ask' ? [NOBODY_ASKED_NOTE] : [])
 
 const repeatLogPart = (repeat: RepeatStart | undefined): string | undefined =>
   repeat === undefined || repeat.neverBecameAnAgent ? undefined : `repeat start${repeat.startedAt === undefined ? '' : `, already started ${repeat.startedAt}`}`
 
-const ownWorktreeLogPart = (own: OwnWorktree | undefined): string | undefined => {
+const whereTheRunWorksLogPart = (own: OwnWorktree | undefined, isInItsOwnWorktree: boolean): string | undefined => {
   if (isMade(own)) return madeWorktreeLogPart(own.made)
+  if (hasFailed(own)) return fellBackLogPart(own.failure)
 
-  return hasFailed(own) ? fellBackLogPart(own.failure) : undefined
+  return isInItsOwnWorktree ? IN_ITS_OWN_WORKTREE_LOG_PART : undefined
 }
 
 const startLogLine = (request: StartRequest, held: readonly HeldThing[]): string => {
   const { route, categoryReason } = request.start
-  const parts = [`started ${route.role} ${route.model}/${route.effort}`, route.reason, categoryReason, repeatLogPart(request.repeat), ownWorktreeLogPart(request.ownWorktree), ...alongsidePart(held)]
+  const parts = [`started ${route.role} ${route.model}/${route.effort}`, route.reason, categoryReason, repeatLogPart(request.repeat), whereTheRunWorksLogPart(request.ownWorktree, request.isInItsOwnWorktree), nobodyAskedLogPart(request), ...alongsidePart(held)]
   const routed = parts.filter(part => part !== undefined).join('. ')
 
   return request.delivery ? `${routed}. delivery ${JSON.stringify(oneLine(request.delivery))}` : routed
@@ -236,6 +274,8 @@ const startLeadOf = (ticket: Ticket, files: BoardFiles, request: StartRequest): 
     ...blockerNote(ticket, files),
     ...notStartedFromItsBranchNote(ticket, files.checkedOutBranch),
     leadOf(ticket, request),
+    ...nobodyAskedNote(request),
+    ...writtenFromEarlierBuildsNote(request),
     ...withoutGitNote(ticket, request.withoutGit),
     ...failedWorktreeNoteOf(request.ownWorktree),
   ].join(' ')
@@ -265,7 +305,7 @@ const startedResult = (ticket: Ticket, files: BoardFiles, stamp: string, request
 
   return {
     answer: { text: `${startLeadOf(ticket, files, request)} ${answerBodyFor(ticket, call, request)}${notes}` },
-    change: { tickets: [started], stories: [] },
+    change: { tickets: [started], stories: [], ...answerWrittenFromEarlierBuilds(request, files.config) },
     sessionWork: [ticket.id],
     conflictPairs: sameKey.pairs,
     ...briefFileOf(ticket, start.route, files, request, parts),
@@ -289,6 +329,7 @@ const heldAnswer = (ticket: Ticket, held: readonly HeldThing[], files: BoardFile
 }
 
 const startOrAnswerHeld = (ticket: Ticket, files: BoardFiles, stamp: string, request: StartRequest): TicketToolResult => {
+  if (request.whereBuildsRun === 'ask the person') return { answer: { text: whereBuildsRunQuestion(ticket.id) } }
   const held = heldThingsFor(ticket, files.tickets, files.config)
   if (held.length > 0 && !request.isAlongside) return heldAnswer(ticket, held, files)
 
@@ -341,6 +382,23 @@ const repeatStartOf = (ticket: Ticket, facts: StartFacts): RepeatStart | undefin
 const lastAgentNotBackOf = (facts: StartFacts): Pick<StartRequest, 'lastAgentNotBack'> =>
   facts.agentRunningElsewhere === undefined ? {} : { lastAgentNotBack: facts.agentRunningElsewhere }
 
+// Under a linked worktree folder the start line already says where Sidequest put the run.
+const isInItsOwnWorktree = (route: Route, files: BoardFiles, facts: StartFacts): boolean =>
+  isIsolatedOn(route, worktreesReadAt(files, facts).config) && facts.ownWorktree === undefined
+
+const whereBuildsRunAt = (files: BoardFiles, facts: StartFacts): BoardForWhereBuildsRun => ({
+  ...boardForWhereBuildsRun(files),
+  folderHasNoGit: files.folderHasNoGit === true || facts.withoutGit !== undefined,
+})
+
+// The board's own answer, or worktrees where it cannot be asked (no git) or its builds ran in them before it was.
+const worktreesReadAt = (files: BoardFiles, facts: StartFacts): BoardFiles => {
+  const worktrees = worktreesAsRead(whereBuildsRunAt(files, facts))
+  if (worktrees === undefined || worktrees === files.config.settings.worktrees) return files
+
+  return { ...files, config: { ...files.config, settings: { ...files.config.settings, worktrees } } }
+}
+
 const startRequestOf = (input: JsonRecord, start: StartRoute, facts: StartFacts, reviewRoute: ReviewRoute, ticket: Ticket, files: BoardFiles): StartRequest => ({
   start,
   repeat: repeatStartOf(ticket, facts),
@@ -357,6 +415,8 @@ const startRequestOf = (input: JsonRecord, start: StartRoute, facts: StartFacts,
   briefPath: isForWaveIn(input) ? facts.briefPath : undefined,
   keptBriefPath: facts.briefPath,
   reviewRoute,
+  whereBuildsRun: whereBuildsRunNow(start.route, whereBuildsRunReading(whereBuildsRunAt(files, facts)), input),
+  isInItsOwnWorktree: isInItsOwnWorktree(start.route, files, facts),
 })
 
 // Also when the person did say yes and the session forgot to clear the mark: the refusal says how.
@@ -376,8 +436,9 @@ export const startTicket = (
   if (isUnderPlanWaitingForYes(ticket, storiesWaitingForYes(files.stories))) return refused(planWaitsRefusal(ticket))
   const start = startRouteFor(ticket, files.config, providers)
   if (!start) return refused(`No category on this board has a route, so ${ticket.id} has nothing to run on. Fix the tiers in .sidequest/board.json.`)
+  const asRead = worktreesReadAt(files, facts)
 
-  return startOrAnswerHeld(ticket, files, stamp, startRequestOf(input, start, facts, reviewRouteOf(resolveRoute('review', files.config, providers)), ticket, files))
+  return startOrAnswerHeld(ticket, asRead, stamp, startRequestOf(input, start, facts, reviewRouteOf(resolveRoute('review', files.config, providers)), ticket, files))
 }
 
 // Pure, so a start can ask before it makes anything: would this start, as the board stands, ask the host for a worktree?

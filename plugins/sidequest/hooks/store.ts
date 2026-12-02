@@ -48,6 +48,7 @@ export type BoardFiles = {
   folderRead?: string
   unusableFiles?: readonly UnusableFile[]
   idsOnDisk?: { tickets: readonly string[]; stories: readonly string[] }
+  folderHasNoGit?: boolean
   // Whether this session has a surface a pane can draw on: the board tool reads it from the session, never the files.
   canDrawPane?: boolean
   // Whether this session has the host's tool that publishes a page, read the same way.
@@ -184,6 +185,7 @@ async function readBoardAndTexts($: Engine, location: BoardLocation): Promise<Bo
     unusableFiles: [...tickets.unusable, ...stories.unusable],
     idsOnDisk: { tickets: tickets.idsOnDisk, stories: stories.idsOnDisk },
     folderRead: boardPath(location),
+    ...(location.gitCommonDir === undefined ? { folderHasNoGit: true } : {}),
     ...(checkedOutBranch === undefined ? {} : { checkedOutBranch }),
     ...(projectName === undefined ? {} : { projectName }),
   }
@@ -409,14 +411,31 @@ const prefixPart = (config: BoardConfig): { prefix?: string } => (config.prefix 
 const counterIn = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) ? value : 0)
 
 
-// Only the prefix and the counters change, so a hand-edited board.json keeps every key and value this version does not
-// know, and a board from before prefixes is never given one. A counter another session moved on is never taken back.
+const isWorktreesWritten = (settings: unknown): boolean => !isRecord(settings) || typeof settings.worktrees === 'boolean'
+
+// Where builds run is written once, by the start that read it from a board's earlier builds; an answer on disk stays.
+const worktreesPart = (parsed: Record<string, unknown>, config: BoardConfig): { settings?: Record<string, unknown> } => {
+  const settings = parsed.settings ?? {}
+  if (config.settings.worktrees === undefined || isWorktreesWritten(settings)) return {}
+
+  return { settings: { ...(isRecord(settings) ? settings : {}), worktrees: config.settings.worktrees } }
+}
+
+// Only the prefix, the counters and an unwritten worktrees answer change, so a hand-edited board.json keeps every key and
+// value this version does not know, and a board from before prefixes is never given one. A counter another session moved
+// on is never taken back.
 const boardJsonAfter = (existing: string | undefined, config: BoardConfig): Record<string, unknown> | undefined => {
   if (isBlank(existing)) return config
   const parsed = parseJson(existing ?? '')
 
   return isRecord(parsed)
-    ? { ...parsed, ...prefixPart(config), nextTicket: Math.max(counterIn(parsed.nextTicket), config.nextTicket), nextStory: Math.max(counterIn(parsed.nextStory), config.nextStory) }
+    ? {
+        ...parsed,
+        ...prefixPart(config),
+        ...worktreesPart(parsed, config),
+        nextTicket: Math.max(counterIn(parsed.nextTicket), config.nextTicket),
+        nextStory: Math.max(counterIn(parsed.nextStory), config.nextStory),
+      }
     : undefined
 }
 

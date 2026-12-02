@@ -11,8 +11,9 @@ export type TypedCommandEvent = { kind: 'typed'; at: string; prefix: string }
 export type CommandSource = 'typed' | 'approved' | 'refused' | 'rule'
 /**
  * One record format for every source, so whatever drafts from it later reads one shape. `command` is masked before
- * it is ever written; `tool` is the tool the call went through, absent for a typed line; `session` is the tag of
- * the session that saw it, so a burst in one session counts as one session.
+ * it is ever written; `tool` is the tool the call went through, absent for a typed line; `session` is the id of
+ * the conversation that saw it (the load's tag in records from before, or where the host gave none), so a burst in
+ * one conversation, reloaded or not, counts as one session.
  */
 export type ShellCommandEvent = { kind: 'shell-command'; at: string; session: string; source: CommandSource; tool?: string; command: string }
 /**
@@ -22,8 +23,12 @@ export type ShellCommandEvent = { kind: 'shell-command'; at: string; session: st
  */
 export type FailureEvent = { kind: 'failure'; at: string; tool: string; signature: string; error?: string }
 export type DenialEvent = { kind: 'denial'; at: string; tool: string; target: string }
-/** `person` is false for a turn the person did not start; a turn written before it existed has none and counts as the person's. */
-export type TurnEvent = { kind: 'turn'; at: string; durationMs: number; toolCount: number; person?: boolean }
+/**
+ * `person` is false for a turn the person did not start; a turn written before it existed has none and counts as the
+ * person's. `session` is the conversation's id, which a reload or a resume keeps; a turn written before it existed has
+ * none and belongs to the session its day file names.
+ */
+export type TurnEvent = { kind: 'turn'; at: string; durationMs: number; toolCount: number; person?: boolean; session?: string }
 export type SkillEvent = { kind: 'skill'; at: string; skill: string }
 export type CompactionEvent = { kind: 'compaction'; at: string; trigger: string }
 /** The person told Claude it went the wrong way. Only what it was about is kept, never the words. */

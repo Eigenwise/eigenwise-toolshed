@@ -45,7 +45,7 @@ test('a partial board.json merges over the defaults', () => {
 test('a board.json written when the setting was intakeReviewPasses keeps its number of blind passes', () => {
   const writtenBeforeTheRename = mergeBoardConfig({ settings: { intakeReviewPasses: 3 } })
 
-  expect(writtenBeforeTheRename.settings).toEqual({ verify: '', planReviewPasses: 3, worktrees: true, unrouted: 'build' })
+  expect(writtenBeforeTheRename.settings).toEqual({ verify: '', planReviewPasses: 3, unrouted: 'build' })
 })
 
 test('planReviewPasses wins over the older name when a board.json has both', () => {

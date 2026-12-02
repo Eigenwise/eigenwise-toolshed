@@ -29,6 +29,9 @@ import { bandCounts, boardCards, runningElsewhereTicketsIn } from './views/board
 import { boardPaneLines, fittedRow, NOTHING_IS_RUNNING, paneLinesAsText } from './views/pane-sections'
 import type { PaneContent, SectionRow } from './views/pane-sections'
 
+// Written when a board with no setting ran its builds in worktrees; such a board now says so.
+const BOARD_WITH_WORKTREES = { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_BOARD_CONFIG.settings, worktrees: true } }
+
 const ROOT = '/repo'
 const TICKETS = `${ROOT}/.sidequest/tickets`
 const NOW = Date.parse('2026-11-16T10:02:00Z')
@@ -53,7 +56,11 @@ const childrenOf = (paths: readonly string[], folder: string) => {
 
 type GitAnswer = { stdout: string; exitCode?: number }
 
+// Every board here was written when a board with no setting ran its builds in worktrees, so each one says so.
+const BOARD_JSON = `${ROOT}/.sidequest/board.json`
+
 const standInForEngine = (on: On, files: StandInFiles, git: (argv: readonly string[], cwd: string) => GitAnswer | undefined = () => undefined) => {
+  if (!files.texts.has(BOARD_JSON)) files.texts.set(BOARD_JSON, JSON.stringify({ settings: { worktrees: true } }))
   const gitCalls: string[] = []
   on('fs.read', (_, e) => {
     const text = files.texts.get(portablePath(e.path))
@@ -319,7 +326,7 @@ test('the last agent decides: a second reviewer after a cut-off first one may ru
 test('the pane and the band work out from their own clock whether the agent elsewhere still counts as at work, so eleven minutes on it reads stopped with no rebuild', () => {
   const leftBehind = doingTicket(LEFT_RUNNING)
   const lookup = { found: new Map([['SQ-44', foundActivityOf(leftBehind, NO_RUNS, { transcriptChangedAt: NOW - 40_000 }, NOW)]]), lookedAt: NOW }
-  const cards = boardCards([leftBehind], DEFAULT_BOARD_CONFIG, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
+  const cards = boardCards([leftBehind], BOARD_WITH_WORKTREES, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
   const paneAt = (now: number): string => paneLinesAsText(boardPaneLines({ ...quietPane([], []), cards, now }))
   const elevenMinutesLater = NOW + 11 * 60_000
   const activityAt = (now: number) => ({ agents: {}, runs: {}, doingTickets: ['SQ-44'], returnedTickets: [], runningElsewhereTickets: runningElsewhereTicketsIn(cards, now), waits: {} })
@@ -338,7 +345,7 @@ test('grouped by piece of work, the pane says nothing is running only when nothi
   const tickets = [runningUploads, newTicket('SQ-51', { title: 'Show the sync time', status: 'ready', story: 'ST-2' }, '2026-11-16T09:00Z')]
   const stories = [newStory('ST-1', 'Uploads', '2026-11-16T09:00Z'), newStory('ST-2', 'Sync', '2026-11-16T09:00Z')]
   const lookup = { found: new Map([['SQ-50', foundActivityOf(runningUploads, NO_RUNS, { transcriptChangedAt: NOW - 40_000 }, NOW)]]), lookedAt: NOW }
-  const cards = boardCards(tickets, DEFAULT_BOARD_CONFIG, plainWorkAt(lookup, NOW), { stories, touched: new Set<string>() }, agentWritesOf(lookup))
+  const cards = boardCards(tickets, BOARD_WITH_WORKTREES, plainWorkAt(lookup, NOW), { stories, touched: new Set<string>() }, agentWritesOf(lookup))
   const paneAt = (now: number): string => paneLinesAsText(boardPaneLines({ ...quietPane([], []), cards, now }))
 
   expect(paneAt(NOW)).toContain('running in another session: Retry uploads')
@@ -386,7 +393,7 @@ test("an earlier agent's return while the last one has not returned asks for no 
 test('a transcript time later than now is no sign of work and reads stopped', () => {
   const leftBehind = doingTicket(LEFT_RUNNING)
   const lookup = { found: new Map([['SQ-44', foundActivityOf(leftBehind, NO_RUNS, { transcriptChangedAt: NOW + 3_600_000 }, NOW)]]), lookedAt: NOW }
-  const cards = boardCards([leftBehind], DEFAULT_BOARD_CONFIG, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
+  const cards = boardCards([leftBehind], BOARD_WITH_WORKTREES, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
 
   expect(quietWhileAtWork(NOW + 3_600_000, NOW)).toBeUndefined()
   expect(interruptedWorkAt(lookup, NOW).get('SQ-44')).toBe('last activity 0s ago')
@@ -396,7 +403,7 @@ test('a transcript time later than now is no sign of work and reads stopped', ()
 test('at 46 columns a row running in another session keeps how long ago, and the long title gives way', () => {
   const longTitle = { ...doingTicket(LEFT_RUNNING), title: 'Retry failed uploads three times with a backoff that doubles each time' }
   const lookup = { found: new Map([['SQ-44', foundActivityOf(longTitle, NO_RUNS, { transcriptChangedAt: NOW - 40_000 }, NOW)]]), lookedAt: NOW }
-  const cards = boardCards([longTitle], DEFAULT_BOARD_CONFIG, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
+  const cards = boardCards([longTitle], BOARD_WITH_WORKTREES, plainWorkAt(lookup, NOW), undefined, agentWritesOf(lookup))
   const row = boardPaneLines({ ...quietPane([], []), cards, columns: 46 }).find((line): line is SectionRow => line.kind === 'row')
   const fitted = row === undefined ? undefined : fittedRow(row, 44)
 
@@ -423,10 +430,10 @@ test("a teammate's ticket running in another session reads that way, never as in
   const tickets = theirsBoard()
   const interrupted = new Map([['SQ-41', "running in another session, its agent's transcript changed 40s ago"]])
   const team = { pullRequests: new Map(), committedLastBySomeoneElse: new Map([['SQ-41', 'Sam']]) }
-  const files = { config: DEFAULT_BOARD_CONFIG, configText: undefined, tickets, stories: [], checkedOutBranch: 'main' }
+  const files = { config: BOARD_WITH_WORKTREES, configText: undefined, tickets, stories: [], checkedOutBranch: 'main' }
   const answer = answerBoardView({ view: 'summary' }, files, '2026-11-16T10:02Z', interrupted, team)
   const summary = 'text' in answer ? answer.text : answer.refusal
-  const now = whatCanMoveText(tickets, DEFAULT_BOARD_CONFIG, '2026-11-16T10:02Z', interrupted, team.committedLastBySomeoneElse)
+  const now = whatCanMoveText(tickets, BOARD_WITH_WORKTREES, '2026-11-16T10:02Z', interrupted, team.committedLastBySomeoneElse)
 
   expect(summary).toContain('Running in another session: SQ-41 (')
   expect(summary).not.toContain('Sam')
@@ -673,7 +680,7 @@ const QUIET_BOARD: Ticket[] = [
 ]
 
 const quietPane = (tickets: readonly Ticket[], running: PaneContent['running']): PaneContent => ({
-  cards: boardCards(tickets, DEFAULT_BOARD_CONFIG),
+  cards: boardCards(tickets, BOARD_WITH_WORKTREES),
   running,
   sessionWork: { isWorking: false, steps: 0 },
   finishedAgents: [],
@@ -710,7 +717,7 @@ test('a board with nothing interrupted gives the same summary, now view and pane
       'Its return comes to you as a new turn: end your turn, do not sleep or read the board again to wait.',
     ].join('\n'),
   )
-  expect(whatCanMoveText(QUIET_BOARD, DEFAULT_BOARD_CONFIG, '2026-11-16T10:02Z')).toContain('Running now:\n- SQ-3 Trace uploads')
+  expect(whatCanMoveText(QUIET_BOARD, BOARD_WITH_WORKTREES, '2026-11-16T10:02Z')).toContain('Running now:\n- SQ-3 Trace uploads')
   expect(paneLinesAsText(boardPaneLines(quietPane(QUIET_BOARD, running)))).toBe(
     [
       'Waits on you',

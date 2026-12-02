@@ -11,6 +11,7 @@ export class OfferInThisSession {
   private isLineSpent = false
   private isPauseSpent = false
   private isAnswerPending = false
+  private isShown = false
 
   /** `isLineDue` is what the session start found, so a session with nothing due reads nothing at its prompts. */
   startSession(isLineDue: boolean): void {
@@ -18,11 +19,24 @@ export class OfferInThisSession {
     this.isLineSpent = false
     this.isPauseSpent = false
     this.isAnswerPending = false
+    this.isShown = false
   }
 
-  /** The offer reached the person, in words beside a prompt or in the pane: their next own words are the answer to it. */
-  markOffered(): void {
+  /**
+   * The offer reached the person, in words beside a prompt or in the pane: their next own words are the answer to it.
+   * Answers whether this load had shown it already, since the line and the row of one load are one showing.
+   */
+  markOffered(): boolean {
+    const wasShown = this.isShown
     this.isAnswerPending = true
+    this.isShown = true
+
+    return wasShown
+  }
+
+  /** Lost with a reload, so a reloaded conversation waits out the day like any other. */
+  hasShown(): boolean {
+    return this.isShown
   }
 
   /** True once for the person's first own words after the offer, which answer it and correct nothing. */

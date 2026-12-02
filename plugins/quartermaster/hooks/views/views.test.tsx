@@ -105,6 +105,7 @@ const startSession = async ($: Engine, on: On, seed: (files: Map<string, string>
   on('command.list', () => ({ value: [] }))
   on('command.register', () => ({ value: { command: 'quartermaster' } }))
   on('session.cwd', () => ({ value: '/repo' }))
+  on('session.id', () => ({ value: 'conversation-1' }))
   on('agent.list', () => ({ value: [] }))
   on('ui.open', () => ({ value: world.isPlaced ? { isPlaced: true } : { isPlaced: false, reason: 'no surface' } }))
   on('session.surfaces', () => ({ value: ['terminal'] }))
@@ -170,7 +171,7 @@ test('the inbox lists a seeded proposal and a noticed candidate on every surface
     seedCandidate(files)
     seedProposal(files)
   })
-  expect(lastStatus(world)).toBe('Quartermaster: 1 to review: Add a script for: npm run build (/quartermaster)')
+  expect(lastStatus(world)).toBe('1 change waits for your yes (/quartermaster)')
 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -228,7 +229,7 @@ test('Approve marks the proposal accepted and queues the apply skill', async ($,
 
   expect(world.ran).toEqual(['/quartermaster:apply P-0007'])
   expect(world.files.get(`${QUARTERMASTER_FOLDER}/proposals/P-0007.md`)?.includes('status: accepted')).toBe(true)
-  expect(world.statuses[world.statuses.length - 1]).toBe(undefined)
+  expect(world.statuses[world.statuses.length - 1]).toBe('1 approved change waits to be applied (/quartermaster)')
   await ui.unmount()
 })
 
@@ -283,20 +284,20 @@ test('after Never this kind the other waiting proposals of that kind leave the l
     seedProposal(files, retireProposal('P-0008', 'deploy-notes'))
     seedProposal(files, retireProposal('P-0009', 'release-notes'))
   })
-  expect(lastStatus(world)).toBe('Quartermaster: 3 to review: Add a script for: npm run build and 2 more (/quartermaster)')
+  expect(lastStatus(world)).toBe('3 changes wait for your yes (/quartermaster)')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
   await ui.press({ key: 'P-0008' })
   await ui.press({ key: 'never-kind' })
 
-  expect(lastStatus(world)).toBe('Quartermaster: 1 to review: Add a script for: npm run build (/quartermaster)')
+  expect(lastStatus(world)).toBe('1 change waits for your yes (/quartermaster)')
   expect(await ui.find({ key: 'P-0007' })).toBeDefined()
   expect(await ui.find({ key: 'P-0009' })).toBe(undefined)
   expect(world.files.get(`${QUARTERMASTER_FOLDER}/proposals/P-0009.md`)).toBe(serializeProposal(retireProposal('P-0009', 'release-notes')))
 
   world.files.set(`${QUARTERMASTER_FOLDER}/rejected.md`, '# Rejected\n\n')
   await runQuartermasterCommand($)
-  expect(lastStatus(world)).toBe('Quartermaster: 2 to review: Add a script for: npm run build and 1 more (/quartermaster)')
+  expect(lastStatus(world)).toBe('2 changes wait for your yes (/quartermaster)')
   await ui.unmount()
 })
 
@@ -483,23 +484,11 @@ test('Back clears the red problem line, as the next press does', async ($, on) =
   await ui.unmount()
 })
 
-test('a very long title is cut in the status line', async ($, on) => {
+test('the status line names no title, so a long one is never cut there, and never names Quartermaster twice', async ($, on) => {
   const target = `npm run ${'build-the-whole-monorepo-with-every-flag '.repeat(4)}`.trim()
   const world = await startSession($, on, files => seedProposal(files, { ...SEEDED, target }))
 
-  const status = lastStatus(world) ?? ''
-  expect(status.startsWith('Quartermaster: 1 to review: Add a script for: npm run build-the-whole')).toBe(true)
-  expect(status.endsWith('... (/quartermaster)')).toBe(true)
-  expect(status.length).toBeLessThan(120)
-})
-
-test('a title cut in the status line never leaves half an emoji', async ($, on) => {
-  const target = `${'x'.repeat(38)}${'\u{1F600}'.repeat(5)}`
-  const world = await startSession($, on, files => seedProposal(files, { ...SEEDED, target }))
-
-  const status = lastStatus(world) ?? ''
-  expect(status).toContain('\u{1F600}... (/quartermaster)')
-  expect(/[\ud800-\udbff](?![\udc00-\udfff])/.test(status)).toBe(false)
+  expect(lastStatus(world)).toBe('1 change waits for your yes (/quartermaster)')
 })
 
 test('Later records the impression and closes the detail', async ($, on) => {
@@ -531,13 +520,13 @@ test('Later takes the proposal out of the count and the pane draws it as a dim r
   await ui.unmount()
 })
 
-test('the status line names the first proposal and counts the rest, and is cleared with none', async ($, on) => {
+test('the status line counts the proposals that wait for a yes, and leaves out an applied one', async ($, on) => {
   const world = await startSession($, on, files => {
     seedProposal(files)
     seedProposal(files, { ...SEEDED, id: 'P-0008', target: 'npm test' })
     seedProposal(files, { ...SEEDED, id: 'P-0009', target: 'npm lint', status: 'applied' })
   })
-  expect(lastStatus(world)).toBe('Quartermaster: 2 to review: Add a script for: npm run build and 1 more (/quartermaster)')
+  expect(lastStatus(world)).toBe('2 changes wait for your yes (/quartermaster)')
 })
 
 test('with nothing waiting the status line is cleared', async ($, on) => {
@@ -560,7 +549,7 @@ test('a press whose proposal write fails keeps the row and says what failed in t
   expect(await ui.find({ key: 'reject' })).toBeDefined()
   expect(world.toasts).toHaveLength(1)
   expect(world.toasts[0]).toMatch(/^Your answer for P-0007 was not saved: /)
-  expect(lastStatus(world)).toBe('Quartermaster: 1 to review: Add a script for: npm run build (/quartermaster)')
+  expect(lastStatus(world)).toBe('1 change waits for your yes (/quartermaster)')
 
   brokenWrites.pathPart = undefined
   await ui.press({ key: 'reject' })
@@ -578,7 +567,7 @@ test('opening the pane reads the proposal files again, so one written behind the
   await runQuartermasterCommand($)
 
   expect((await ui.find({ key: 'P-0008' }))?.text).toBe('Add a script for: npm test')
-  expect(lastStatus(world)).toBe('Quartermaster: 2 to review: Add a script for: npm run build and 1 more (/quartermaster)')
+  expect(lastStatus(world)).toBe('2 changes wait for your yes (/quartermaster)')
   await ui.unmount()
 })
 
@@ -717,24 +706,24 @@ test('nothing is shown at a pause for a candidate, a pile of one-turn sessions o
 const turnLines = (day: string, count: number): string =>
   Array.from({ length: count }, () => `${JSON.stringify({ kind: 'turn', at: `${day}T09:00:00.000Z`, durationMs: 1000, toolCount: 0 })}\n`).join('')
 
-const interruptLines = (day: string, count: number): string =>
-  Array.from({ length: count }, () => `${JSON.stringify({ kind: 'interrupt', at: `${day}T09:00:00.000Z` })}\n`).join('')
+const correctionLines = (day: string, count: number): string =>
+  Array.from({ length: count }, () => `${JSON.stringify({ kind: 'correction', at: `${day}T09:00:00.000Z`, theme: 'scope' })}\n`).join('')
 
-/** Five sessions a person worked in and six interrupts: a round is due, and nothing is noticed. */
+/** Five sessions a person worked in and six corrections: a round is due, and nothing is noticed. */
 const seedDueRound = (files: Map<string, string>): void => {
   for (let session = 0; session < 5; session++) sessionFile(files, `2026-11-1${session}`, `w${session}`, turnLines(`2026-11-1${session}`, 2))
-  sessionFile(files, '2026-11-14', 'stopped', turnLines('2026-11-14', 1) + interruptLines('2026-11-14', 6))
+  sessionFile(files, '2026-11-14', 'stopped', turnLines('2026-11-14', 1) + correctionLines('2026-11-14', 6))
 }
 
 const ROUND_RECORD = `${QUARTERMASTER_FOLDER}/round.json`
-const ROUND_SENTENCE = 'No round has run here yet. In the last 30 days: 5 sessions you worked in. 6 times something got in the way: 6 turns you interrupted.'
+const ROUND_SENTENCE = 'No round has run here yet. In the last 30 days: 6 corrections.'
 const ROUND_EXPLAINED =
   'Quartermaster reads what your recent sessions were for and proposes changes to your setup, one at a time. Nothing changes without your yes.'
 const PAUSE_ROW = { plugin: 'quartermaster', component: 'Placed', props: { id: 'round-offer', plugin: 'quartermaster' }, surface: 'terminal' } as const
 
-test('a due round is a row in the pane that says what a round is and what got in the way, the status entry names it, and Run the round queues resupply and records it', async ($, on) => {
+test('a due round is a row in the pane that says what a round is and what got in the way, the status line never keeps it, and Run the round queues resupply and records it', async ($, on) => {
   const world = await startSession($, on, seedDueRound)
-  expect(lastStatus(world)).toBe('Quartermaster: time for an improvement round, 5 sessions, 6 things in the way (/quartermaster)')
+  expect(lastStatus(world)).toBe(undefined)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
   expect((await ui.find({ type: 'Text', text: 'Time for an improvement round' }))?.text).toBe('Time for an improvement round')
@@ -742,12 +731,29 @@ test('a due round is a row in the pane that says what a round is and what got in
   expect((await ui.find({ type: 'Text', text: ROUND_SENTENCE }))?.text).toBe(ROUND_SENTENCE)
   expect((await ui.find({ key: 'run-round' }))?.text).toBe('Run the round')
   expect((await ui.find({ key: 'round-later' }))?.text).toBe('Later')
+  expect((await ui.find({ key: 'round-stop-offers' }))?.text).toBe("Don't offer")
+  expect((await ui.find({ type: 'Text', text: /Don't offer: nothing is offered in this project again/ }))?.text).toContain('/quartermaster:resupply or /quartermaster:review still run by hand')
   await ui.press({ key: 'run-round' })
 
   expect(world.ran).toEqual(['/quartermaster:resupply '])
   expect(JSON.parse(world.files.get(ROUND_RECORD) ?? '{}')).toEqual({ lastRoundAt: '2026-11-16T10:00:00.000Z', latersInARow: 0 })
   expect(await ui.find({ key: 'run-round' })).toBe(undefined)
   expect(lastStatus(world)).toBe(undefined)
+  await ui.unmount()
+})
+
+test("Don't offer takes the round out, records it only in the private folder, and no later pile-up brings it back", async ($, on) => {
+  const world = await startSession($, on, seedDueRound)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  await ui.press({ key: 'round-stop-offers' })
+  await endTurn($)
+
+  expect(world.files.get(`${QUARTERMASTER_FOLDER}/private/offers-stopped`)).toBe('stopped')
+  expect(world.files.get(ROUND_RECORD) ?? '').not.toContain('offersStopped')
+  expect(await ui.find({ key: 'run-round' })).toBe(undefined)
+  expect(lastStatus(world)).toBe(undefined)
+  expect(world.ran).toEqual([])
   await ui.unmount()
 })
 
@@ -778,8 +784,11 @@ test('a due round is the one thing shown at a pause: a row with both buttons, on
 
   const row = await $.ui.mount(PAUSE_ROW)
   expect((await row.find({ type: 'Text', text: /^Quartermaster: time/ }))?.text).toBe('Quartermaster: time for an improvement round')
-  expect((await row.find({ type: 'Text', text: ROUND_SENTENCE }))?.text).toBe(ROUND_SENTENCE)
+  expect((await row.find({ type: 'Text', text: /^No round has run here yet/ }))?.text).toBe(
+    'No round has run here yet. In the last 30 days: 6 corrections and one command you typed by hand 14 times.',
+  )
   expect((await row.find({ key: 'run-round' }))?.text).toBe('Run the round')
+  expect((await row.find({ key: 'round-stop-offers' }))?.text).toBe("Don't offer")
   await endTurn($)
   expect(world.placedRows).toEqual(['round-offer'])
   await row.press({ key: 'round-later' })
@@ -787,6 +796,17 @@ test('a due round is the one thing shown at a pause: a row with both buttons, on
   expect((await row.find({ type: 'Text', text: /^Quartermaster: Later/ }))?.text).toBe('Quartermaster: Later: no reminder about an improvement round until 2026-11-17.')
   expect(await row.find({ key: 'run-round' })).toBe(undefined)
   await row.unmount()
+})
+
+test('the row at a pause is shown once: a reload of the conversation that showed it shows nothing more that day', async ($, on) => {
+  const world = await startSession($, on, seedDueRound)
+  await endTurn($)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await endTurn($)
+  await endTurn($)
+
+  expect(world.placedRows).toEqual(['round-offer'])
+  expect(world.toasts).toEqual([])
 })
 
 test('where no row can be placed, the pause shows a toast with both numbers that points at /quartermaster', async ($, on) => {
@@ -803,7 +823,7 @@ test('where no row can be placed, the pause shows a toast with both numbers that
 test('a pause shows nothing when another session offered the round within the day, or a Later is still running', async ($, on) => {
   const world = await startSession($, on, files => {
     seedDueRound(files)
-    files.set(ROUND_RECORD, JSON.stringify({ lastOfferAt: '2026-11-16T08:00:00.000Z', lastOfferSession: 'another', latersInARow: 0 }))
+    files.set(ROUND_RECORD, JSON.stringify({ lastOfferAt: '2026-11-16T08:00:00.000Z', latersInARow: 0 }))
   })
   await endTurn($)
   world.files.set(ROUND_RECORD, JSON.stringify({ lastLaterAt: '2026-11-15T08:00:00.000Z', latersInARow: 2 }))
@@ -818,7 +838,7 @@ test('an applied change three sessions old is a review row in the pane, and Revi
     seedAppliedChange(files, [])
     for (let session = 0; session < 3; session++) sessionFile(files, `2026-11-1${session + 1}`, `w${session}`, turnLines(`2026-11-1${session + 1}`, 2))
   })
-  expect(lastStatus(world)).toBe('Quartermaster: 1 change to review (/quartermaster)')
+  expect(lastStatus(world)).toBe(undefined)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
   expect((await ui.find({ type: 'Text', text: /^Add a script for/ }))?.text).toBe('Add a script for: npm run build (P-0007) has had 3 sessions since it landed and no verdict yet.')
@@ -1030,4 +1050,48 @@ test('a due round adds one line from the last look that makes it concrete, and n
   await runQuartermasterCommand($)
   expect(await textsIn(ui)).not.toContain(hint)
   await ui.unmount()
+})
+
+const APPROVED_IN_A_ROUND: Proposal = { ...SEEDED, id: 'P-0008', target: 'npm run lint', status: 'accepted', answered: '2026-11-16' }
+
+test('a proposal approved in a round is listed as approved, not applied yet, and one press applies it', async ($, on) => {
+  const world = await startSession($, on, files => {
+    seedProposal(files, APPROVED_IN_A_ROUND)
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect((await ui.find({ type: 'Text', text: 'Approved, not applied yet' }))?.text).toBe('Approved, not applied yet')
+  await ui.press({ key: 'P-0008' })
+  expect(await ui.find({ key: 'approve' })).toBeUndefined()
+  expect((await ui.find({ key: 'apply' }))?.text).toBe('Apply')
+  await ui.press({ key: 'apply' })
+
+  expect(world.ran).toEqual(['/quartermaster:apply P-0008'])
+  await ui.unmount()
+})
+
+test('the status line counts approved changes in their own words, with drafts in one line', async ($, on) => {
+  const approvedOnly = await startSession($, on, files => {
+    seedProposal(files, APPROVED_IN_A_ROUND)
+    seedProposal(files, { ...APPROVED_IN_A_ROUND, id: 'P-0009', target: 'npm run test' })
+  })
+
+  expect(lastStatus(approvedOnly)).toBe('2 approved changes wait to be applied (/quartermaster)')
+})
+
+test('drafts and approved changes share one status line', async ($, on) => {
+  const both = await startSession($, on, files => {
+    seedProposal(files)
+    seedProposal(files, APPROVED_IN_A_ROUND)
+  })
+
+  expect(lastStatus(both)).toBe('1 change waits for your yes, 1 approved change waits to be applied (/quartermaster)')
+})
+
+test('the inbox in words lists approved changes and how to apply one', () => {
+  const card = { ...APPROVED_IN_A_ROUND, evidence: [], baseline: 1 }
+  const text = inboxText({ proposals: [card], rejected: [] }, [], 'repo')
+
+  expect(text).toContain('Approved, not applied yet:\n- P-0008 Add a script for: npm run lint')
+  expect(text).toContain('/quartermaster:apply')
 })

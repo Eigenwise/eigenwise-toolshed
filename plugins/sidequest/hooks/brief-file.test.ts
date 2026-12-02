@@ -57,7 +57,7 @@ const standInForEngine = (on: On, files: Map<string, string>, unwritablePart?: s
 }
 
 const boardWithPrefix = (prefix: string): Map<string, string> =>
-  new Map([[`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, prefix, nextTicket: 1, nextStory: 1 })]])
+  new Map([[`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, prefix, nextTicket: 1, nextStory: 1, settings: { worktrees: true } })]])
 
 const textOf = (answer: ToolCallResult): string => (typeof answer.result === 'string' ? answer.result : `deny: ${answer.deny}`)
 
@@ -80,7 +80,7 @@ const agentCallIn = (answer: string): { prompt: string } => JSON.parse(answer.sl
 
 const WINDOWS_BRIEF_PATH = 'C:\\work\\photo "library"\\.sidequest\\briefs\\PL-9.md'
 
-const filesWithTickets = (tickets: Ticket[]): BoardFiles => ({ config: DEFAULT_BOARD_CONFIG, configText: undefined, tickets, stories: [] })
+const filesWithTickets = (tickets: Ticket[]): BoardFiles => ({ config: { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_BOARD_CONFIG.settings, worktrees: true } }, configText: undefined, tickets, stories: [] })
 
 const waveAnswerFor = (ticket: Ticket): string => {
   const outcome = startTicketOn(

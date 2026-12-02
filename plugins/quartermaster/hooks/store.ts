@@ -1,7 +1,7 @@
 import { changeIdFor, parseProposal, proposalNumber, serializeProposal } from './proposals'
 import type { Proposal } from './proposals'
 import { dayOf, eventLines, parseEventLines } from './events'
-import type { SensedEvent } from './events'
+import type { SensedEvent, TurnEvent } from './events'
 import type { SensedHistory } from './detectors'
 import { isChangeRecord, planRollback, priorFileName, touchedFiles, withWrittenFiles, writtenFileName } from './changes'
 import type { ChangeRecord, FileBytes, RollbackStep, TouchedFile } from './changes'
@@ -104,7 +104,7 @@ const isDayFile = (name: string): boolean => /^\d{4}-\d{2}-\d{2}(\.[a-z0-9]+)?\.
 /** An unknown size counts as not empty, so on a host that gives none the old files are still emptied. */
 export type DayFileBeforeWindow = { path: string; size?: number }
 
-/** One day file's main-turn end times, under the tag of the session that wrote it. */
+/** One conversation's main-turn end times in one day file, under its id, or the file's tag for turns that name none. */
 export type SessionDayTurns = { session: string; turnTimes: string[]; hasPersonTurn: boolean; events: readonly SensedEvent[] }
 
 // Found by the listing made for reading, so emptying old files costs no second listing.
@@ -120,14 +120,30 @@ export const isPersonsTurnEvent = (event: SensedEvent): boolean => event.kind ==
 
 const SESSION_DAY_FILE = /^\d{4}-\d{2}-\d{2}\.([a-z0-9]+)\.jsonl$/
 
-// An older `<date>.jsonl` file names no session, so its turns cannot say how many sessions there were.
+const conversationOfTurn = (turn: TurnEvent, fileTag: string): string => (typeof turn.session === 'string' && turn.session !== '' ? turn.session : fileTag)
+
+const conversationsIn = (turns: readonly TurnEvent[], fileTag: string): string[] => {
+  const conversations = new Set(turns.map(turn => conversationOfTurn(turn, fileTag)))
+
+  return conversations.size === 0 ? [fileTag] : [...conversations]
+}
+
+/**
+ * A day file is one load of the plugin, and a reload starts a new one, so the turns are grouped by the conversation
+ * they name. The file's other events go with its first conversation: an event names none.
+ */
 const sessionDayTurnsOf = (name: string, events: readonly SensedEvent[]): SessionDayTurns[] => {
-  const session = SESSION_DAY_FILE.exec(name)?.[1]
+  const fileTag = SESSION_DAY_FILE.exec(name)?.[1]
+  // An older `<date>.jsonl` file names no session, so its turns cannot say how many sessions there were.
+  if (fileTag === undefined) return []
+  const turns = events.filter((event): event is TurnEvent => event.kind === 'turn')
+  const otherEvents = events.filter(event => event.kind !== 'turn')
 
-  if (session === undefined) return []
-  const turns = events.filter(event => event.kind === 'turn')
+  return conversationsIn(turns, fileTag).map((session, index) => {
+    const own = turns.filter(turn => conversationOfTurn(turn, fileTag) === session)
 
-  return [{ session, turnTimes: turns.map(turn => turn.at), hasPersonTurn: turns.some(isPersonsTurnEvent), events }]
+    return { session, turnTimes: own.map(turn => turn.at), hasPersonTurn: own.some(isPersonsTurnEvent), events: index === 0 ? [...otherEvents, ...own] : own }
+  })
 }
 
 const readEventsFrom = async (files: FileSystem, eventsDirectory: string, firstDay: string): Promise<StoredHistory> => {
@@ -245,6 +261,16 @@ export const addRejections = async (files: FileSystem, cwd: string, added: reado
 
 const roundRecordPath = (cwd: string): string => `${quartermasterDirectory(cwd)}/round.json`
 
+const offersStoppedPath = (cwd: string): string => `${quartermasterDirectory(cwd)}/private/offers-stopped`
+
+const withTheStopChoice = async (files: FileSystem, cwd: string, record: RoundRecord): Promise<RoundRecord> =>
+  (await readIfPresent(files, offersStoppedPath(cwd))) === 'stopped' ? { ...record, offersStopped: true } : record
+
+const saveTheStopChoice = async (files: FileSystem, cwd: string, isStopped: boolean): Promise<void> => {
+  await keepPrivateFolderOutOfGit(files, cwd)
+  await files.write(offersStoppedPath(cwd), isStopped ? 'stopped' : 'offered')
+}
+
 /** The last look at how the work went, or undefined before the first: one read, never a process. */
 export const readInsights = async (files: FileSystem, cwd: string): Promise<Insights | undefined> =>
   parseInsights(await readIfPresent(files, `${quartermasterDirectory(cwd)}/${INSIGHTS_FILE}`).catch(() => undefined))
@@ -255,14 +281,16 @@ export const readRoundRecord = async (files: FileSystem, cwd: string, now: numbe
   const healed = notInTheFuture(read, now)
   if (JSON.stringify(healed) !== JSON.stringify(read)) await files.write(roundRecordPath(cwd), serializeRoundRecord(healed))
 
-  return healed
+  return withTheStopChoice(files, cwd, healed)
 }
 
 /** Read, changed and written in one go, so a Later from the pane and one from the tool both count. */
 export const changeRoundRecord = async (files: FileSystem, cwd: string, change: (record: RoundRecord) => RoundRecord): Promise<RoundRecord> => {
   await keepRecordsOutOfGit(files, cwd)
-  const changed = change(parseRoundRecord(await readIfPresent(files, roundRecordPath(cwd))))
+  const before = await withTheStopChoice(files, cwd, parseRoundRecord(await readIfPresent(files, roundRecordPath(cwd))))
+  const changed = change(before)
   await files.write(roundRecordPath(cwd), serializeRoundRecord(changed))
+  if (changed.offersStopped !== before.offersStopped) await saveTheStopChoice(files, cwd, changed.offersStopped === true)
 
   return changed
 }

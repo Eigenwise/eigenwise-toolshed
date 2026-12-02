@@ -1,7 +1,7 @@
 import { counted } from './evidence'
 import { SESSIONS_BEFORE_A_REVIEW } from './round-due'
-import type { ChangeToReview, InTheWay, Offer, RoundEvidence } from './round-due'
-import { cutForStatus } from './views/inbox'
+import type { ChangeToReview, InTheWay, Offer, RoundEvidence, ThingToWorkOn } from './round-due'
+import { cutTitleForALine } from './views/inbox'
 import type { DueInWords } from './views/inbox'
 
 export const ROUND_SKILL = 'quartermaster:resupply'
@@ -10,51 +10,73 @@ export const REVIEW_SKILL = 'quartermaster:review'
 export const ROUND_EXPLAINED =
   'Quartermaster reads what your recent sessions were for and proposes changes to your setup, one at a time. Nothing changes without your yes.'
 export const RUN_THE_ROUND = 'Run the round'
-export const WHAT_ROUND_LATER_DOES = 'Later: no reminder for a day, longer each time.'
+export const STOP_OFFERS = "Don't offer"
+export const WHAT_ROUND_LATER_DOES = `Later: no reminder for a day, longer each time. ${STOP_OFFERS}: nothing is offered in this project again, and /${ROUND_SKILL} or /${REVIEW_SKILL} still run by hand.`
 export const WHAT_REVIEW_BUTTONS_DO = 'Review checks whether the change helped, so you can keep it, improve it or roll it back.'
-
-const sinceWhat = (round: RoundEvidence): string =>
-  round.hasRoundOnRecord ? 'since the last round' : 'in the last 30 days, with no round on record'
-
-// The model's words for the two numbers. The person reads roundRowSentence instead.
-const roundCountsForTheModel = (round: RoundEvidence): string =>
-  `${counted(round.sessions, 'session')} worked in and ${counted(round.friction, 'friction event')} ${sinceWhat(round)}`
-
-const sinceForThePerson = (round: RoundEvidence): string =>
-  round.hasRoundOnRecord ? 'Since the last round' : 'No round has run here yet. In the last 30 days'
-
-export const roundCountsSentence = (round: RoundEvidence): string =>
-  `${sinceForThePerson(round)}: ${counted(round.sessions, 'session')} you worked in.`
 
 const KINDS_IN_THE_WAY: readonly (readonly [keyof InTheWay, string, string])[] = [
   ['blocked', 'blocked command', 'blocked commands'],
-  ['corrections', 'time you corrected Claude', 'times you corrected Claude'],
-  ['interrupts', 'turn you interrupted', 'turns you interrupted'],
+  ['corrections', 'correction', 'corrections'],
 ]
 
 const kindParts = (inTheWay: InTheWay): string[] =>
   KINDS_IN_THE_WAY.filter(([kind]) => inTheWay[kind] > 0).map(([kind, one, many]) => `${inTheWay[kind]} ${inTheWay[kind] === 1 ? one : many}`)
 
-const partsAfterColon = (round: RoundEvidence): string => {
-  const parts = round.inTheWay === undefined ? [] : kindParts(round.inTheWay)
-
-  return parts.length === 0 ? '' : `: ${parts.join(', ')}`
+const ABOUT_ONE: Readonly<Record<ThingToWorkOn['about'], (times: number) => string>> = {
+  typed: times => `one command you typed by hand ${times} times`,
+  failed: times => `one failure that came back ${times} times`,
+  approved: times => `one command you approved ${times} times`,
+  blocked: times => `one command Claude was blocked on ${times} times`,
 }
 
-const howOften = (times: number): string => (times === 1 ? 'Once' : `${times} times`)
+const ABOUT_MANY: Readonly<Record<ThingToWorkOn['about'], (kinds: number) => string>> = {
+  typed: kinds => `${kinds} commands you typed by hand again and again`,
+  failed: kinds => `${kinds} failures that keep coming back`,
+  approved: kinds => `${kinds} commands you keep approving`,
+  blocked: kinds => `${kinds} commands Claude keeps being blocked on`,
+}
 
-/** What got in the way, each kind in plain words and left out at zero; empty when nothing did. */
-export const inTheWaySentence = (round: RoundEvidence): string =>
-  round.friction === 0 ? '' : `${howOften(round.friction)} something got in the way${partsAfterColon(round)}.`
+const thingPhrases = (things: readonly ThingToWorkOn[]): string[] =>
+  (['typed', 'failed', 'approved', 'blocked'] as const).flatMap(about => {
+    const ofThatKind = things.filter(thing => thing.about === about)
+    const [first] = ofThatKind
+    if (first === undefined) return []
 
-/** The counts the person reads under the explanation: one sentence, two when something got in the way. */
-export const roundRowSentence = (round: RoundEvidence): string =>
-  [roundCountsSentence(round), inTheWaySentence(round)].filter(part => part !== '').join(' ')
+    return [ofThatKind.length === 1 ? ABOUT_ONE[about](first.count) : ABOUT_MANY[about](ofThatKind.length)]
+  })
+
+const toldInAList = (parts: readonly string[]): string => {
+  const last = parts.at(-1)
+  if (last === undefined || parts.length === 1) return last ?? ''
+
+  return parts.length === 2 ? `${parts[0]} and ${last}` : `${parts.slice(0, -1).join(', ')}, and ${last}`
+}
+
+/** What there is to work on, each thing in plain words and left out at zero; empty for an offer an older build published. */
+export const thingsToWorkOnWords = (round: RoundEvidence): string =>
+  toldInAList([...(round.inTheWay === undefined ? [] : kindParts(round.inTheWay)), ...thingPhrases(round.thingsToWorkOn ?? [])])
+
+const sinceForThePerson = (round: RoundEvidence): string =>
+  round.hasRoundOnRecord ? 'Since the last round' : 'No round has run here yet. In the last 30 days'
+
+/** The row leads with what there is to work on, so it never reads as a duty; sessions are only a floor and stay out of it. */
+export const roundRowSentence = (round: RoundEvidence): string => {
+  const words = thingsToWorkOnWords(round)
+
+  return `${sinceForThePerson(round)}: ${words === '' ? `${counted(round.sessions, 'session')} you worked in` : words}.`
+}
+
+// The model's words: what there is to work on, and that sessions were only the floor.
+const roundCountsForTheModel = (round: RoundEvidence): string => {
+  const words = thingsToWorkOnWords(round)
+
+  return `${words === '' ? 'something to work on' : words} ${round.hasRoundOnRecord ? 'since the last round' : 'in the last 30 days, with no round on record'}, over ${counted(round.sessions, 'session')} worked in`
+}
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 // A title is text anyone could have written, a skill's name among them: Claude reads it only as a JSON string, cut.
-const quotedTitle = (change: ChangeToReview): string => JSON.stringify(cutForStatus(oneLine(change.title)))
+const quotedTitle = (change: ChangeToReview): string => JSON.stringify(cutTitleForALine(oneLine(change.title)))
 
 export const reviewRowSentence = (change: ChangeToReview): string =>
   `${change.title} (${change.id}) has had ${SESSIONS_BEFORE_A_REVIEW} sessions since it landed and no verdict yet.`
@@ -69,7 +91,7 @@ const reviewNames = ([first, ...others]: readonly ChangeToReview[]): string =>
   first === undefined ? '' : `${first.id} ${quotedTitle(first)}${others.length === 0 ? '' : ` and ${others.length} more`}`
 
 const roundPart = (round: RoundEvidence): string =>
-  `an improvement round is due in this project: ${roundCountsForTheModel(round)} (friction is permission denials, corrections and interrupts), and nothing was analysed yet`
+  `an improvement round is due in this project because there is something to work on: ${roundCountsForTheModel(round)}, and nothing was analysed yet`
 
 const reviewPart = (reviews: readonly ChangeToReview[]): string =>
   `a change it applied is ready for a review: ${reviewNames(reviews)}, ${SESSIONS_BEFORE_A_REVIEW} sessions since it landed and no verdict`
@@ -97,21 +119,7 @@ export const offerLine = (offer: Offer): string =>
   `Quartermaster: ${whatIsDue(offer)}. ` +
   `${howToHandOver(offer)} ` +
   `Act only when they answer in words or bring it up: on a yes, run ${whatToRunOnAYes(offer)}. ` +
-  "On a no, record it with the proposal tool's round-later, which backs the offer off. If they say nothing about it, record nothing."
-
-const thingsInTheWay = (round: RoundEvidence): string =>
-  round.friction === 0 ? '' : `, ${round.friction} ${round.friction === 1 ? 'thing' : 'things'} in the way`
-
-const roundStatus = (round: RoundEvidence): string => `time for an improvement round, ${counted(round.sessions, 'session')}${thingsInTheWay(round)}`
-
-const reviewStatus = (reviews: readonly ChangeToReview[]): string => `${counted(reviews.length, 'change')} to review`
-
-/** The status entry's part for what is due, or '' with nothing due. */
-export const offerStatus = (offer: Offer): string => {
-  const parts = [...whenRound(offer, roundStatus), ...whenReviews(offer, reviewStatus)]
-
-  return parts.length === 0 ? '' : `Quartermaster: ${parts.join(', ')} (/quartermaster)`
-}
+  "On a no, record it with the proposal tool's round-later, which backs the offer off. If they ask never to be offered anything in this project, record it with round-offers and choice off; if they ask for offers again, choice on. If they say nothing about it, record nothing."
 
 /** What a pause shows where no row can be placed: what a round is, the numbers and where the buttons are. */
 export const roundToast = (round: RoundEvidence): string =>
@@ -119,6 +127,8 @@ export const roundToast = (round: RoundEvidence): string =>
 
 export const ROUND_STARTED_ANSWER = 'The improvement round started.'
 export const NO_ROUND_DUE_NOW = 'no improvement round is due now.'
+
+export const OFFERS_STOPPED_ANSWER = `Quartermaster: nothing is offered in this project any more. /${ROUND_SKILL} and /${REVIEW_SKILL} still run when you ask.`
 
 export const laterAnswer = (until: string | undefined): string =>
   `Later: no reminder about an improvement round${until === undefined ? ' for a while' : ` until ${until}`}.`

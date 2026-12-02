@@ -98,6 +98,15 @@ const FOUND_INSTALLED_EVIDENCE = 'found-installed:'
 export const cameFromACandidate = (proposal: Pick<Proposal, 'evidence'>): boolean =>
   proposal.evidence.some(fingerprint => !fingerprint.startsWith(FOUND_INSTALLED_EVIDENCE))
 
+const RETIRE_EVIDENCE = 'retire:'
+
+/**
+ * A proposal an improvement round drafted: it has a candidate behind it, and it is not the unused-skill draft that
+ * Quartermaster's own code writes with no round.
+ */
+export const wasDraftedByARound = (proposal: Pick<Proposal, 'evidence'>): boolean =>
+  proposal.evidence.some(fingerprint => !fingerprint.startsWith(FOUND_INSTALLED_EVIDENCE) && !fingerprint.startsWith(RETIRE_EVIDENCE))
+
 const ID_DIGITS = 4
 
 export const proposalId = (number: number): string => `P-${String(number).padStart(ID_DIGITS, '0')}`

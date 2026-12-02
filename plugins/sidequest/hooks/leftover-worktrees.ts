@@ -3,6 +3,7 @@ import type { FsEntry } from 'claude-code'
 import { isRecord } from './board-config'
 import { lastAgentIdOf } from './interrupted-work'
 import { runBranchOf } from './resume-facts'
+import { CLOSED_STATUSES } from './tickets'
 import type { Ticket } from './tickets'
 import { isTextList, textOf } from './tool-input'
 import type { JsonRecord } from './tool-input'
@@ -64,8 +65,6 @@ export type OpenRuns = { branches: ReadonlySet<string>; agentIds: ReadonlySet<st
 
 // Set aside promises that a ticket's files, branch and worktree stay as they are, and a ticket waiting on the person or
 // not started yet may still need its run's work: only a done or dropped ticket's worktree is a leftover.
-const CLOSED_STATUSES = ['done', 'dropped']
-
 export const openRunsOf = (tickets: readonly Ticket[]): OpenRuns => {
   const open = tickets.filter(ticket => !CLOSED_STATUSES.includes(ticket.status))
 

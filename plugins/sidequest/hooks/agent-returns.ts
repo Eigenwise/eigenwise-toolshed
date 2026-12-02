@@ -2,6 +2,7 @@ import { NOT_RECORDED, readOutcome, statusAfter } from './run-outcome'
 import type { FinishOutcome } from './run-outcome'
 import { appendLogLine, applyTicketPatch, oneLine, spokenMinutes } from './tickets'
 import type { Ticket } from './tickets'
+import { isPastKeepingItsFiles, REPORT_GONE_WORDS } from './finished-work-files'
 import { wholeReportWords, wholeReturnHeadPart, wholeReturnInHead } from './whole-returns'
 import type { WholeReturn } from './whole-returns'
 
@@ -320,8 +321,10 @@ export const finishNowLines = (tickets: readonly Ticket[], boardFolder?: string)
 }
 
 // The host may hand the session only the first part of a long return, so the session is told where all of it is.
-export const wholeReportLines = (ticket: Ticket, boardFolder: string | undefined): string[] => {
-  const words = wholeReportWords(wholeReturnOf(ticket, boardFolder))
+export const wholeReportLines = (ticket: Ticket, boardFolder: string | undefined, now?: number): string[] => {
+  const whole = wholeReturnOf(ticket, boardFolder)
+  if (whole !== undefined && now !== undefined && isPastKeepingItsFiles(ticket, now)) return [`${ticket.id}: ${REPORT_GONE_WORDS}.`]
+  const words = wholeReportWords(whole)
 
   return words === '' ? [] : [`${ticket.id}: ${words}. Read it there when the return you got looks cut.`]
 }

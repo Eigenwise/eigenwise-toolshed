@@ -138,6 +138,8 @@ export const inIdOrder = (tickets: readonly Ticket[]): Ticket[] => [...tickets].
 
 export const minuteStamp = (milliseconds: number): string => `${new Date(milliseconds).toISOString().slice(0, 16)}Z`
 
+export const CLOSED_STATUSES = ['done', 'dropped']
+
 const dayOf = (stamp: string): string => stamp.slice(0, 10)
 
 export const spokenMinutes = (minutes: number): string =>

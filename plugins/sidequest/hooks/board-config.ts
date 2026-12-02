@@ -12,7 +12,8 @@ export type BeforeBuilding = { label: string; how: string; readBack?: string }
 export type BoardSettings = {
   verify: string
   planReviewPasses: number
-  worktrees: boolean
+  // Whether builds run each in its own git worktree. Absent until the person was asked.
+  worktrees?: boolean
   unrouted: string
   // Absent on a board with nothing shared, so such a board reads and writes exactly as before shared things existed.
   shared?: Record<string, SharedThing>
@@ -63,7 +64,7 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
       description: 'Security pass before code runs that comes from outside the team, or touches dependencies, build, install or CI.',
     },
   },
-  settings: { verify: '', planReviewPasses: 1, worktrees: true, unrouted: 'build' },
+  settings: { verify: '', planReviewPasses: 1, unrouted: 'build' },
 }
 
 export const TURNS_OFF_UNROUTED = 'inherit'
@@ -77,7 +78,6 @@ const isAgentRole = (value: unknown): value is AgentRole => AGENT_ROLES.some(rol
 
 const stringOr = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback)
 const numberOr = (value: unknown, fallback: number): number => (typeof value === 'number' ? value : fallback)
-const booleanOr = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback)
 
 // A person who edits it by hand may write it in small letters; anything but letters is not a prefix.
 const prefixFrom = (value: unknown): { prefix?: string } => {
@@ -172,7 +172,7 @@ const settingsFrom = (value: unknown): BoardSettings => {
   return {
     verify: stringOr(settings.verify, defaults.verify),
     planReviewPasses: planReviewPassesFrom(settings, defaults.planReviewPasses),
-    worktrees: booleanOr(settings.worktrees, defaults.worktrees),
+    ...(typeof settings.worktrees === 'boolean' ? { worktrees: settings.worktrees } : {}),
     unrouted: stringOr(settings.unrouted, defaults.unrouted),
     ...sharedFrom(settings.shared),
     ...checksFrom(settings.checks),
@@ -212,11 +212,13 @@ const prefixProblems = (board: JsonRecord): string[] =>
     ? []
     : ['"prefix" must be one to ten letters, like TN, so it is ignored.']
 
+const WHAT_A_WRONG_TYPE_MEANS: Partial<Record<string, string>> = { worktrees: 'it is treated as not answered and the person is asked where builds run' }
+
 const settingProblems = (settings: unknown): string[] =>
   isRecord(settings)
     ? Object.entries(SETTING_TYPES)
         .filter(([name, type]) => settings[name] !== undefined && typeof settings[name] !== type)
-        .map(([name, type]) => `setting "${name}" must be a ${type}, so the default is used.`)
+        .map(([name, type]) => `setting "${name}" must be a ${type}, so ${WHAT_A_WRONG_TYPE_MEANS[name] ?? 'the default is used'}.`)
     : []
 
 // A read-back that is dropped without a word would have the session build from tickets a reviewed result no longer

@@ -24,7 +24,7 @@ const isStuck = (state: string): boolean => state !== NOT_DONE_YET && state !== 
 
 type Blocked = { ticketId: string; blockerId: string; state: string }
 
-const blockedPairsOf = (ticket: Ticket, byId: ReadonlyMap<string, Ticket>, worktrees: boolean): Blocked[] =>
+const blockedPairsOf = (ticket: Ticket, byId: ReadonlyMap<string, Ticket>, worktrees: boolean | undefined): Blocked[] =>
   ticket.blockedBy.flatMap(blockerId => {
     const blocker = byId.get(blockerId)
 
@@ -35,13 +35,13 @@ const ticketsById = (tickets: readonly Ticket[]): Map<string, Ticket> => new Map
 
 const waitOf = (pair: Blocked): Wait => ({ ticketId: pair.ticketId, words: `waits for ${pair.blockerId}, which ${pair.state}` })
 
-export const blockerWaits = (ticket: Ticket, tickets: readonly Ticket[], worktrees = true): Wait[] =>
+export const blockerWaits = (ticket: Ticket, tickets: readonly Ticket[], worktrees?: boolean): Wait[] =>
   blockedPairsOf(ticket, ticketsById(tickets), worktrees).map(waitOf)
 
 const handWorkWait = (ticket: Ticket): Wait[] => (ticket.mode === 'hitl' ? [{ ticketId: ticket.id, words: 'is marked hitl, so no agent starts it' }] : [])
 
 // With nothing able to start, every reason is news. With something to start, only a blocker that never clears is.
-export const readyWaits = (tickets: readonly Ticket[], isAnythingStartable: boolean, worktrees = true): Wait[] => {
+export const readyWaits = (tickets: readonly Ticket[], isAnythingStartable: boolean, worktrees?: boolean): Wait[] => {
   const byId = ticketsById(tickets)
   const ready = inIdOrder(tickets.filter(ticket => ticket.status === 'ready'))
   const pairs = ready.flatMap(ticket => blockedPairsOf(ticket, byId, worktrees)).filter(pair => !isAnythingStartable || isStuck(pair.state))
