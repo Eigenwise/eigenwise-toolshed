@@ -8,7 +8,7 @@ type ElementProps = Record<string, unknown>
 
 const FRAGMENT = 'Fragment'
 
-type ElementName = 'Box' | 'Text' | 'Button' | 'Input' | 'Markdown' | 'Code'
+type ElementName = 'Box' | 'Text' | 'Button' | 'Input' | 'Markdown' | 'Code' | 'Progress'
 export type HostElements = Pick<Elements['terminal'], ElementName>
 
 const elementNameOf = new Map<unknown, ElementName>()
@@ -31,6 +31,7 @@ export const HOST_ELEMENTS: HostElements = {
   Input: elementNamed('Input'),
   Markdown: elementNamed('Markdown'),
   Code: elementNamed('Code'),
+  Progress: elementNamed('Progress'),
 }
 
 const isDrawnElement = (value: unknown): value is DrawnElement =>
@@ -291,6 +292,28 @@ const codeHtml = (element: DrawnElement): string => {
   return `<div class="code">${lines.map((line, index) => codeLineHtml(line, index, element.props)).join('')}</div>`
 }
 
+const numberOr = (value: unknown, otherwise: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : otherwise)
+
+const filledShareOf = (props: ElementProps): number => {
+  const most = numberOr(props.max, 1)
+  if (most <= 0) return 0
+
+  return Math.min(1, Math.max(0, numberOr(props.value, 0) / most))
+}
+
+// The host's types say a terminal draws a Progress as Box and Text, and the plugin counts it as two rows: its label
+// and its figure on one, the bar on the next. The bar's glyphs are ours.
+const progressHtml = (element: DrawnElement): string => {
+  const figure = wordProp(element.props, 'valueText') ?? `${Math.round(filledShareOf(element.props) * 100)}%`
+  const filled = `${(filledShareOf(element.props) * 100).toFixed(2)}%`
+
+  return (
+    `<div class="progress"><div class="progress-words"><span class="text">${escaped(wordProp(element.props, 'label') ?? '')}</span>` +
+    `<span class="text dim">${escaped(figure)}</span></div>` +
+    `<div class="progress-bar"><div class="progress-filled" style="width:${filled}"></div></div></div>`
+  )
+}
+
 const ELEMENT_DRAWINGS: Record<string, (element: DrawnElement) => string> = {
   Box: boxHtml,
   Text: textHtml,
@@ -298,6 +321,7 @@ const ELEMENT_DRAWINGS: Record<string, (element: DrawnElement) => string> = {
   Input: inputHtml,
   Markdown: markdownHtml,
   Code: codeHtml,
+  Progress: progressHtml,
   [FRAGMENT]: element => childrenHtml(element.children),
 }
 

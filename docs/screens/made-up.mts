@@ -69,7 +69,7 @@ export const PLAN_QUESTIONS = [
 // The person's answers, sent from the plan's form: the recommended answer for 1 and 2, option B for 3, and their own
 // words on 3.
 export const PERSONS_OWN_WORDS = 'Build the button. It is why the mockup changed.'
-export const DECISION_ANSWERS = [{ decision: 2, option: 1, words: PERSONS_OWN_WORDS, areWordsKept: true }]
+export const DECISION_ANSWERS = [{ decision: 2, option: 1, isOptionPicked: true, words: PERSONS_OWN_WORDS, areWordsKept: true }]
 
 export const PLAN_DECISIONS = [
   { question: PLAN_QUESTIONS[0]?.question, answer: '`retries: number`, default 1.', decidedBy: 'human' },

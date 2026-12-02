@@ -34,13 +34,17 @@ html, body { margin: 0; background: transparent; }
 .dim { color: var(--dim); }
 .input { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .input-label { color: var(--strong); }
-.markdown { display: flex; flex-direction: column; min-width: 0; }
+.markdown { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .md-heading { font-weight: 700; color: var(--strong); }
 .md-gap { height: var(--row); }
 .md-item { padding-left: 2ch; text-indent: -2ch; }
 .code-span { color: var(--accent); }
 .code { display: flex; flex-direction: column; border-left: 1px solid var(--rail); padding-left: 1ch; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .line-number { display: inline-block; min-width: 4ch; color: var(--dim); }
+.progress { display: flex; flex-direction: column; min-width: 0; }
+.progress-words { display: flex; justify-content: space-between; column-gap: 1ch; }
+.progress-bar { height: calc(var(--row) * 0.5); margin: calc(var(--row) * 0.25) 0; background: var(--rail); border-radius: 2px; overflow: hidden; }
+.progress-filled { height: 100%; background: var(--accent); }
 .diff-added { color: #4eba65; } .diff-removed { color: #ff6b80; } .diff-hunk { color: var(--dim); } .diff-file { color: var(--strong); }
 `
 
