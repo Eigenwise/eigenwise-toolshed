@@ -1131,3 +1131,42 @@ describe("a check recorded on this machine", () => {
     assert.equal(repository.git("check-ignore", CHECK_RECORD_FILE), CHECK_RECORD_FILE);
   });
 });
+
+describe("a card whose area lists more than a mebibyte of paths", () => {
+  const MANY_FILES = 6000;
+  let root;
+
+  const git = (...args) => execFileSync("git", args, { cwd: root, env: gitEnvironment, encoding: "utf8" }).trim();
+
+  function writeIn(relativePath, text) {
+    mkdirSync(dirname(join(root, relativePath)), { recursive: true });
+    writeFileSync(join(root, relativePath), text);
+  }
+
+  // Staged straight into the index, so not one of these files is written.
+  function commitManyEmptyFiles() {
+    const emptyBlob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: root, input: "", encoding: "utf8" }).trim();
+    const lines = Array.from({ length: MANY_FILES }, (_, index) => `100644 ${emptyBlob}\tgenerated/${"deep/".repeat(36)}file-${index}.txt`);
+    execFileSync("git", ["update-index", "--add", "--index-info"], { cwd: root, input: `${lines.join("\n")}\n` });
+    git("commit", "-q", "-m", "many files");
+  }
+
+  before(() => {
+    root = mkdtempSync(join(tmpdir(), "map-status-large-"));
+    git("init", "-q");
+    writeIn("generated/seed.txt", "one");
+    git("add", "-A");
+    git("commit", "-q", "-m", "seed");
+    writeIn(".claude/rules/map/generated.md", `---\npaths:\n  - generated/**\nverified-at: ${git("rev-parse", "HEAD")}\n---\nCard body.\n`);
+    git("add", "-A");
+    git("commit", "-q", "-m", "add the card");
+    commitManyEmptyFiles();
+  });
+
+  after(() => rmSync(root, { recursive: true, force: true }));
+
+  test("counts the commit and finds the files", () => {
+    const card = mapStatus(root).cards.find((entry) => entry.card === "generated.md");
+    assert.deepEqual([card.status, card.commits, card.emptyGlobs], ["stale", 1, []]);
+  });
+});

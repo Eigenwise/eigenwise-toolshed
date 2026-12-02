@@ -10,11 +10,13 @@ import type { Story, Ticket } from './tickets'
 // not work in flight.
 const STATUSES_WITH_NO_WORK_IN_FLIGHT = ['done', 'parked', 'dropped', 'inbox']
 
-const OPEN_BOARD_LINE =
-  "Sidequest: this project has a board with open tickets. They record earlier work, or another session's, and are not a request: do what the person asks. When that is work on the board (a ticket they name, or carrying on with it), load the sidequest:sidequest skill first, plan, call mcp__sidequest__start for each ticket they asked for, and let the routed agents do the building. For any other request to change, fix, build or look into something, load the sidequest:sidequest skill first and plan before doing the work."
+// Seen on 2026-12-02: a loose go-ahead ("and anything else") was read as a yes to build, with nothing talked through.
+const TALK_IT_THROUGH =
+  'Work of more than one part with a choice still the person\'s, or asked for loosely ("anything else"), goes to sidequest:plan before any edit; a go-ahead settles only what it answered.'
 
-export const EMPTY_BOARD_LINE =
-  'Sidequest: for a request to change, fix, build or look into something, load the sidequest:sidequest skill first and say your plan before the first edit. A small change too. Only reading back what is already there (a file, a log, an earlier session) needs neither.'
+const OPEN_BOARD_LINE = `Sidequest: this project has a board with open tickets. They record earlier work, or another session's, and are not a request: do what the person asks. When that is work on the board (a ticket they name, or carrying on with it), load the sidequest:sidequest skill first, plan, call mcp__sidequest__start for each ticket they asked for, and let the routed agents do the building. For any other request to change, fix, build or look into something, load the sidequest:sidequest skill first and plan before doing the work. ${TALK_IT_THROUGH}`
+
+export const EMPTY_BOARD_LINE = `Sidequest: for a request to change, fix, build or look into something, load the sidequest:sidequest skill first and say your plan before the first edit. A small change too. ${TALK_IT_THROUGH} Only reading back what is already there (a file, a log, an earlier session) needs neither.`
 
 // The line rides every first prompt, so it stays short; the waiting view holds the rest.
 const MOST_QUESTIONS_NAMED = 3

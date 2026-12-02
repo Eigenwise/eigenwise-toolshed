@@ -15,8 +15,12 @@ const FULL_COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 const MESSAGE_LIMIT = 500;
 
+// Node's own limit is 1 MiB, and past it git is stopped with what it had written so far: a branch that moved by a few
+// thousand commits listed only part of them (GH-912).
+const GIT_OUTPUT_LIMIT_BYTES = 1024 * 1024 * 512;
+
 function runGit(repositoryFolder, args) {
-  const result = spawnSync("git", args, { cwd: repositoryFolder, encoding: "utf8" });
+  const result = spawnSync("git", args, { cwd: repositoryFolder, encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES });
   return { exitCode: result.status ?? 1, stdout: (result.stdout ?? "").trimEnd(), stderr: (result.stderr ?? "").trimEnd() };
 }
 

@@ -1,3 +1,4 @@
+import { agentTeamsFindings } from "./agent-teams-switch.mjs";
 import { gatewayHookLines, gatewayHooksOf, isWiredToTheGateway, sortEnvironmentEntriesByWhoWroteThem } from "./gateway-wiring.mjs";
 import {
   EARLIER_NAME,
@@ -727,7 +728,7 @@ export function questionsFor(shape, leftovers) {
 }
 
 // What the person can settle by keeping it, so a later scan lists it as kept instead of asking again.
-export const KEPT_ON_ANSWER_SUBJECTS = ["gateway", "memory-notes", "open-tickets", "custom-routing"];
+export const KEPT_ON_ANSWER_SUBJECTS = ["gateway", "memory-notes", "open-tickets", "custom-routing", "agent-teams-project-settings", "agent-teams-local-settings"];
 
 const answerSubjectOf = (leftover) => leftover.answerSubject ?? (leftover.followsHomeAnswer === true ? "gateway" : leftover.kind);
 
@@ -799,6 +800,17 @@ function runsUnderEarlierName(facts) {
   return earlierNameCopies.length === 0 || earlierNameCopies.some((entry) => isEarlierNameCopyThatRuns(entry, doubledList));
 }
 
+// An offer, not a leftover: someone may use agent teams on purpose, so it never changes the shape or adds a question.
+// A no is kept for the file it was given for, so a file the switch appears in later is offered.
+const withKeptAnswer = (keptAnswers) => (finding) => {
+  const kept = finding.kind === "agent-teams-switch" ? keptAnswers[finding.keepSubject] : undefined;
+  return kept === undefined ? finding : { ...finding, kept };
+};
+
+export function agentTeamsOf(facts) {
+  return { findings: agentTeamsFindings(facts.agentTeams ?? []).map(withKeptAnswer(facts.keptAnswers ?? {})) };
+}
+
 export function classifyProject(facts) {
   const leftovers = projectLeftovers(facts);
   const installs = facts.installs ?? [];
@@ -816,6 +828,7 @@ export function classifyProject(facts) {
     runsUnderEarlierName: runsUnderEarlierName(facts),
     isNoCopyRunning: isNoCopyRunning(doubledCopiesOf(facts)),
     leftovers,
+    agentTeams: agentTeamsOf(facts),
     routing: oldRoutingOf(facts.board),
     openTickets: facts.board.openTickets ?? [],
     boardProblem: facts.board.unreadable === undefined ? "" : `the old board could not be read: ${facts.board.unreadable}`,

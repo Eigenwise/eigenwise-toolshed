@@ -1,13 +1,13 @@
 ---
 name: plan
-description: Use for a feature, a reported problem or a new project that needs the human's decisions, or when they ask for a step of their own before anything is built (a written plan, a design note). Reads the whole request and the code, talks it through in the chat, shows the approaches side by side, then files tickets.
+description: Use for a feature, a reported problem or a new project that needs the human's decisions, or when they ask for a step of their own before anything is built (a written plan, a design note). Reads the whole request and the code, talks it through on the board where the person reads plans, shows the approaches side by side, then files tickets.
 ---
 
 # Plan
 
 Turn a request into a plan the human agreed to, then into tickets. The stops, one message each: a reproduction's go-ahead, if any; what you found, with the questions that are the person's; the approaches side by side; a follow-up when an answer opens a new decision; the plan and the tickets, for one yes. A correction at any point is folded in before you go on, and is never the yes. The agents that build it start fresh from the tickets.
 
-The conversation happens in the chat. The result is written once, on the board, and the board is never a second copy of a question still being talked through.
+The board holds the conversation: from its first stop the plan is one story, and each stop is written there. The chat says only what the tool's reply hands you, which already follows where the person reads plans (`references/where-plans-show.md`): only where that is the chat is the whole text typed there. A question lives in one place.
 
 You orchestrate; scouts do the legwork, one sharp question each: `[route:explore]` reads the codebase, `[route:research]` anything outside it.
 
@@ -54,25 +54,25 @@ Say where the request contradicts the code, an attachment or an earlier decision
 
 When a part is in real doubt (a library, an API, behaviour nobody has seen yet), prove it cheaply before anyone commits: a scout reads it, or runs a throwaway probe. Say what was proven, what was not, and what changes if it fails. When nothing is in doubt, say so in one line.
 
-## 4. What you found, in the chat
+## 4. What you found, on the board
 
-After reading and before any design is written, tell the person in the chat, in a few lines: what is asked, how it works today, what surprised you. Then ask, there, the questions that are theirs by the rule in `references/grilling.md` (cannot be undone, spends money or reaches outside the project, taste or product direction), each with your recommended answer, plus anything you cannot go on without knowing. At most a few questions; every other choice is taken and said in one line. When `showPlansIn` is not asked yet, the place question goes last, in the words the view gives, in the same message: it is never a stop of its own, and a plan with no other question takes the default the view names and shows its one line without waiting.
+After reading and before any design, create the story (`mcp__sidequest__ticket`, `story`): `inShort`, the `analysis` so far (what is asked, how it works today, what surprised you), `path` and `excerpts` when known, and as `questions` the ones that are theirs by the rule in `references/grilling.md` (cannot be undone, spends money or reaches outside the project, taste or product direction), each with your recommended answer, plus anything you cannot go on without knowing. At most a few questions; every other choice is taken and said in one line. When `showPlansIn` is not asked yet, do what the view's line says: with a pane, no place question; without, it rides last with these, never a stop of its own. Then say what the reply hands you (section 6).
 
-Wait for their answer, in their own words. Nothing is designed and nothing is filed before it. When there is nothing to ask, say what you found in those lines and go on to the approaches in the same message.
+Wait for their answer, in their own words, and record each as a decision on the story. Nothing is designed and nothing else is filed before it. When there is nothing to ask, write the approaches (section 5) in the same call.
 
 When it looks like more than one ticket and there are questions, read `references/blind-passes.md` and run the pass before this message.
 
 ## 5. The approaches, side by side
 
-Next, the approaches from section 2, side by side: each named, with what the person gets, what it costs and where it lands, the one you recommend first and why, then the question which they want. Where they read it is theirs (`references/where-plans-show.md`): in the chat for the chat or the pane; on the page or the artifact when they chose one, with one line in the chat. With one approach, say why there is no choice and go on. Their pick, in their words, becomes a decision; nothing else is filed before it (a page is drawn from the story, so there the approaches are its one open question).
+Next, patch the story with the approaches from section 2 side by side under `Options` in its analysis: each named, with what the person gets, what it costs and where it lands, the one you recommend first and why. Which one is its one open question, A the recommended. With one approach, say why there is no choice and go on. Their pick, in their words, becomes a decision; nothing else is filed before it.
 
 ## 6. Write the plan on the board
 
-Write it once. Create the story (`mcp__sidequest__ticket`, `story`) with `inShort`, its `analysis` (what is asked, how it works today or how you made it fail and the cause, what surprised you, then `Options` lettered A, B, C with where each lands and what it costs; never number an option), the chosen approach as a decision with `words` in their words, the path through the code as `path`, the code that matters as `excerpts`, and any design questions still open (section 7) as `questions`. Path and excerpts are data the board draws: never draw them with typed characters. No tables.
+The story is written as the stops go, never a second time. It holds `inShort`; the `analysis` (what is asked, how it works today or how you made it fail and the cause, what surprised you, then `Options` lettered A, B, C with where each lands and what it costs; never number an option); the chosen approach as a decision with `words` in their words; the path through the code as `path`; the code that matters as `excerpts`; and the design questions still open (section 7) as `questions`. Path and excerpts are data the board draws: never draw them with typed characters. Write the path the way the code branches: where it refuses, where it asks, where two callers meet, each with `from` and the outcome words in `when`. A change with none of that gets a short chain, and no diagram. No tables.
 
-Then say in the chat exactly what the tool's reply hands you, in the shape it names: it already follows where the person reads plans. Say what a thing does before you use its name. Never point at the plan by an id or a file path, except the page's own path when it is on a page.
+After each write, say in the chat exactly what the tool's reply hands you, in the shape it names. Say what a thing does before you use its name. Never point at the plan by an id or a file path, except the page's own path when it is on a page.
 
-With nothing left that is the person's, the playback (section 10) follows in the same message. A change in one place with nothing to choose needs no long form: what you found is three or four lines, and the story is created when you publish.
+With nothing left that is the person's, the playback (section 10) follows in the same message. A change in one place with nothing to choose needs no long form: the story is three or four lines.
 
 ## 7. Grill what is left
 

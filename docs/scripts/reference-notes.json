@@ -212,7 +212,7 @@
       },
       {
         "file": "scripts/inspect-facts.mjs",
-        "what": "The facts behind `inspect`: this project's plugin rows, and cancelled hooks in the newest transcript."
+        "what": "The facts behind `inspect`: this project's plugin rows, cancelled hooks in the newest transcript, and whether the agent teams switch is on."
       },
       {
         "file": "scripts/found-installed.mjs",
@@ -220,7 +220,7 @@
       },
       {
         "file": "scripts/upgrade-scan.mjs",
-        "what": "Read-only scan of what is left of the older version in a project, with a verdict per leftover."
+        "what": "Read-only scan of what is left of the older version in a project, with a verdict per leftover, and an offer per file where the agent teams switch is on."
       },
       {
         "file": "scripts/upgrade-kept.mjs",

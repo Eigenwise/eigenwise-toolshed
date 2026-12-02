@@ -1507,13 +1507,31 @@ test('the plan view says once where it is shown and what to type to change that,
 test('the board tool returns the diagram of a story path, and the routing view says the pull request diagram was not asked yet', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', path: [{ ...PATH[0], changed: true }, PATH[1]] }] })
+  await $.tool.call({
+    tool: 'mcp__sidequest__ticket',
+    operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', path: [{ ...PATH[0], changed: true }, { ...PATH[1], when: 'it fails' }, { ...PATH[2], from: [1] }] }],
+  })
 
   const diagram = await $.tool.call({ tool: 'mcp__sidequest__board', view: 'diagram', id: 'ST-1' })
   const routing = await $.tool.call({ tool: 'mcp__sidequest__board', view: 'routing' })
 
   expect(diagram.result).toContain('```mermaid\nflowchart TD\n  step1["The upload is sent (changed)<br/>src/upload.ts:12"]:::changed')
+  expect(diagram.result).toContain('  step1 -->|"it fails"| step2')
   expect(routing.result).toContain('pullRequestDiagram: not asked yet')
+})
+
+test('the drawing of a path shows the outcome a stop is reached under in its box, in a wide pane and a narrow one', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  const path = [PATH[0], { ...PATH[1], when: 'refused' }, { ...PATH[2], from: [1], when: 'accepted' }]
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', path }] })
+
+  for (const columns of [120, 30]) {
+    const placed = await placedPathAt($, columns)
+    expect((await placed.find({ key: 'path-step-1' }))?.text).toContain('when refused')
+    expect((await placed.find({ key: 'path-step-2' }))?.text).toContain('when accepted')
+    await placed.unmount()
+  }
 })
 
 test('a change shown before a commit in a ticket\'s For you part is drawn as a diff, out of the words', () => {

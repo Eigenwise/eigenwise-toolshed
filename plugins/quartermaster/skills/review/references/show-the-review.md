@@ -14,7 +14,7 @@ List each change as plain text: id, title, what was counted, your recommendation
 
 A page is a file on the person's machine. Plugin code writes it and nothing in this skill sends it anywhere: never publish, upload or share it.
 
-1. Write the changes as JSON to `${CLAUDE_PROJECT_DIR}/.claude/quartermaster/private/round-data.json`: `{ "kind": "review", "items": [...] }`. Each item has `id` (the change id, like `C-0003`), `title`, `counted` (what was counted since it landed, in a line) and `recommended` (`keep`, `improve` or `roll back`), and where you have them `why`, `evidence` and `lands`. The page says where it is shown itself.
+1. Write the changes as JSON to `${CLAUDE_PROJECT_DIR}/.claude/quartermaster/private/round-data.json`: `{ "kind": "review", "items": [...] }`. Each item has `id` (the change id, like `C-0003`), `title`, `counted` (what was counted since it landed, in a line) and `recommended` (`keep`, `improve` or `roll back`), and where you have them `why`, `evidence` and `lands`. Add `"canDrawPane": false` when the `show-in` answer says no pane can be drawn in this session, so the page does not offer one. The page says where it is shown itself.
 2. Run it.
 
 ```sh

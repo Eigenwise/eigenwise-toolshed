@@ -1207,6 +1207,16 @@ test('a pane is not offered where none can be drawn, and is refused if asked for
   expect(files.has(SHOW_IN_FILE_PATH)).toBe(false)
 })
 
+test('the answer for a page tells the session to say no pane can be drawn only where none can', async ($, on) => {
+  await startSession($, on, () => undefined, seeded => seeded.set(SHOW_IN_FILE_PATH, '{ "showIn": "page" }'))
+  expect(textOf(await showIn($))).not.toContain('canDrawPane')
+  drawnSurfaces = []
+
+  const withoutPane = textOf(await showIn($))
+  expect(withoutPane).toContain('"canDrawPane": false')
+  expect(withoutPane).not.toContain('use the pane')
+})
+
 test('a pane chosen earlier is shown as chat in a session that draws none, and stays chosen', async ($, on) => {
   const files = await startSession($, on, () => undefined, seeded => seeded.set(SHOW_IN_FILE_PATH, '{ "showIn": "pane" }'))
   expect(textOf(await showIn($))).toContain('Show this in: pane')

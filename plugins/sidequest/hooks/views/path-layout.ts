@@ -1,6 +1,6 @@
 import { fromWordsOfLinks, isPlainChain, isSameStops, isTaggedStop, linksOf } from '../path-links'
 import type { PathStep } from '../../types'
-import { BOX_SIDES, naturalBoxWidth, numberedStepTitle, smallestBoxWidth, stepTitle } from './path-box-text'
+import { BOX_SIDES, naturalBoxWidth, numberedStepTitle, plainBoxWords, smallestBoxWidth, tagWithOutcome } from './path-box-text'
 import type { BoxWords } from './path-box-text'
 
 // `tag` says where a stop comes from when the arrows around it cannot, empty when they can. `textWidth` is the room
@@ -121,7 +121,7 @@ export const COLUMN_GAP = 1
 export const numberedBoxWords = (path: readonly PathStep[], stop: LaidOutStop): BoxWords[] => {
   const step = path[stop.index]
 
-  return step === undefined ? [] : [{ step, title: numberedStepTitle(step, stop.index), tag: stop.tag }]
+  return step === undefined ? [] : [{ step, title: numberedStepTitle(step, stop.index), tag: tagWithOutcome(stop.tag, step) }]
 }
 
 type BoxWidth = (words: BoxWords) => number
@@ -203,7 +203,7 @@ const taggedChainLayout = (path: readonly PathStep[], columns: number | undefine
 const plainChainLayout = (path: readonly PathStep[], columns: number | undefined): PathLayout => ({
   shape: 'chain',
   textWidth: chainTextWidth(
-    path.map(step => ({ step, title: stepTitle(step), tag: '' })),
+    path.map(plainBoxWords),
     columns,
   ),
 })

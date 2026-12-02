@@ -105,6 +105,11 @@ const PATH_STEP_ITEM = {
       description:
         'Optional: the numbers of the stops that lead to this one, 1 being the first, each above this stop. Give it to the first stop of each branch after the first (the stop it splits from), to a stop where branches join (each stop that leads to it), and as an empty list to another start, like a second caller. Left out, the stop above leads to it.',
     },
+    when: {
+      type: 'string',
+      description:
+        'Optional: the outcome of the stop that leads here under which this stop is reached, in a word or two, like refused, yes or no. It is written on the arrow into this stop, and a stop that two or more such arrows leave is drawn as a decision. Left out, the arrow has no words.',
+    },
   },
   required: ['what', 'file', 'line'],
 }
@@ -218,7 +223,7 @@ export const TICKET_TOOL: ToolSpec = {
             status: {
               type: 'string',
               enum: [...TICKET_STATUSES],
-              description: `For move (required), create and patch: the ticket status. One of ${STATUS_WORDS}. create defaults to ready.`,
+              description: `For move (required), create and patch: the ticket status. One of ${STATUS_WORDS}. create defaults to ready. A build ticket created in doing outside a plan the person said yes to gets one line in the reply: if any part is theirs to choose or the request was loose, load sidequest:plan and talk it through before the first edit.`,
             },
             kind: {
               type: 'string',
@@ -298,7 +303,7 @@ export const TICKET_TOOL: ToolSpec = {
               type: 'array',
               items: PATH_STEP_ITEM,
               description:
-                'For story and patch on a story: the path the change runs through, as data, a short list of stops in reading order. A stop follows the one above it. Where the code splits, write each branch whole before the next one, and give the first stop of each later branch from: the number of the stop it splits from, 1 being the first. A stop where branches join, or a function with two callers, gets from with the number of each stop that leads to it, and the second caller gets an empty list. Leave from out everywhere else. The board draws each stop as a box with an arrow from the stops that lead to it, branches side by side where the pane is wide enough, else in one column where each stop that does not follow the one above says where it comes from, and places it once in the transcript when a story first gets one. Never draw it yourself with typed characters. Replaces the list on patch; an empty list removes it.',
+                'For story and patch on a story: the path the change runs through, as data, a short list of stops in reading order. Write it the way the code branches: where it refuses or accepts, where it asks and the answer is yes or no, where two callers meet. A stop follows the one above it. Where the code splits, write each branch whole before the next one, and give the first stop of each later branch from: the number of the stop it splits from, 1 being the first. A stop where branches join, or a function with two callers, gets from with the number of each stop that leads to it, and the second caller gets an empty list. Leave from out everywhere else. Give the first stop of each outcome when, the words on its arrow (refused, yes, no). When the change has none of this, write a short chain and expect no pull request diagram. The board draws each stop as a box with an arrow from the stops that lead to it, branches side by side where the pane is wide enough, else in one column where each stop that does not follow the one above says where it comes from, and places it once in the transcript when a story first gets one. Never draw it yourself with typed characters. Replaces the list on patch; an empty list removes it.',
             },
             excerpts: {
               type: 'array',
