@@ -5,7 +5,7 @@ import { isNeverProposed } from './never-proposed'
 export type ApprovedCommand = { label: string; command: string }
 
 // FNV-1a: a few lines, no dependency, and the same command gives the same label in every session.
-const shortHashOf = (text: string): string => {
+export const shortHashOf = (text: string): string => {
   let hash = 0x811c9dc5
   for (const character of text) hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), 0x01000193) >>> 0
 

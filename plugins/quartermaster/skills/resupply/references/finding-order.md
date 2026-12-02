@@ -2,6 +2,18 @@
 
 Spend attention at the top. This is the order to look in, not the order to present in: rank what you found once, by value weighted by how well the evidence carries it.
 
+## First: what the agent struggled with
+
+The themes from `mcp__quartermaster__struggles` rank ahead of everything counted below, because they are friction the counts cannot express. A theme seen in two or more sessions is attested; one session is inferred. Its evidence is quoted from the trails: use it as it came. What it gets, by `kind`:
+
+- `library-or-framework`: look up the current right way first, with the docs lookup the project has or the round's research step, and say the source. Then propose what later sessions reuse: a rule scoped by `paths:` to the files it concerns that states the right pattern with its source, a skill, a plugin or a docs lookup. A rule that states a pattern nobody looked up is a guess: label it `unresearched`.
+- `tooling`: the fix that removes the refusal or the failure: the permission, the hook, the missing tool.
+- `project-conventions`: the convention written down where sessions read it, a rule or `CLAUDE.md`.
+- `test-or-check`: the check made reliable or its failure made readable, never switched off.
+- `other`: say plainly what it is, and propose only when a fix is clear.
+
+Whatever it ends in has to be reusable by future sessions, never a note for this one.
+
 ## 1. Missing measurement
 
 Nothing errors, nothing is denied, nobody is corrected, and it happens once, so every repetition threshold misses it. Tells:
@@ -29,4 +41,4 @@ The same area explored from scratch, the same lookups repeated. Heavy `webSearch
 
 ## 5. Friction
 
-Repeated denials on one safe pattern, corrections clustering on one theme, errors concentrated in one tool, hook errors. Each has a cheap fix, and each only gets back to par. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything. `user-rejected` means the person does not want the action: that is a rule about not doing it. A `permission-rule` label is a host-reported policy block, not proof of which rule or hook made it.
+Repeated denials on one safe pattern, corrections clustering on one theme, errors concentrated in one tool, hook errors. Each has a cheap fix, and each only gets back to par. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says. A command approved at the prompt in 3 separate sessions is a candidate named `approved <program> <hash>`, never the command: ask which command it is before proposing anything. `user-rejected` means the person does not want the action: that is a rule about not doing it. A `permission-rule` label is a host-reported policy block, not proof of which rule or hook made it.

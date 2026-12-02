@@ -68,6 +68,15 @@ export type QuartermasterRoundEvidence = {
   /** The friction split by kind; absent in an offer an older build published. */
   inTheWay?: { blocked: number; corrections: number }
   hasRoundOnRecord: boolean
+  /** What the small model's read of the session trails since the last round found worth a round: checked fields, never its own sentence. */
+  seen?: QuartermasterTrailFinding
+}
+
+/** `what` is a short plain phrase, present only when the model's passed the character rule. */
+export type QuartermasterTrailFinding = {
+  kind: 'library-or-framework' | 'project-conventions' | 'tooling' | 'test-or-check' | 'other'
+  sessions: number
+  what?: string
 }
 
 /**

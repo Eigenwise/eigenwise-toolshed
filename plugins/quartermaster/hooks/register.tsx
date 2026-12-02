@@ -10,21 +10,27 @@ import type { Published } from './session-memory'
 import { answerEvidence } from './evidence-tool'
 import { runProposalOperation } from './proposal-tool'
 import type { ToolAnswer } from './proposal-tool'
-import { EVIDENCE_TOOL, PROPOSAL_TOOL } from './tool-specs'
+import { EVIDENCE_TOOL, PROPOSAL_TOOL, STRUGGLES_TOOL } from './tool-specs'
+import { answerStruggles } from './struggles-tool'
+import { struggleReadingSkipped } from './struggles'
 import { FirstPromptNotice, hasSomeoneToTell, isPersonsOwnWords, namedImpression, stillWaitsToBeNamed } from './proposal-notice'
 import type { ProposalNotice } from './proposal-notice'
 import { OfferInThisSession, firstPromptLine } from './offer-notice'
 import { offerLine } from './offer-words'
 import { correctionEvent } from './corrections'
-import { hasSomethingToOffer, mayOfferInSession, withOffer } from './round-due'
-import type { Offer, RoundRecord } from './round-due'
+import { hasSomethingToOffer, mayOfferInSession, mayReadTrailsForARound, withOffer } from './round-due'
+import type { Offer, RoundInSight, RoundRecord } from './round-due'
+import { TrailReadingInThisLoad, readRoundReading } from './round-reading'
+import type { RoundReading } from './round-reading'
+import { readSessionTrailsForARound } from './round-reading-start'
+import { claimTrailReading, isClaimStillOurs } from './round-reading-claim'
 import { rejectedFingerprints } from './rejections'
 import { changeRoundRecord, forgetStoredProposals, readImpressions, readProposal, readRejections, readRoundRecord, recordImpression } from './store'
 import type { FileSystem } from './store'
 import { configDirectoryOfSession } from './older-toolshed-session'
 import { tellAboutOlderToolshedForAll } from './register-older-notice'
 import { publishShownIn, runShowIn } from './show-in-tool'
-import { stringField } from './tool-input'
+import { stringField, stringListOr } from './tool-input'
 import type { ToolInput } from './tool-input'
 import { refreshAtTurnEnd, registerViews, showInsights, showRoundAtPause, showWholeCommandsInPane, startInbox } from './views/register-views'
 
@@ -153,7 +159,7 @@ const noticeForThisPrompt = async ($: EngineInterface, e: Parameters<Hook<'promp
 
 const offerInThisSession = new OfferInThisSession()
 
-type DueOffer = { record: RoundRecord; offer: Offer }
+type DueOffer = { record: RoundRecord } & RoundInSight
 
 const dueOfferOf = async ($: EngineInterface, session: SessionMemory): Promise<DueOffer> => {
   const now = await $.clock.now()
@@ -161,7 +167,7 @@ const dueOfferOf = async ($: EngineInterface, session: SessionMemory): Promise<D
 
   const impressionsPath = impressionsPathFor(await configDirectoryOfSession($), session.cwd)
 
-  return { record, offer: await session.offerInSight(now, record, impressionsPath) }
+  return { record, ...(await session.roundInSight(now, record, impressionsPath)) }
 }
 
 const isOfferedInThisSession = async ($: EngineInterface, due: DueOffer): Promise<boolean> =>
@@ -229,14 +235,51 @@ const offerRoundAtPause = async ($: EngineInterface, due: DueOffer): Promise<voi
   await recordOffered($, wasShownInThisLoad)
 }
 
+const trailReadingInThisLoad = new TrailReadingInThisLoad()
+
+// Long enough that the turn's own hooks are done before the trail script starts, and that a second load claiming at
+// the same moment has written its claim before this one reads it back.
+const READ_AFTER_THE_PAUSE_MS = 1000
+
+// Another session of the project may have read since this load started: its reading stands and this one is not made.
+const readingOfAnotherLoad = async (session: SessionMemory): Promise<RoundReading | undefined> => {
+  const latest = await readRoundReading(session.files, session.cwd)
+
+  return latest?.readAt === session.lastTrailReading()?.readAt ? undefined : latest
+}
+
+// The claim was written at the pause; another load that wrote after it took it over, and only the last writer reads.
+const readTrailsThenPublish = async ($: EngineInterface, session: SessionMemory, lastRoundAt: string | undefined, claimant: string): Promise<void> => {
+  if (!(await isClaimStillOurs(session.files, session.cwd, claimant))) return
+  const request = { files: session.files, cwd: session.cwd, lastRoundAt, previous: session.lastTrailReading() }
+  session.noteTrailReading((await readingOfAnotherLoad(session)) ?? (await readSessionTrailsForARound($, request)))
+  await publishOffer($, session)
+}
+
+/**
+ * At most once per load, and once per rest period across loads: at a pause where everything a due round needs holds
+ * but something to work on, this load claims the reading and a timer reads the trails, so the turn never waits on the
+ * script or the model.
+ */
+const startTrailReadingAtPause = async ($: EngineInterface, session: SessionMemory, due: DueOffer): Promise<void> => {
+  const now = await $.clock.now()
+  if (!trailReadingInThisLoad.isOpen() || !mayReadTrailsForARound(due.evidence, due.record, session.lastTrailReading(), now)) return
+  trailReadingInThisLoad.start()
+  const claimant = `${session.conversation}:${session.sessionTag}`
+  if (!(await claimTrailReading(session.files, session.cwd, claimant, now))) return
+  $.clock.after(READ_AFTER_THE_PAUSE_MS, () => void readTrailsThenPublish($, session, due.record.lastRoundAt, claimant).catch(() => undefined))
+}
+
 const startSession: Hook<'session.start'> = async ($, e, next) => {
   forgetStoredProposals()
+  trailReadingInThisLoad.startLoad()
   countedRows.clear()
   verdictsByCall.clear()
   promptsShown.clear()
   firstPromptNotice.startSession(undefined)
   await $.tool.register(EVIDENCE_TOOL)
   await $.tool.register(PROPOSAL_TOOL)
+  await $.tool.register(STRUGGLES_TOOL)
   const session = await remember(openMemory($, e.cwd))
   // A draft that breaks must not stop the session: its candidate stays on the list and the next session tries again.
   await draftDueProposal($, session).catch(() => undefined)
@@ -374,6 +417,7 @@ const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
   await refreshAtTurnEnd($, eventsNotSavedStatus(session, error))
   // Shown after the turn's own work is written, so nothing the turn did waits on it, and a failure shows nothing.
   if (due !== undefined) await offerRoundAtPause($, due).catch(() => undefined)
+  if (due !== undefined) await startTrailReadingAtPause($, session, due).catch(() => undefined)
 
   return result
 }
@@ -402,6 +446,12 @@ export const registerCore = (on: On): void => {
 
     return hostResultOf(await answerEvidence(sources, stringField(toolInputOf(e), 'since')))
   }).catch(async ($, e, next) => evidenceToolFailure($, causeOf(next.error)))
+
+  on('tool.call', { tool: 'mcp__quartermaster__struggles' }, async ($, e, next) => {
+    const otherProjects = stringListOr(toolInputOf(e), 'projects', [])
+
+    return { result: await answerStruggles($, { files: filesOf($), cwd: await $.session.cwd(), otherProjects, signal: next.signal }) }
+  }).catch(($, e, next) => ({ result: struggleReadingSkipped(causeOf(next.error)) }))
 
   on('tool.call', { tool: 'mcp__quartermaster__proposal' }, async ($, e) => {
     const input = toolInputOf(e)

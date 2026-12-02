@@ -207,10 +207,14 @@ function isFromAnotherSource(record) {
 }
 
 /** The one test of whether a user turn holds words the person typed; prompts, corrections and the opening ask all pass through it. */
-function isPersonsOwnPrompt(record) {
+export function isPersonsOwnPrompt(record) {
   if (record.toolUseResult !== undefined || isHarnessRecord(record) || isFromAnotherSource(record)) return false;
   const blocks = contentBlocks(record.message?.content);
   return !blocks.some((block) => block?.type === 'tool_result') && blocks.some(isTypedText);
+}
+
+export function typedBlocksOf(record) {
+  return contentBlocks(record.message?.content).filter(isTypedText);
 }
 
 function noteCorrection(tally, text) {
@@ -224,7 +228,7 @@ function noteCorrection(tally, text) {
 
 function readHumanPrompt(tally, record) {
   tally.humanPrompts += 1;
-  const typedBlocks = contentBlocks(record.message?.content).filter(isTypedText);
+  const typedBlocks = typedBlocksOf(record);
   for (const block of typedBlocks) bump(tally.slashCommands, SLASH_COMMAND.exec(block.text)?.[1]);
   const text = typedBlocks.map((block) => block.text).join('\n');
   if (tally.openingAsk === null && !isHarnessPrompt(text)) noteOpeningAsk(tally, record, text);
@@ -236,11 +240,11 @@ function noteOpeningAsk(tally, record, text) {
   tally.openingAskMs = Date.parse(record.timestamp ?? '');
 }
 
-function blockText(block) {
+export function blockText(block) {
   return contentBlocks(block?.content).map((part) => String(part?.text ?? '')).join('\n');
 }
 
-function denialKind(record, block) {
+export function denialKind(record, block) {
   const kind = record.toolDenialKind ?? null;
   if (kind !== 'permission-rule') return kind;
   return HOOK_ERROR_PREFIX.test(blockText(block)) ? 'hook_block' : kind;
@@ -401,7 +405,7 @@ function noteCopy(tally, owner, record) {
 
 // A resumed or forked session writes a new transcript that carries earlier records again. A repeat inside one transcript is
 // skipped only for a record with an id: without one, two equal records in the same transcript were written twice.
-function isCarriedAgain(tally, record) {
+export function isCarriedAgain(tally, record) {
   const key = recordKeyOf(record);
   const owner = tally.recordOwners.get(key);
   if (owner === undefined) tally.recordOwners.set(key, tally);

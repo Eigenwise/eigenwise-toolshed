@@ -203,6 +203,10 @@
         "what": "The mining pass of every round: what your past sessions were for (titles, opening asks, goals, corrections, clipped) and where they hit friction. Prints one JSON object under 24 KB, on this machine only, never whole prompts or file contents."
       },
       {
+        "file": "scripts/session-trails.mjs",
+        "what": "A short trail per recent session where the agent struggled, sub-agents included: the stack, each repeated failure with its masked error line, the agent's own words and at most twelve masked lines of source code around it, only from programming-language source files, never from a configuration, settings, secrets, data, environment or key file. A sub-agent is named by its kind only, and a docs lookup by its library or the page's host. Secrets, paths, user names, e-mail addresses, IP addresses and internal host names are masked, and the session's title and opening ask are left out. Names of other people, a client name and a private package scope are not found by any pattern and can still appear. `[project path] [--days 30] [--sessions 40] [--time-budget 45]`. Under 80 KB, never a whole file. The script itself sends nothing anywhere; a round hands its output to a small model on your own Claude login."
+      },
+      {
         "file": "scripts/catalog.mjs",
         "what": "Searches the plugins in every marketplace added on this machine for a few generic capability words and prints the best matches as bounded JSON with the install command. `--installed` lists what is installed. Local files only, writes nothing."
       },

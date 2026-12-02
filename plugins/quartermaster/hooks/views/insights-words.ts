@@ -1,8 +1,10 @@
 import { counted } from '../evidence'
 import { ageLine, cleanText, isThin, spanWords, thinLine } from '../insights'
 import type { Insights, NamedCount } from '../insights'
+import type { StruggleCache } from '../struggle-cache'
 import { noticedCandidates, proposalInWordsForAModel, proposalLine, proposalsInSight } from './inbox'
 import type { Candidate, ProposalCard, Records } from './inbox'
+import { struggleSection, struggleSectionInText } from './struggle-themes'
 
 export const INSIGHTS_HEADING = 'How the work went'
 export const BETTER_HEADING = 'What would make it better'
@@ -188,11 +190,13 @@ const betterInText = (records: Records, candidates: readonly Candidate[]): FactS
   ])
 
 /** How the work went where nothing draws the pane: the same sections, in the same order, as text. */
-export const insightsText = (insights: Insights, records: Records, candidates: readonly Candidate[], now: number): string =>
+export const insightsText = (insights: Insights, records: Records, candidates: readonly Candidate[], now: number, struggles: StruggleCache): string =>
   [
     `${INSIGHTS_HEADING}. ${ageLine(insights, now)}`,
     ...(isThin(insights) ? [thinLine(insights)] : []),
-    ...[...betterInText(records, candidates), ...changedSection(records.proposals, records.rejected), ...factSections(insights)].flatMap(sectionInText),
+    ...betterInText(records, candidates).flatMap(sectionInText),
+    ...struggleSectionInText(struggleSection(struggles, insights.sessionStarts, records.proposals)),
+    ...[...changedSection(records.proposals, records.rejected), ...factSections(insights)].flatMap(sectionInText),
   ].join('\n')
 
 const SHORT_GOAL = 80

@@ -117,7 +117,7 @@ const { DEFAULT_BOARD_CONFIG } = await import(pathToFileURL(join(pluginsRoot, 's
 
 const tools = [
   ...sidequestSpecs.SIDEQUEST_TOOLS.map((tool) => ({ plugin: 'sidequest', ...tool })),
-  ...[quartermasterSpecs.EVIDENCE_TOOL, quartermasterSpecs.PROPOSAL_TOOL].map((tool) => ({ plugin: 'quartermaster', ...tool })),
+  ...[quartermasterSpecs.EVIDENCE_TOOL, quartermasterSpecs.STRUGGLES_TOOL, quartermasterSpecs.PROPOSAL_TOOL].map((tool) => ({ plugin: 'quartermaster', ...tool })),
 ];
 
 const cell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\n+/g, ' ').trim();

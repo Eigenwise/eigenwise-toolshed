@@ -14,8 +14,10 @@ import { hasWaitingProposal, proposalToName } from './proposal-notice'
 import type { ProposalNotice } from './proposal-notice'
 import { cameFromACandidate, settledFingerprints, wasDraftedByARound } from './proposals'
 import type { Proposal } from './proposals'
-import { offerInSight, settledForARound, thingsToWorkOn } from './round-due'
-import type { AppliedChange, Offer, RoundRecord, RoundSources } from './round-due'
+import { roundInSight, settledForARound, thingsToWorkOn } from './round-due'
+import type { AppliedChange, Offer, RoundInSight, RoundRecord, RoundSources } from './round-due'
+import { findingSinceLastRound, readRoundReading } from './round-reading'
+import type { RoundReading } from './round-reading'
 import { seenBefore, updateFirstSeen } from './skills-first-seen'
 import { proposalInWordsForAModel } from './views/inbox'
 
@@ -75,6 +77,7 @@ export class SessionMemory {
   private ownQuietEvents: SensedEvent[] = []
   private readonly landedAt = new Map<string, string>()
   private readonly writtenDayFiles: WrittenDayFiles = new Map()
+  private roundReading: RoundReading | undefined
 
   /**
    * `sessionTag` names this load's day files, so a reload never writes over what the load before wrote.
@@ -120,6 +123,7 @@ export class SessionMemory {
     // Past the window nothing reads them, and they may hold whole commands: kept means kept 30 days.
     await emptyDayFilesBeforeWindow(this.files, evidence.history.filesBeforeWindow)
     this.rejected = rejectedFingerprints(await readRejections(this.files, this.cwd))
+    this.roundReading = await readRoundReading(this.files, this.cwd)
 
     return this.published(now)
   }
@@ -207,7 +211,13 @@ export class SessionMemory {
     return Promise.all(awaiting.map(async proposal => ({ id: proposal.id, title: proposalInWordsForAModel(proposal), landedAt: await this.landingOf(proposal) })))
   }
 
-  private async roundSources(now: number, impressionsPath: string): Promise<RoundSources> {
+  private seenSince(lastRoundAt: string | undefined): Pick<RoundSources, 'seen'> {
+    const seen = findingSinceLastRound(this.roundReading, lastRoundAt)
+
+    return seen === undefined ? {} : { seen }
+  }
+
+  private async roundSources(now: number, impressionsPath: string, lastRoundAt: string | undefined): Promise<RoundSources> {
     const { proposals } = await readProposals(this.files, this.cwd)
     const impressions = await readImpressions(this.files, this.cwd, impressionsPath).catch(() => [])
     const candidates = this.candidates(now)
@@ -215,12 +225,28 @@ export class SessionMemory {
     return {
       thingsToWorkOn: thingsToWorkOn(candidates, settledForARound(settledFingerprints(proposals, now), candidates, impressions, now)),
       proposalDates: proposals.filter(wasDraftedByARound).map(proposal => proposal.created),
+      ...this.seenSince(lastRoundAt),
     }
   }
 
-  /** What is due now, from the events in memory: the files are read only for proposals and applied changes. */
+  /** What is due now and what a round would rest on, from the events in memory: the files are read only for proposals and applied changes. */
+  async roundInSight(now: number, record: RoundRecord, impressionsPath: string): Promise<RoundInSight> {
+    const roundSources = await this.roundSources(now, impressionsPath, record.lastRoundAt)
+
+    return roundInSight({ ...this.dueSources(), changes: await this.appliedChanges(), record, now, roundSources })
+  }
+
   async offerInSight(now: number, record: RoundRecord, impressionsPath: string): Promise<Offer> {
-    return offerInSight({ ...this.dueSources(), changes: await this.appliedChanges(), record, now, roundSources: await this.roundSources(now, impressionsPath) })
+    return (await this.roundInSight(now, record, impressionsPath)).offer
+  }
+
+  /** The last reading of the trails for a round, as this load knows it: read at the start, then set by its own reading. */
+  lastTrailReading(): RoundReading | undefined {
+    return this.roundReading
+  }
+
+  noteTrailReading(reading: RoundReading): void {
+    this.roundReading = reading
   }
 
   async refreshRejections(now: number): Promise<Published> {

@@ -99,6 +99,16 @@ function windowSummary(aggregate) {
   };
 }
 
+// The struggles reading names a session by the first characters of its id, as the trail script prints it, and keeps no
+// day: the pane orders the struggle themes by how recent their sessions are from this.
+const TRAIL_SESSION_LENGTH = 8;
+
+const hasStart = (session) => typeof session.sessionId === 'string' && typeof session.started === 'string';
+
+export function sessionStarts(sessions) {
+  return Object.fromEntries(sessions.filter(hasStart).map((session) => [session.sessionId.slice(0, TRAIL_SESSION_LENGTH), session.started]));
+}
+
 /** What the pane draws, from one mining aggregate and what is installed. `installed` holds plugin and skill names. */
 export function insightsSummary(aggregate, installed, madeAt) {
   return {
@@ -106,6 +116,7 @@ export function insightsSummary(aggregate, installed, madeAt) {
     made: new Date(madeAt).toISOString(),
     scope: aggregate.window.allProjects ? 'all-projects' : 'project',
     window: windowSummary(aggregate),
+    sessionStarts: sessionStarts(aggregate.sessions),
     work: workSummary(aggregate),
     areas: named(aggregate.purpose.areas),
     cost: costSummary(aggregate.friction),

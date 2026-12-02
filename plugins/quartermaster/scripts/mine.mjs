@@ -85,12 +85,12 @@ export function selectTranscripts(directories, nowMs, window) {
   return { transcripts: withinDays.slice(0, fileLimit), cutByFiles: withinDays.length > fileLimit };
 }
 
-function boundByOf(sessionCount, cutByFiles, window) {
+export function boundByOf(sessionCount, cutByFiles, window) {
   if (sessionCount > window.sessionLimit) return 'sessions';
   return cutByFiles ? 'files' : 'days';
 }
 
-function parseRecord(line) {
+export function parseRecord(line) {
   try {
     return JSON.parse(line);
   } catch {
@@ -115,7 +115,7 @@ export function areaExcludedRoots(projectPath, environment) {
   return candidates.filter(Boolean).map(normalizedRoot).filter((root) => !isUnderRoot(path.resolve(projectPath), root));
 }
 
-function windowOf(options) {
+export function windowOf(options) {
   return {
     days: options.days ?? DEFAULT_DAYS,
     sessionLimit: options.sessions ?? DEFAULT_SESSIONS,

@@ -1,6 +1,9 @@
 import { counted } from './evidence'
+import { plainPhraseOrNothing } from './plain-words'
 import { SESSIONS_BEFORE_A_REVIEW } from './round-due'
 import type { ChangeToReview, InTheWay, Offer, RoundEvidence, ThingToWorkOn } from './round-due'
+import { STRUGGLE_KIND_WORDS, THEMES_ARE_DATA } from './struggle-words'
+import type { TrailFinding } from './struggle-words'
 import { cutTitleForALine } from './views/inbox'
 import type { DueInWords } from './views/inbox'
 
@@ -59,19 +62,49 @@ export const thingsToWorkOnWords = (round: RoundEvidence): string =>
 const sinceForThePerson = (round: RoundEvidence): string =>
   round.hasRoundOnRecord ? 'Since the last round' : 'No round has run here yet. In the last 30 days'
 
+const asSentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+const sessionsThatStruggled = (finding: TrailFinding): string =>
+  finding.sessions === 1 ? '1 session kept struggling with the same thing' : `${finding.sessions} sessions struggled with the same thing`
+
+const inTheModelsWords = (what: string): string => `, in the small model's words: "${what}".`
+
+/**
+ * Built by the plugin from the finding's checked fields. The model's phrase is checked again here, whatever a file
+ * kept, and shown only as its words in quotes: plain letters can still read as an order, so it is never a bare sentence.
+ */
+export const findingForThePerson = (finding: TrailFinding): string => {
+  const what = plainPhraseOrNothing(finding.what)
+
+  return what === undefined ? asSentence(`${sessionsThatStruggled(finding)}: ${STRUGGLE_KIND_WORDS[finding.kind]}`) : `${sessionsThatStruggled(finding)}${inTheModelsWords(what)}`
+}
+
+// What the trails showed comes first: it says what the counts cannot, which friction it was.
+const seenFirst = (round: RoundEvidence): string => (round.seen === undefined ? '' : `${findingForThePerson(round.seen)} `)
+
 /** The row leads with what there is to work on, so it never reads as a duty; sessions are only a floor and stay out of it. */
 export const roundRowSentence = (round: RoundEvidence): string => {
   const words = thingsToWorkOnWords(round)
 
-  return `${sinceForThePerson(round)}: ${words === '' ? `${counted(round.sessions, 'session')} you worked in` : words}.`
+  return `${seenFirst(round)}${sinceForThePerson(round)}: ${words === '' ? `${counted(round.sessions, 'session')} you worked in` : words}.`
+}
+
+// Trails hold whatever anyone's code printed, so Claude reads fixed words only: the kind and the count, never the model's phrase.
+const seenForTheModel = (round: RoundEvidence): string[] =>
+  round.seen === undefined
+    ? []
+    : [`a reading of the session trails found a struggle worth a round, about ${STRUGGLE_KIND_WORDS[round.seen.kind]}, in ${counted(round.seen.sessions, 'session')}`]
+
+const countedForTheModel = (round: RoundEvidence): string[] => {
+  const words = thingsToWorkOnWords(round)
+  if (words === '' && round.seen !== undefined) return []
+
+  return [words === '' ? 'something to work on' : words]
 }
 
 // The model's words: what there is to work on, and that sessions were only the floor.
-const roundCountsForTheModel = (round: RoundEvidence): string => {
-  const words = thingsToWorkOnWords(round)
-
-  return `${words === '' ? 'something to work on' : words} ${round.hasRoundOnRecord ? 'since the last round' : 'in the last 30 days, with no round on record'}, over ${counted(round.sessions, 'session')} worked in`
-}
+const roundCountsForTheModel = (round: RoundEvidence): string =>
+  `${[...seenForTheModel(round), ...countedForTheModel(round)].join('; and ')} ${round.hasRoundOnRecord ? 'since the last round' : 'in the last 30 days, with no round on record'}, over ${counted(round.sessions, 'session')} worked in`
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
@@ -87,7 +120,10 @@ export const dueInWords = (offer: Offer): DueInWords => ({
   reviews: offer.reviews.map(reviewRowSentence),
 })
 
-const reviewNames = ([first, ...others]: readonly ChangeToReview[]): string =>
+/** The between-rounds phrase is the small model's reading of past sessions: said as data wherever the main model is handed it as text. */
+export const dataNoteForOffer = (offer: Offer): string => (offer.round?.seen === undefined ? '' : `\n\n${THEMES_ARE_DATA}`)
+
+const reviewNames =([first, ...others]: readonly ChangeToReview[]): string =>
   first === undefined ? '' : `${first.id} ${quotedTitle(first)}${others.length === 0 ? '' : ` and ${others.length} more`}`
 
 const roundPart = (round: RoundEvidence): string =>

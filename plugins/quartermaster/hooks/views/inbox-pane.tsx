@@ -49,6 +49,9 @@ import { ageLine, insightsRowLabel, isThin, thinLine } from '../insights'
 import type { Insights } from '../insights'
 import { BETTER_HEADING, BETTER_HINT, INSIGHTS_HEADING, LOOK_AGAIN_DOES, changedSection, factSections, offerHint } from './insights-words'
 import type { FactLine, FactSection } from './insights-words'
+import type { StruggleCache } from '../struggle-cache'
+import { NOTHING_READ_YET, STRUGGLES_HEADING, struggleSection } from './struggle-themes'
+import type { ThemeBlock } from './struggle-themes'
 
 export type InboxElements = Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Input' | 'Markdown'>
 
@@ -91,6 +94,8 @@ export type InboxContent = {
   /** The last look at how the work went, read from its file, and the clock that says how old it is. */
   insights?: Insights
   now?: number
+  /** The struggles the last round read and kept; absent when none were kept yet. */
+  struggles?: StruggleCache
 }
 
 const NO_COMMANDS: ReadonlyMap<string, string> = new Map()
@@ -273,6 +278,32 @@ const betterSection = (elements: InboxElements, content: InboxContent, actions: 
   )
 }
 
+const NOTHING_KEPT: StruggleCache = { readings: {} }
+
+const themeBlock = ({ Box, Text }: InboxElements, block: ThemeBlock, index: number) => (
+  <Box key={`struggle-${index}`} flexDirection="column" marginTop={index === 0 ? 0 : 1}>
+    <Text>{block.about}</Text>
+    <Text dimColor>{block.seen}</Text>
+    {block.quote !== '' && <Text dimColor>{block.quote}</Text>}
+    <Text dimColor={!block.isProposed}>{block.proposed}</Text>
+  </Box>
+)
+
+const strugglesSection = (elements: InboxElements, insights: Insights, content: InboxContent) => {
+  const { Box, Text } = elements
+  const drawn = struggleSection(content.struggles ?? NOTHING_KEPT, insights.sessionStarts, content.records.proposals)
+  if (drawn === undefined) return null
+
+  return (
+    <Box key="struggles" flexDirection="column" marginTop={1}>
+      <Text bold>{STRUGGLES_HEADING}</Text>
+      {drawn.isNothingRead && <Text dimColor>{NOTHING_READ_YET}</Text>}
+      {drawn.blocks.map((block, index) => themeBlock(elements, block, index))}
+      {drawn.more !== '' && <Text dimColor>{drawn.more}</Text>}
+    </Box>
+  )
+}
+
 const insightsAnswers = ({ Box, Button }: InboxElements, actions: InboxActions) => (
   <Box key="insights-answers" flexDirection="row" flexWrap="wrap" columnGap={1}>
     <Button key="look-again" variant="primary" onPress={actions.lookAgain}>
@@ -297,6 +328,7 @@ export const insightsView = (elements: InboxElements, insights: Insights, conten
       {insightsAnswers(elements, actions)}
       <Text dimColor>{LOOK_AGAIN_DOES}</Text>
       {betterSection(elements, content, actions)}
+      {strugglesSection(elements, insights, content)}
       {sections.map(drawn => factSection(elements, drawn))}
     </Box>
   )
