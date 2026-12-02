@@ -8,16 +8,16 @@ export const lastReviewOutcome = (ticket: Ticket): string | undefined => {
   return lastNote === undefined ? undefined : REVIEW_NOTE.exec(lastNote)?.[1]
 }
 
-const isReviewedOk = (blocker: Ticket): boolean => {
-  const outcome = lastReviewOutcome(blocker)
+export const hasPassedOrSkippedReview = (ticket: Ticket): boolean => {
+  const outcome = lastReviewOutcome(ticket)
 
-  return blocker.status === 'review' && (outcome === 'pass' || outcome === 'skipped')
+  return ticket.status === 'review' && (outcome === 'pass' || outcome === 'skipped')
 }
 
 // A ticket only becomes done when it lands. With worktrees off every run commits in the one checkout, so a blocker that
 // passed its review already has its work where the blocked ticket will run. With worktrees on it does not until it lands.
 export const isBlockerMet = (blocker: Ticket | undefined, worktrees = true): boolean =>
-  blocker?.status === 'done' || (blocker !== undefined && !worktrees && isReviewedOk(blocker))
+  blocker?.status === 'done' || (blocker !== undefined && !worktrees && hasPassedOrSkippedReview(blocker))
 
 export const frontierOf = (tickets: readonly Ticket[], worktrees = true): Ticket[] => {
   const byId = new Map(tickets.map(ticket => [ticket.id, ticket]))

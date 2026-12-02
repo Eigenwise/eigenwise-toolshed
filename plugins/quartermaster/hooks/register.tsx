@@ -179,7 +179,10 @@ const recordTold = async ($: EngineInterface, notice: ProposalNotice | undefined
 }
 
 const noteCorrection = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<void> => {
-  if (!isPersonsOwnWords(e) || offerInThisSession.takeAnswerFor(e) || !(await memoryOf($)).buffer.hasSeenToolCalls()) return
+  if (!isPersonsOwnWords(e)) return
+  const session = await memoryOf($)
+  session.buffer.notePersonsPrompt()
+  if (offerInThisSession.takeAnswerFor(e) || !session.buffer.hasSeenToolCalls()) return
   const correction = correctionEvent(e.text, await isoNow($))
   if (correction !== undefined) await sense($, [correction])
 }

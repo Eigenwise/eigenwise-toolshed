@@ -25,7 +25,7 @@ export const THE_RECOMMENDED_ANSWER = 'the recommended answer'
 const RECOMMENDED_OPTION = 0
 
 export const answerToDecision = (answers: readonly DecisionAnswer[], decision: number): DecisionAnswer =>
-  answers.find(answer => answer.decision === decision) ?? { decision, option: RECOMMENDED_OPTION, words: '', areWordsKept: false }
+  answers.find(answer => answer.decision === decision) ?? { decision, option: RECOMMENDED_OPTION, isOptionPicked: false, words: '', areWordsKept: false }
 
 export const isRecommendedAlone = (answer: DecisionAnswer): boolean => answer.option === RECOMMENDED_OPTION && answer.words.trim() === ''
 
@@ -111,8 +111,11 @@ const answerExample = (questions: readonly OpenQuestion[]): string => {
   return withChoice === -1 ? '1A' : `${withChoice + 1}B`
 }
 
+// Seen in a review: a yes takes one round and brings the next, and the words that end the rounds were never shown.
+export const YOU_DECIDE_ENDS_THE_QUESTIONS = '"You decide" takes the recommended answer for everything still open and ends the questions.'
+
 const howToAnswer = (questions: readonly OpenQuestion[]): string =>
-  `Answer with a number and a letter, like ${answerExample(questions)}, and your own words after it if you like, or a number and your words alone. Or ${whatYesTakes(questions.length)}.`
+  `Answer with a number and a letter, like ${answerExample(questions)}, and your own words after it if you like, or a number and your words alone. Or ${whatYesTakes(questions.length)}. ${YOU_DECIDE_ENDS_THE_QUESTIONS}`
 
 export const chatBlockOf = (questions: readonly OpenQuestion[]): string =>
   [

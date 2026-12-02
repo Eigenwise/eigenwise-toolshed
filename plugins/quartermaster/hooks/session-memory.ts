@@ -6,8 +6,8 @@ import { projectSlug } from './events'
 import { currentEvidence, firstDayOfWindow } from './evidence-tool'
 import type { EvidenceSources } from './evidence-tool'
 import { rejectedFingerprints } from './rejections'
-import { appendDayEvents, emptyDayFilesBeforeWindow, eventsByDay, keepRecordsOutOfGit, projectEventsDirectory, readChange, readImpressions, readProposals, readRejections } from './store'
-import type { FileSystem, WrittenDayFiles } from './store'
+import { appendDayEvents, emptyDayFilesBeforeWindow, eventsByDay, isPersonsTurnEvent, keepRecordsOutOfGit, projectEventsDirectory, readChange, readImpressions, readProposals, readRejections } from './store'
+import type { FileSystem, SessionDayTurns, WrittenDayFiles } from './store'
 import { TurnBuffer } from './sensing'
 import { draftDueProposal } from './drafting'
 import { hasWaitingProposal, proposalToName } from './proposal-notice'
@@ -69,6 +69,10 @@ export class SessionMemory {
   private rejected = new Set<string>()
   private approvedCommands = new Set<string>()
   private readonly sessionTurns = new Map<string, string[]>()
+  private readonly sessionsWithPersonTurn = new Set<string>()
+  // Events of sessions nobody typed in, which a round's due count leaves out. Matched by reference: an event carries no session.
+  private readonly quietEvents = new Set<SensedEvent>()
+  private ownQuietEvents: SensedEvent[] = []
   private readonly landedAt = new Map<string, string>()
   private readonly writtenDayFiles: WrittenDayFiles = new Map()
 
@@ -106,11 +110,38 @@ export class SessionMemory {
     this.reachesBeforeWindow = evidence.history.reachesBeforeWindow
     this.sessionFiles = evidence.history.sessionFiles ?? []
     for (const day of evidence.history.sessionDayTurns) addTurns(this.sessionTurns, day.session, day.turnTimes)
+    this.noteQuietSessions(evidence.history.sessionDayTurns)
     // Past the window nothing reads them, and they may hold whole commands: kept means kept 30 days.
     await emptyDayFilesBeforeWindow(this.files, evidence.history.filesBeforeWindow)
     this.rejected = rejectedFingerprints(await readRejections(this.files, this.cwd))
 
     return this.published(now)
+  }
+
+  private noteQuietSessions(days: readonly SessionDayTurns[]): void {
+    for (const day of days) if (day.hasPersonTurn) this.sessionsWithPersonTurn.add(day.session)
+    for (const day of days) {
+      if (!this.sessionsWithPersonTurn.has(day.session)) day.events.forEach(event => this.quietEvents.add(event))
+    }
+  }
+
+  private noteOwnEvents(events: readonly SensedEvent[]): void {
+    if (events.some(isPersonsTurnEvent)) {
+      this.sessionsWithPersonTurn.add(this.sessionTag)
+      this.ownQuietEvents.forEach(event => this.quietEvents.delete(event))
+      this.ownQuietEvents = []
+    } else if (!this.sessionsWithPersonTurn.has(this.sessionTag)) {
+      events.forEach(event => this.quietEvents.add(event))
+      this.ownQuietEvents.push(...events)
+    }
+  }
+
+  /** What a round's due count reads: the turns and the friction of sessions the person typed in. */
+  private dueSources(): { events: SensedEvent[]; turns: Map<string, string[]> } {
+    const isPersons = this.sessionsWithPersonTurn.has(this.sessionTag) || this.buffer.hasPersonPrompt()
+    const turns = new Map([...this.sessionTurns].filter(([session]) => this.sessionsWithPersonTurn.has(session)))
+
+    return { events: [...this.window.filter(event => !this.quietEvents.has(event)), ...(isPersons ? this.buffer.pending() : [])], turns }
   }
 
   private candidates(now: number): Candidate[] {
@@ -172,7 +203,7 @@ export class SessionMemory {
 
   /** What is due now, from the events in memory: the files are read only for applied changes. */
   async offerInSight(now: number, record: RoundRecord): Promise<Offer> {
-    return offerInSight({ events: [...this.window, ...this.buffer.pending()], turns: this.sessionTurns, changes: await this.appliedChanges(), record, now })
+    return offerInSight({ ...this.dueSources(), changes: await this.appliedChanges(), record, now })
   }
 
   async refreshRejections(now: number): Promise<Published> {
@@ -212,6 +243,7 @@ export class SessionMemory {
     this.window = [...this.window, ...events].filter(event => event.at.slice(0, 10) >= firstDay)
     for (const command of approvedCommandsIn(events)) this.approvedCommands.add(command)
     addTurns(this.sessionTurns, this.sessionTag, turnTimesOf(events))
+    this.noteOwnEvents(events)
     const errors: string[] = []
     for (const [day, dayEvents] of eventsByDay(events)) {
       const error = await this.writeDay(day, dayEvents)

@@ -105,7 +105,7 @@ const isDayFile = (name: string): boolean => /^\d{4}-\d{2}-\d{2}(\.[a-z0-9]+)?\.
 export type DayFileBeforeWindow = { path: string; size?: number }
 
 /** One day file's main-turn end times, under the tag of the session that wrote it. */
-export type SessionDayTurns = { session: string; turnTimes: string[] }
+export type SessionDayTurns = { session: string; turnTimes: string[]; hasPersonTurn: boolean; events: readonly SensedEvent[] }
 
 // Found by the listing made for reading, so emptying old files costs no second listing.
 export type StoredHistory = SensedHistory & { filesBeforeWindow: DayFileBeforeWindow[]; sessionDayTurns: SessionDayTurns[] }
@@ -115,13 +115,19 @@ const dayFilesIn = async (files: FileSystem, directory: string): Promise<Directo
     ? (await files.list(directory)).filter(entry => entry.kind === 'file' && isDayFile(entry.name)).sort((left, right) => left.name.localeCompare(right.name))
     : []
 
+/** A turn written before the field existed has none, and counts as the person's. */
+export const isPersonsTurnEvent = (event: SensedEvent): boolean => event.kind === 'turn' && event.person !== false
+
 const SESSION_DAY_FILE = /^\d{4}-\d{2}-\d{2}\.([a-z0-9]+)\.jsonl$/
 
 // An older `<date>.jsonl` file names no session, so its turns cannot say how many sessions there were.
 const sessionDayTurnsOf = (name: string, events: readonly SensedEvent[]): SessionDayTurns[] => {
   const session = SESSION_DAY_FILE.exec(name)?.[1]
 
-  return session === undefined ? [] : [{ session, turnTimes: events.flatMap(event => (event.kind === 'turn' ? [event.at] : [])) }]
+  if (session === undefined) return []
+  const turns = events.filter(event => event.kind === 'turn')
+
+  return [{ session, turnTimes: turns.map(turn => turn.at), hasPersonTurn: turns.some(isPersonsTurnEvent), events }]
 }
 
 const readEventsFrom = async (files: FileSystem, eventsDirectory: string, firstDay: string): Promise<StoredHistory> => {

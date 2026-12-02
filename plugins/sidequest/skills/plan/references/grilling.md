@@ -6,7 +6,7 @@ Interview the person until you both understand the same thing. Treat the problem
 
 Work in **rounds**. The frontier is every decision whose prerequisites are settled. Ask the whole frontier in one round. A question that depends on an answer still open belongs to a later round.
 
-**Only what is theirs.** A decision reaches the person only when it cannot be undone, spends money or reaches outside the project, or is taste or product direction only they have. Any other choice with a recommended answer is taken: say in one line what you chose and how to undo it, and move on. A question that fails this becomes a decided-by-default answer, recorded as such.
+**Only what is theirs**, unless the skill that sent you here widens it. A decision reaches the person only when it cannot be undone, spends money or reaches outside the project, or is taste or product direction only they have. Any other choice with a recommended answer is taken: say in one line what you chose and how to undo it, and move on. A question that fails this becomes a decided-by-default answer, recorded as such.
 
 For every question:
 

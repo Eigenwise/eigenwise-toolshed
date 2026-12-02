@@ -258,6 +258,83 @@ test('counts a hook that failed or timed out', async (context) => {
   assert.deepEqual(friction.hookErrors, [{ name: 'Stop', count: 2, sessions: 1 }]);
 });
 
+test('a hook error names the script the hook ran, and the event alone when the record names none', async (context) => {
+  const { root, projectPath, projectsRoot, slug, environment } = fixture();
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const hook = (hookName, command) => ({ type: 'attachment', attachment: { type: 'hook_cancelled', hookEvent: hookName.split(':')[0], hookName, command, timedOut: true } });
+  writeTranscript(path.join(projectsRoot, slug), 'one', [
+    ...prompts('one', 'two'),
+    hook('SessionStart:resume', 'node --no-warnings "${CLAUDE_PLUGIN_ROOT}/hooks/session-freshness.js"'),
+    hook('SessionStart:resume', 'node "C:/tools/node.exe" "/home/someone/.claude/checks/session-freshness.mjs" --quiet'),
+    hook('Stop', 'Finish the task you started and keep the scope fixed.'),
+  ]);
+
+  const { friction } = await mine(projectPath, environment, NOW);
+
+  assert.deepEqual(friction.hookErrors, [
+    { name: 'SessionStart:resume session-freshness', count: 2, sessions: 1 },
+    { name: 'Stop', count: 1, sessions: 1 },
+  ]);
+});
+
+test('a session resumed or forked into several transcripts is one session, each record counted once', async (context) => {
+  const { root, projectPath, projectsRoot, slug, environment } = fixture();
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = path.join(projectsRoot, slug);
+  const at = (minute) => `2026-11-10T10:${String(minute).padStart(2, '0')}:00Z`;
+  const opening = { ...prompt('import the supplier list'), uuid: 'r1', timestamp: at(0) };
+  const firstCall = { ...toolUse('k1', 'Bash', { command: 'npm test' }), uuid: 'r2', timestamp: at(1) };
+  const firstCorrection = { ...prompt("no, don't commit that yet"), uuid: 'r3', timestamp: at(2) };
+  const carryOn = { ...prompt('carry on'), uuid: 'r4', timestamp: at(3) };
+  const secondCall = { ...toolUse('k2', 'Bash', { command: 'git status' }), uuid: 'r5', timestamp: at(4) };
+  const lastWord = { ...prompt('and the totals'), uuid: 'r6', timestamp: at(5) };
+  const secondCorrection = { ...prompt('stop, that is the wrong file'), uuid: 'r7', timestamp: at(9) };
+  writeTranscript(directory, 'first', [{ type: 'ai-title', aiTitle: 'Old title' }, opening, firstCall, firstCorrection, carryOn], NOW - 3000);
+  writeTranscript(directory, 'resumed', [{ type: 'ai-title', aiTitle: 'Old title' }, opening, firstCall, firstCorrection, carryOn, secondCall, lastWord], NOW - 2000);
+  writeTranscript(directory, 'resumed-again', [{ type: 'custom-title', customTitle: 'Newest title' }, secondCall, lastWord, secondCorrection], NOW - 1000);
+  writeTranscript(directory, 'unrelated', [{ ...prompt('a different job'), uuid: 'u1' }, { ...prompt('and more'), uuid: 'u2' }], NOW);
+
+  const summary = await mine(projectPath, environment, NOW);
+
+  assert.equal(summary.sessionsScanned, 2);
+  assert.equal(summary.humanSessions, 2);
+  const resumed = summary.sessions.find((session) => session.sessionId === 'resumed-again');
+  assert.equal(resumed.transcripts, 3);
+  assert.equal(resumed.title, 'Newest title');
+  assert.equal(resumed.openingAsk, 'import the supplier list');
+  assert.equal(resumed.prompts, 5);
+  assert.equal(resumed.toolCalls, 2);
+  assert.equal(resumed.corrections, 2);
+  assert.equal(resumed.minutes, 9);
+  assert.equal(summary.friction.corrections.count, 2);
+  assert.deepEqual(summary.friction.corrections.samples.map((sample) => sample.sessionId), ['resumed-again', 'resumed-again']);
+  assert.deepEqual(summary.habits.commands, [{ name: 'git status', count: 1, sessions: 1 }, { name: 'npm test', count: 1, sessions: 1 }]);
+});
+
+test('a message from another session, a plugin, a notification or an SDK caller is never a prompt, a correction or the opening ask', async (context) => {
+  const { root, projectPath, projectsRoot, slug, environment } = fixture();
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const person = { origin: { kind: 'human' }, promptSource: 'typed', turnOrigin: 'human' };
+  writeTranscript(path.join(projectsRoot, slug), 'one', [
+    prompt('Another Claude session sent a message: <teammate-message teammate_id="lead">No, stop, why did you push again? Revert that.</teammate-message>'),
+    prompt('<cross-session-message from="lead">no, undo that</cross-session-message>'),
+    prompt('No, revert that, I already told you', { origin: { kind: 'peer' }, promptSource: 'system', turnOrigin: 'peer' }),
+    prompt("don't commit yet", { promptSource: 'sdk', turnOrigin: 'sdk' }),
+    prompt('stop, that is wrong', { origin: { kind: 'plugin', asUser: true }, promptSource: 'system', turnOrigin: 'system' }),
+    prompt('<system-reminder>context</system-reminder>\nno, use the other file', { promptSource: 'sdk', turnOrigin: 'host_synthetic' }),
+    prompt('import the supplier list', person),
+    toolUse('p1', 'Bash', { command: 'git push' }),
+    prompt('no, use the other branch', person),
+  ]);
+
+  const { friction, sessions } = await mine(projectPath, environment, NOW);
+
+  assert.equal(sessions[0].prompts, 2);
+  assert.equal(sessions[0].openingAsk, 'import the supplier list');
+  assert.equal(friction.corrections.count, 1);
+  assert.deepEqual(friction.corrections.samples.map((sample) => sample.quote), ['no, use the other branch']);
+});
+
 test('clips what it quotes and prints no other prompt text', async (context) => {
   const { root, projectPath, projectsRoot, slug, environment } = fixture();
   context.after(() => rmSync(root, { recursive: true, force: true }));
@@ -473,7 +550,8 @@ test('the command line prints one JSON object, takes the window flags and writes
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const fresh = Date.now() - 60000;
   writeTranscript(path.join(projectsRoot, slug), 'one', humanSession(), fresh);
-  writeTranscript(path.join(projectsRoot, slug), 'two', humanSession(), fresh - 20 * DAY_MS);
+  const aDayLater = (record) => ({ ...record, timestamp: '2026-11-11T10:00:00Z' });
+  writeTranscript(path.join(projectsRoot, slug), 'two', humanSession().map(aDayLater), fresh - 20 * DAY_MS);
   const before = readdirSync(root, { recursive: true }).sort();
   const run = (...flags) => spawnSync(process.execPath, [SCRIPT, projectPath, ...flags], { env: { ...process.env, ...environment }, encoding: 'utf8' });
 
@@ -489,4 +567,70 @@ test('the command line prints one JSON object, takes the window flags and writes
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /--days takes a whole number/);
   assert.deepEqual(readdirSync(root, { recursive: true }).sort(), before);
+});
+
+test('a turn stamped as the person is theirs even when it opens with the line that marks another session', async (context) => {
+  const { root, projectPath, projectsRoot, slug, environment } = fixture();
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const person = { origin: { kind: 'human' }, turnOrigin: 'human' };
+  writeTranscript(path.join(projectsRoot, slug), 'one', [
+    prompt('Another Claude session sent a message: here is what I pasted from it', person),
+    prompt('Another Claude session sent a message: no, use the other file'),
+    prompt('and then carry on', person),
+  ]);
+
+  const { sessions } = await mine(projectPath, environment, NOW);
+
+  assert.equal(sessions[0].prompts, 2);
+  assert.equal(sessions[0].openingAsk, 'Another Claude session sent a message: here is what I pasted from it');
+});
+
+test('the session cap counts sessions, so copies of one session never push others out', async (context) => {
+  const { root, projectPath, projectsRoot, slug, environment } = fixture();
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = path.join(projectsRoot, slug);
+  const carried = [{ ...prompt('import the list'), uuid: 'c1' }, { ...prompt('and the totals'), uuid: 'c2' }];
+  for (let copy = 0; copy < 39; copy += 1) writeTranscript(directory, `copy-${copy}`, carried, NOW - copy);
+  for (let other = 0; other < 5; other += 1) {
+    writeTranscript(directory, `other-${other}`, [{ ...prompt(`job ${other}`), uuid: `o${other}a` }, { ...prompt('more'), uuid: `o${other}b` }], NOW - 100 - other);
+  }
+
+  const summary = await mine(projectPath, environment, NOW, { sessions: 6 });
+
+  assert.equal(summary.sessionsScanned, 6);
+  assert.equal(summary.window.boundBy, 'days');
+  assert.equal((await mine(projectPath, environment, NOW, { sessions: 2 })).window.boundBy, 'sessions');
+});
+
+test('a record with no id counts once however many transcripts carry it', async (context) => {
+  const { root, projectPath, projectsRoot, slug, environment } = fixture();
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = path.join(projectsRoot, slug);
+  const opening = { ...prompt('import the list'), uuid: 'd1' };
+  const goal = { type: 'queue-operation', timestamp: '2026-11-10T10:03:00Z', content: 'Goal set: ship the import' };
+  const hookFailure = { type: 'attachment', timestamp: '2026-11-10T10:04:00Z', attachment: { hookEvent: 'Stop', hookName: 'Stop', exitCode: 2 } };
+  writeTranscript(directory, 'first', [opening, goal, hookFailure], NOW - 2000);
+  writeTranscript(directory, 'second', [opening, goal, hookFailure, { ...prompt('stop, that is wrong'), uuid: 'd2' }], NOW - 1000);
+
+  const summary = await mine(projectPath, environment, NOW);
+
+  assert.equal(summary.friction.hookErrors[0].count, 1);
+  assert.equal(summary.purpose.goals.set, 1);
+});
+
+test('a hook error names the script file, with its spaces, and never an interpreter', async (context) => {
+  const { root, projectPath, projectsRoot, slug, environment } = fixture();
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const hook = (hookName, command) => ({ type: 'attachment', attachment: { hookEvent: hookName, hookName, command, timedOut: true } });
+  writeTranscript(path.join(projectsRoot, slug), 'one', [
+    ...prompts('one', 'two'),
+    hook('PreToolUse', String.raw`node "C:\my tools\check guard.mjs" --fast`),
+    hook('Stop', String.raw`node C:\my tools\finish up.js`),
+    hook('SessionEnd', 'powershell.exe -NoProfile -Command "Write-Host done"'),
+    hook('Notification', 'node notify.mjs;echo done'),
+  ]);
+
+  const { friction } = await mine(projectPath, environment, NOW);
+
+  assert.deepEqual(friction.hookErrors.map((entry) => entry.name).sort(), ['Notification notify', 'PreToolUse check guard', 'SessionEnd', 'Stop finish up']);
 });

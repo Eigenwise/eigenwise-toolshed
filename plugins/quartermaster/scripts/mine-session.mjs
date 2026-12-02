@@ -10,6 +10,7 @@ import {
   isHarnessPrompt,
   textAfterLeadingHarnessBlocks,
 } from './mine-text.mjs';
+import { isPersonsTurn } from '../hooks/person-turn.mjs';
 
 export const MINIMUM_HUMAN_PROMPTS = 2;
 const SAMPLE_LIMIT = 12;
@@ -25,7 +26,12 @@ const SLASH_COMMAND = /<command-name>\/?([\w:.-]+)<\/command-name>/;
 const GOAL_SET_PREFIX = 'Goal set:';
 const INTERRUPT_TEXT = /^\s*\[Request interrupted/;
 // Text the harness injects into the user turn; a session made only of these was never typed by a person.
-const HARNESS_TEXT = /^\s*<(?:task-notification|system-reminder|local-command-stdout|local-command-caveat|agent-message)\b/;
+const HARNESS_TEXT = /^\s*<(?:task-notification|system-reminder|local-command-stdout|local-command-caveat|agent-message|cross-session-message|teammate-message)\b/;
+// A script's file name can hold spaces, so the match runs from the last path separator or quote to the extension; the interpreter
+// and its flags, which sit in front of an unquoted path, are cut off afterwards.
+const SCRIPT_FILE = /([^\\/"'`<>|;&]+?)\.(?:[mc]?[jt]s|py|sh|ps1|cmd|bat)(?=["'\s;&|)]|$)/g;
+const SCRIPT_RUNNERS = /^(?:node|nodejs|bun|deno|tsx|ts-node|python3?|py|sh|bash|zsh|pwsh|powershell|cmd)(?:\.exe)?$/i;
+const SCRIPT_NAME = /^[\w:.@/ -]+$/;
 // The host labels a hook's nonzero exit as a permission-rule denial; this prefix is the one reliable way to tell them apart.
 const HOOK_ERROR_PREFIX = /^PreToolUse:\S+ hook error:/;
 // Directories that hold throwaway work, and per-session identifiers: a scratch file is written to be deleted, so its path says nothing about the purpose it served.
@@ -137,11 +143,16 @@ export const COUNTED_LISTS = [
   'areas', 'plugins', 'attributedSkills', 'connectors', 'hostnames', 'hookErrors', 'correctionThemes',
 ];
 
-export function createSessionTally(sessionId = null, excludedRoots = [], onlyUnderRoot = null) {
+/** recordOwners is shared by every transcript of one run, so a record a resumed or forked transcript carries again is read once. */
+export function createSessionTally(sessionId = null, excludedRoots = [], onlyUnderRoot = null, recordOwners = new Map()) {
   const tally = {
     sessionId,
     excludedRoots,
     onlyUnderRoot,
+    recordOwners,
+    copiedFrom: new Set(),
+    transcripts: 1,
+    openingAskMs: null,
     humanPrompts: 0,
     toolCalls: 0,
     interrupts: 0,
@@ -189,8 +200,15 @@ function isHarnessRecord(record) {
   return record.isMeta === true || record.isVisibleInTranscriptOnly === true || record.isCompactSummary === true;
 }
 
-function isHumanPrompt(record) {
-  if (record.toolUseResult !== undefined || isHarnessRecord(record)) return false;
+// Newer hosts stamp who started a turn: another session, a task notification, a plugin, a schedule, an SDK caller, or the person.
+function isFromAnotherSource(record) {
+  const firstText = contentBlocks(record.message?.content).map(textOfBlock).find(nonBlank);
+  return !isPersonsTurn(record.origin?.kind ?? record.turnOrigin, firstText);
+}
+
+/** The one test of whether a user turn holds words the person typed; prompts, corrections and the opening ask all pass through it. */
+function isPersonsOwnPrompt(record) {
+  if (record.toolUseResult !== undefined || isHarnessRecord(record) || isFromAnotherSource(record)) return false;
   const blocks = contentBlocks(record.message?.content);
   return !blocks.some((block) => block?.type === 'tool_result') && blocks.some(isTypedText);
 }
@@ -209,8 +227,13 @@ function readHumanPrompt(tally, record) {
   const typedBlocks = contentBlocks(record.message?.content).filter(isTypedText);
   for (const block of typedBlocks) bump(tally.slashCommands, SLASH_COMMAND.exec(block.text)?.[1]);
   const text = typedBlocks.map((block) => block.text).join('\n');
-  if (tally.openingAsk === null && !isHarnessPrompt(text)) tally.openingAsk = maskedClip(text, OPENING_ASK_LIMIT);
+  if (tally.openingAsk === null && !isHarnessPrompt(text)) noteOpeningAsk(tally, record, text);
   noteCorrection(tally, textAfterLeadingHarnessBlocks(text));
+}
+
+function noteOpeningAsk(tally, record, text) {
+  tally.openingAsk = maskedClip(text, OPENING_ASK_LIMIT);
+  tally.openingAskMs = Date.parse(record.timestamp ?? '');
 }
 
 function blockText(block) {
@@ -238,7 +261,7 @@ function readToolResult(tally, record, block) {
 }
 
 function readUserRecord(tally, record) {
-  if (isHumanPrompt(record)) return readHumanPrompt(tally, record);
+  if (isPersonsOwnPrompt(record)) return readHumanPrompt(tally, record);
   for (const block of contentBlocks(record.message?.content)) {
     if (block?.type === 'tool_result') readToolResult(tally, record, block);
   }
@@ -293,8 +316,32 @@ function hookFailed(attachment) {
   return attachment.timedOut === true || (Number.isFinite(attachment.exitCode) && attachment.exitCode !== 0);
 }
 
+function nameAfterInterpreter(text) {
+  const words = text.trim().split(/\s+/);
+  const afterLastRunnerOrFlag = words.reduce((start, word, index) => (SCRIPT_RUNNERS.test(word) || word.startsWith('-') ? index + 1 : start), 0);
+  return words.slice(afterLastRunnerOrFlag).join(' ');
+}
+
+function scriptNameOf(command) {
+  const names = [...String(command ?? '').matchAll(SCRIPT_FILE)].map((match) => nameAfterInterpreter(match[1])).filter(Boolean);
+  return names.at(-1) ?? null;
+}
+
+function plainScriptName(command) {
+  const name = scriptNameOf(command);
+  return name !== null && SCRIPT_NAME.test(name) ? name.slice(0, NAME_LIMIT) : null;
+}
+
+/** The event with the script the hook ran ("SessionStart:resume session-start"), or the event alone when the record names no script. */
+function hookLabel(attachment) {
+  const event = plainName(attachment.hookName ?? attachment.hookEvent);
+  const script = plainScriptName(attachment.command);
+  // Only the script name comes from the command text; masking the event too would read "Session" as a secret word.
+  return event && script ? `${event} ${maskedClip(script, NAME_LIMIT)}` : event;
+}
+
 function noteHookFailure(tally, attachment) {
-  if (attachment.hookEvent && hookFailed(attachment)) bump(tally.hookErrors, plainName(attachment.hookName ?? attachment.hookEvent));
+  if (attachment.hookEvent && hookFailed(attachment)) bump(tally.hookErrors, hookLabel(attachment));
 }
 
 function readAttachment(tally, record) {
@@ -337,11 +384,44 @@ function isInterruptNotice(record) {
   return contentBlocks(record.message?.content).some((block) => INTERRUPT_TEXT.test(String(block?.text ?? '')));
 }
 
+function hasUuid(record) {
+  return typeof record.uuid === 'string';
+}
+
+// A record with no id (a title, a goal) is the same record in another transcript when everything in it but the session it names, its kind, timestamp and text, is the same.
+function recordKeyOf(record) {
+  if (hasUuid(record)) return record.uuid;
+  const { sessionId: _sessionOfTranscript, ...everythingElse } = record;
+  return JSON.stringify(everythingElse);
+}
+
+function noteCopy(tally, owner, record) {
+  if (hasUuid(record) && owner !== tally) tally.copiedFrom.add(owner);
+}
+
+// A resumed or forked session writes a new transcript that carries earlier records again. A repeat inside one transcript is
+// skipped only for a record with an id: without one, two equal records in the same transcript were written twice.
+function isCarriedAgain(tally, record) {
+  const key = recordKeyOf(record);
+  const owner = tally.recordOwners.get(key);
+  if (owner === undefined) tally.recordOwners.set(key, tally);
+  else noteCopy(tally, owner, record);
+  return owner !== undefined && (hasUuid(record) || owner !== tally);
+}
+
+function isInterrupt(record) {
+  return isFlaggedInterrupt(record) || isInterruptNotice(record);
+}
+
+function readOwnRecord(tally, record) {
+  noteTimestamp(tally, record.timestamp);
+  if (isInterrupt(record)) tally.interrupts += 1;
+  RECORD_READERS[record.type]?.(tally, record);
+}
+
 export function readRecord(tally, record) {
   if (!record || record.isSidechain === true) return;
-  noteTimestamp(tally, record.timestamp);
-  if (isFlaggedInterrupt(record) || isInterruptNotice(record)) tally.interrupts += 1;
-  RECORD_READERS[record.type]?.(tally, record);
+  if (!isCarriedAgain(tally, record)) readOwnRecord(tally, record);
 }
 
 export function isHumanDriven(tally) {

@@ -151,3 +151,47 @@ test('with no home folder the records land in the project behind its ignore file
   expect(inHome.disk.has(`${HOME_EVENTS}/skills-first-seen.json`)).toBe(true)
   expect([...inHome.disk.keys()].some(path => path.startsWith('/repo/'))).toBe(false)
 })
+
+const SESSION_TURN_DAY = '2026-11-14'
+
+const sessionDayFile = (session: string, person: boolean): Record<string, string> => ({
+  [`${HOME_EVENTS}/${SESSION_TURN_DAY}.${session}.jsonl`]: [
+    { kind: 'turn', at: `${SESSION_TURN_DAY}T09:00:00.000Z`, durationMs: 1, toolCount: 1, person },
+    { kind: 'turn', at: `${SESSION_TURN_DAY}T09:05:00.000Z`, durationMs: 1, toolCount: 1, person },
+    ...Array.from({ length: 2 }, () => ({ kind: 'denial', at: `${SESSION_TURN_DAY}T09:06:00.000Z`, tool: 'Bash', target: 'gh pr' })),
+  ].map(event => `${JSON.stringify(event)}
+`).join(''),
+})
+
+const sessionsOnDisk = (persons: readonly boolean[]): Record<string, string> =>
+  Object.assign({}, ...persons.map((person, index) => sessionDayFile(`s${index}`, person)))
+
+const dueRoundOf = async (persons: readonly boolean[]) => {
+  const { files } = listingDisk(sessionsOnDisk(persons))
+  const memory = new SessionMemory(files, '/repo', HOME_EVENTS, [], 'now')
+  await memory.load(NOW)
+
+  return (await memory.offerInSight(NOW, { latersInARow: 0 })).round
+}
+
+test('sessions nobody typed in make no round due, however many turns and denials they had', async () => {
+  expect(await dueRoundOf([false, false, false, false])).toBeUndefined()
+})
+
+test('sessions the person typed in make a round due, and a quiet one among them adds nothing', async () => {
+  expect(await dueRoundOf([true, true, true, true, false])).toMatchObject({ sessions: 4, friction: 8 })
+})
+
+test('the friction of a session counts from the turn the person first typed in, the earlier friction with it', async () => {
+  const memory = new SessionMemory(listingDisk({}).files, '/repo', HOME_EVENTS, [], 'now')
+  const denial = (): SensedEvent => ({ kind: 'denial', at: '2026-11-16T09:00:00.000Z', tool: 'Bash', target: 'gh pr' })
+  const turn = (person: boolean): SensedEvent => ({ kind: 'turn', at: '2026-11-16T09:01:00.000Z', durationMs: 1, toolCount: 0, person })
+  const dueRound = async () => (await memory.offerInSight(NOW, { latersInARow: 0 })).round
+
+  await memory.flush([...Array.from({ length: 6 }, denial), turn(false)], NOW)
+  const beforePerson = await dueRound()
+  await memory.flush([turn(true)], NOW)
+
+  expect(beforePerson).toBeUndefined()
+  expect((await dueRound())?.friction).toBe(6)
+})

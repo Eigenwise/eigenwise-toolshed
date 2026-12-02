@@ -44,6 +44,7 @@ function sessionSummary(tally) {
   const [firstGoal] = [...tally.goals];
   return {
     sessionId: tally.sessionId,
+    transcripts: tally.transcripts,
     started: startedAt(tally),
     minutes: minutesOf(tally),
     prompts: tally.humanPrompts,
