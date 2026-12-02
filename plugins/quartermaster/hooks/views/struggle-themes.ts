@@ -1,6 +1,6 @@
 import { counted } from '../evidence'
 import { plainQuote } from '../plain-quote'
-import { joiningPrompt, numberedStruggles, themeAsPrinted, themesOf } from '../struggle-answers'
+import { joiningPrompt, numberedStruggles, themeAsPrinted, themesOf, withObservedStruggles } from '../struggle-answers'
 import type { Theme } from '../struggle-answers'
 import { groupingHash } from '../struggle-cache'
 import type { StruggleCache } from '../struggle-cache'
@@ -29,9 +29,9 @@ const readingsOf = (cache: StruggleCache) =>
 const keptGroups = (cache: StruggleCache, prompt: string) =>
   cache.grouping !== undefined && cache.grouping.input === groupingHash(prompt) ? cache.grouping.groups : []
 
-/** The themes the last round joined, rebuilt from the kept readings; struggles the grouping no longer fits stand alone. */
+/** The themes the last round joined, rebuilt from the kept readings and what it took from the side reading; struggles the grouping no longer fits stand alone. */
 export const keptThemes = (cache: StruggleCache): Theme[] => {
-  const numbered = numberedStruggles(readingsOf(cache))
+  const numbered = numberedStruggles(withObservedStruggles(readingsOf(cache), cache.observed ?? {}))
 
   return themesOf(numbered, numbered.length < 2 ? [] : keptGroups(cache, joiningPrompt(numbered)))
 }
@@ -116,7 +116,7 @@ export const struggleSection = (
   sessionStarts: Readonly<Record<string, number>>,
   proposals: readonly ProposalCard[],
 ): StruggleSection | undefined => {
-  if (Object.keys(cache.readings).length === 0) return { isNothingRead: true, blocks: [], more: '' }
+  if (Object.keys(cache.readings).length === 0 && cache.observed === undefined) return { isNothingRead: true, blocks: [], more: '' }
   const themes = themesInOrder(keptThemes(cache), sessionStarts)
   if (themes.length === 0) return undefined
 

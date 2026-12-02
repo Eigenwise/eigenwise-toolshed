@@ -97,7 +97,7 @@ function agentWords(context, stretch) {
 }
 
 function personsCorrection(context, stretch) {
-  const said = eventsOfKind(context, 'person', (event) => event.order >= stretch.first.order && event.order <= stretch.last.order);
+  const said = eventsOfKind(context, 'person', (event) => event.corrects && event.order >= stretch.first.order && event.order <= stretch.last.order);
   return said.length > 0 ? trailClip(said[0].text, PERSON_LIMIT, context.privateNames) : null;
 }
 

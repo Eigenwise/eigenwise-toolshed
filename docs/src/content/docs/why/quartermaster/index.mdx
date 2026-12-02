@@ -6,7 +6,7 @@ description: Quartermaster sets up a project and then improves the setup with yo
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 import Flow from '../../../../components/Flow.astro';
 
-<p class="lead">Quartermaster sets up a workspace and keeps improving it with you. It notices what you keep doing by hand, proposes one change with the evidence behind it, and applies it only when you say yes.</p>
+<p class="lead">Quartermaster sets up a workspace and keeps improving it with you. It reads how your sessions went for you (what you had to correct, repeat or ask for every time, where the agent kept failing, what you keep doing by hand), proposes one change with the evidence behind it, and applies it only when you say yes.</p>
 
 ## The problem
 
@@ -35,7 +35,7 @@ One loop, with you in the middle of it.
 
 | Step | What it is |
 | --- | --- |
-| **Evidence** | Counts of what happened while you worked: commands you typed, tool failures, permission denials. Never your prompts or your code. A resupply round also reads your past sessions for what the work was for: see below. |
+| **Evidence** | Counts of what happened while you worked: commands you typed, tool failures, permission denials. The event records never hold your prompts or your code. A small model on your own Claude login also reads the recent conversation and your past sessions for what you had to correct or ask for, and can keep its own one-sentence note about it and a short quote of your words on your machine: see below. |
 | **Candidate** | Something that crossed a named line, like "ran `npm run build:x` by hand 14 times". There is no score. |
 | **Proposal** | One file: what to change, why, the exact change, a check that can be counted, and the rollback. |
 | **Decision** | Approve, reject, never this kind, already handled or later. A rejection is remembered with your reason and never proposed again. Never this kind stops that kind of proposal in this project. Already handled closes the proposal with your words and is not remembered. |
@@ -50,11 +50,13 @@ With Quartermaster installed, every session writes event records into your home 
 ~/.claude/quartermaster/events/<project>/<date>.<session>.jsonl
 ```
 
-They are what the candidates are counted from. One line per event: a permission denial, a tool failure with the plain words of its error, a shell command you typed yourself or said yes or no to at the permission prompt, a skill that ran, how long a turn took. Those commands are kept whole, so Quartermaster can point at the exact command you keep approving, and anything that looks like a secret (a token or key typed inline, an authorization header, a password in a URL) is masked before it is written. Masking misses a secret with no telling name, such as a plain argument, so the record can hold one. No prompts are kept. A command that carries a script or a file's text (a heredoc, `python -c`) is kept with it, up to 4,000 characters; a longer one is masked whole.
+They are what the candidates are counted from. One line per event: a permission denial, a tool failure with the plain words of its error, a shell command you typed yourself or said yes or no to at the permission prompt, a skill that ran, how long a turn took. Those commands are kept whole, so Quartermaster can point at the exact command you keep approving, and anything that looks like a secret (a token or key typed inline, an authorization header, a password in a URL) is masked before it is written. Masking misses a secret with no telling name, such as a plain argument, so the record can hold one. No prompts are kept in these records. A command that carries a script or a file's text (a heredoc, `python -c`) is kept with it, up to 4,000 characters; a longer one is masked whole.
 
 A failed shell call is named after the command that failed. A call you rejected, and a search that found nothing, are not failures. A fix is offered only for an error of your setup that comes back, like a command not found. A failing test, lint or build is never offered a fix.
 
 The records are yours. They are never committed and never sent anywhere, and Claude does not see them unless a skill asks for the counts. When you press Later or Ignore on something it noticed, one line goes into `impressions.jsonl` beside them, so it stays quiet about it.
+
+Your words are read in one other place. From your second prompt in a session, a small model on your own Claude login reads the latest stretch of the conversation on the side and says whether you had to step in, and a resupply round has it read your recent sessions' trails, which start from what you said after your first ask. Both are masked the same way. When the side reading sees you step in, it keeps the small model's one sentence about what it saw and a short quote of your words that shows it, in `.claude/quartermaster/private/observations.json` on your machine, out of git.
 
 ## What it reads from your history
 

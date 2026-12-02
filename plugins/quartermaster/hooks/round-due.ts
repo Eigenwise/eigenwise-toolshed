@@ -1,6 +1,7 @@
 import type { Candidate } from './detectors'
 import type { SensedEvent } from './events'
 import { isSetAsideForNow } from './impressions'
+import type { ObservedFinding } from './observed-friction'
 import type { Impression } from './impressions'
 import type { TrailFinding } from './struggle-words'
 import { isJsonObject, numberField, stringField } from './tool-input'
@@ -55,13 +56,15 @@ export type RoundEvidence = {
   draftedSinceLastRound?: boolean
   /** What the small model's read of the session trails since the last round found worth a round, in checked fields only. */
   seen?: TrailFinding
+  /** What the side reading of conversations saw the person step in about, when it is worth a round. */
+  observed?: ObservedFinding
 }
 
 /**
  * What the counters hold for a project that a round could turn into a proposal. `proposalDates` are the days of the
  * proposals a round drafted; `seen` is the trail reading's finding, when it said yes since the last round.
  */
-export type RoundSources = { thingsToWorkOn: readonly ThingToWorkOn[]; proposalDates: readonly string[]; seen?: TrailFinding }
+export type RoundSources = { thingsToWorkOn: readonly ThingToWorkOn[]; proposalDates: readonly string[]; seen?: TrailFinding; observed?: ObservedFinding }
 
 /** An applied change that came from a candidate, with when its change record was made. */
 export type AppliedChange = { id: string; title: string; landedAt: string }
@@ -150,6 +153,8 @@ export const settledForARound = (
 
 const seenOf = (sources: RoundSources): Pick<RoundEvidence, 'seen'> => (sources.seen === undefined ? {} : { seen: sources.seen })
 
+const observedOf = (sources: RoundSources): Pick<RoundEvidence, 'observed'> => (sources.observed === undefined ? {} : { observed: sources.observed })
+
 export const roundEvidence = (events: readonly SensedEvent[], turns: SessionTurns, record: RoundRecord, sources: RoundSources): RoundEvidence => ({
   sessions: sessionsWorkedInSince(turns, record.lastRoundAt),
   friction: frictionSince(events, record.lastRoundAt),
@@ -158,10 +163,11 @@ export const roundEvidence = (events: readonly SensedEvent[], turns: SessionTurn
   hasRoundOnRecord: record.lastRoundAt !== undefined,
   draftedSinceLastRound: wasDraftedSince(sources.proposalDates, record.lastRoundAt),
   ...seenOf(sources),
+  ...observedOf(sources),
 })
 
 const hasSomethingToWorkOn = (evidence: RoundEvidence): boolean =>
-  evidence.friction >= FRICTION_FOR_A_ROUND || (evidence.thingsToWorkOn ?? []).length > 0 || evidence.seen !== undefined
+  evidence.friction >= FRICTION_FOR_A_ROUND || (evidence.thingsToWorkOn ?? []).length > 0 || evidence.seen !== undefined || evidence.observed !== undefined
 
 const roundRestHours = (evidence: RoundEvidence): number => (evidence.draftedSinceLastRound === false ? EMPTY_ROUND_REST_HOURS : ROUND_REST_HOURS)
 

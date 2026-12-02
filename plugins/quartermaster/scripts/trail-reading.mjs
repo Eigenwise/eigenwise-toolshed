@@ -50,6 +50,11 @@ export function createTrailReading(sessionId, recordOwners, modifiedMs = 0) {
   };
 }
 
+// What the main session did since the person last spoke, so their next words can be read against it.
+function createSincePerson() {
+  return { agentText: '', editedFile: null, failedError: null, failedMs: null };
+}
+
 /** A place is one transcript: the main session's, or one sub-agent's, which is named by its kind and nothing it was told. */
 function startPlace(reading, isMain, agentType) {
   const place = {
@@ -64,6 +69,7 @@ function startPlace(reading, isMain, agentType) {
     lastFailure: null,
     newTestOnly: false,
     editedFiles: new Set(),
+    sincePerson: createSincePerson(),
   };
   reading.places.push(place);
   return place;
@@ -99,10 +105,21 @@ function noteTimestamp(reading, place, ms) {
   place.lastMs = Math.max(place.lastMs ?? ms, ms);
 }
 
-// Only a correction is kept: the title and the opening ask are the person's free text and name no struggle.
+// Every typed prompt is kept with what the agent had just said and done; the opening ask is told apart later, when copies are joined.
 function readPersonsPrompt(reading, place, record, ms) {
   const typed = textAfterLeadingHarnessBlocks(typedBlocksOf(record).map((block) => block.text).join('\n'));
-  if (isCorrection(typed)) addEvent(reading, place, ms, { kind: 'person', text: typed.slice(0, KEPT_TEXT_LENGTH) });
+  if (!typed || typed.trim() === '') return;
+  const { agentText, editedFile, failedError, failedMs } = place.sincePerson;
+  addEvent(reading, place, ms, {
+    kind: 'person',
+    text: typed.slice(0, KEPT_TEXT_LENGTH),
+    corrects: isCorrection(typed),
+    agentHadSaid: agentText,
+    agentHadEdited: editedFile,
+    failedError,
+    failedMs,
+  });
+  place.sincePerson = createSincePerson();
 }
 
 function isFailed(block, denial) {
@@ -141,6 +158,10 @@ function runEvent(place, record, block, pending) {
   return { kind: 'run', failed: false, tool: pending.tool, check: pending.check, command: pending.command };
 }
 
+function noteFailureSincePerson(place, event, ms) {
+  if (event.failed) Object.assign(place.sincePerson, { failedError: event.errorLine, failedMs: ms });
+}
+
 function readResult(reading, place, record, block, ms) {
   if (place.seenResults.has(block.tool_use_id)) return;
   place.seenResults.add(block.tool_use_id);
@@ -148,6 +169,7 @@ function readResult(reading, place, record, block, ms) {
   const event = runEvent(place, record, block, pending);
   if (event === null) return;
   addEvent(reading, place, ms, event);
+  noteFailureSincePerson(place, event, ms);
   place.lastFailure = event.failed ? event : null;
   place.textBeforeRun = '';
 }
@@ -168,6 +190,7 @@ function callsLastFailureExpected(place, text) {
 // Words after a failure that call it expected ("red as expected") clear that failure, and are not taken as a warning about the next run.
 function readAgentText(reading, place, text, ms) {
   place.finalText = text.slice(0, FINAL_TEXT_LIMIT);
+  place.sincePerson.agentText = text.slice(0, KEPT_LINE_LENGTH);
   const aboutLastFailure = callsLastFailureExpected(place, text);
   if (aboutLastFailure) place.lastFailure.intended = true;
   place.textBeforeRun = aboutLastFailure ? '' : `${place.textBeforeRun}\n${text}`.slice(-TEXT_BEFORE_RUN_LIMIT);
@@ -204,6 +227,7 @@ function readEdit(reading, place, block, ms) {
   noteEditedFile(reading.stack, filePath, writtenText);
   noteRedFirstStretch(place, block.name, filePath);
   const file = filePath.replace(/\\/g, '/').split('/').pop();
+  place.sincePerson.editedFile = isSecretFile(filePath) ? null : file;
   addEvent(reading, place, ms, { kind: 'edit', file, holdsSecrets: isSecretFile(filePath), keptLines: keptLinesOf(filePath, writtenText) });
 }
 

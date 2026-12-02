@@ -134,6 +134,28 @@ test('the read asks the model once over the sessions with new episodes only, and
   expect(quiet.prompts).toEqual([])
 })
 
+const conversationTrail = (session: string, ...moments: string[]): Trail => ({
+  session,
+  text: JSON.stringify({ session, episodes: [], conversation: { turns: moments.length, shown: moments.map(at => ({ at, personSaid: 'Please remove the debug files you left behind' })) } }),
+})
+
+test('a session where the person spoke again since the last round is new to read even with no episode, and one from before is not', async () => {
+  const before = conversationTrail('old', '2026-11-09T09:00Z')
+  const since = conversationTrail('new', '2026-11-09T09:00Z', '2026-11-12T09:00Z')
+  expect(isWorthAQuickRead([since], LAST_ROUND)).toBe(true)
+  expect(isWorthAQuickRead([before], LAST_ROUND)).toBe(false)
+
+  const asked = readerOf([before, since], () => answered(JSON.stringify({ worth: true, kind: 'working-agreement', what: 'cleaning up debug files', sessions: 1 })))
+  expect(await readTrailsForARound(asked.reader, LAST_ROUND)).toEqual({
+    worth: { isWorthARound: true, finding: { kind: 'working-agreement', what: 'cleaning up debug files', sessions: 1 } },
+  })
+  expect(asked.prompts.map(prompt => JSON.parse(prompt).sessions.map((session: { session: string }) => session.session))).toEqual([['new']])
+
+  const quiet = readerOf([before], () => answered('{"worth":true,"kind":"other","sessions":1}'))
+  expect(await readTrailsForARound(quiet.reader, LAST_ROUND)).toEqual({ worth: { isWorthARound: false } })
+  expect(quiet.prompts).toEqual([])
+})
+
 test('a model that gives no answer is no answer, and one that refuses throws for the caller to drop', async () => {
   const since = [trail('new', { label: 'code', at: '2026-11-12T09:00Z' })]
   const timedOut = readerOf(since, () => ({ isAnswered: false, reason: 'aborted', usage: NO_USAGE }))

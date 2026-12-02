@@ -70,11 +70,23 @@ export type QuartermasterRoundEvidence = {
   hasRoundOnRecord: boolean
   /** What the small model's read of the session trails since the last round found worth a round: checked fields, never its own sentence. */
   seen?: QuartermasterTrailFinding
+  /** What the side reading of conversations saw the person step in about: checked fields, and its sentence only where it passed the plain-words rule. */
+  observed?: QuartermasterObservedFinding
 }
+
+/** Two times the person stepped in within one conversation, or one here and one of the same kind in an earlier session of the last 30 days. */
+export type QuartermasterObservedFinding = {
+  kind: QuartermasterStruggleKind
+  inThisSession: number
+  earlierSessions: number
+  about: string
+}
+
+export type QuartermasterStruggleKind = 'library-or-framework' | 'project-conventions' | 'tooling' | 'test-or-check' | 'working-agreement' | 'other'
 
 /** `what` is a short plain phrase, present only when the model's passed the character rule. */
 export type QuartermasterTrailFinding = {
-  kind: 'library-or-framework' | 'project-conventions' | 'tooling' | 'test-or-check' | 'other'
+  kind: QuartermasterStruggleKind
   sessions: number
   what?: string
 }

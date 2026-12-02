@@ -3,8 +3,10 @@ import { plainSentenceOrNothing } from './plain-words'
 import { STRUGGLE_KINDS, UNNAMED_STRUGGLE } from './struggle-words'
 import type { StruggleKind } from './struggle-words'
 import { isJsonObject } from './tool-input'
+import type { ToolInput } from './tool-input'
 
-export type Struggle = { about: string; kind: StruggleKind; evidence: string }
+/** `isOnlyAnAsk`: something the person had to ask for that the agent could have done unasked; it counts only when it comes back in another session. */
+export type Struggle = { about: string; kind: StruggleKind; evidence: string; isOnlyAnAsk?: true }
 
 export type SessionStruggles = { session: string; struggles: readonly Struggle[] }
 
@@ -25,6 +27,8 @@ export type Theme = {
 }
 
 const MOST_STRUGGLES_PER_SESSION = 3
+const MOST_ASKS_PER_SESSION = 3
+const MOST_KEPT_PER_SESSION = MOST_STRUGGLES_PER_SESSION + MOST_ASKS_PER_SESSION
 const MOST_QUOTES_PER_THEME = 4
 const TEXT_LIMIT = 300
 const SESSIONS_THAT_ATTEST = 2
@@ -59,17 +63,19 @@ export const struggleKindOf = (value: unknown): StruggleKind => STRUGGLE_KINDS.f
 
 // A name that is not plain words is replaced, never cleaned: the struggle still counts, its words never travel.
 const plainAbout = (value: unknown): string => {
-  const about = clippedText(value)
+  const about = typeof value === 'string' ? value.trim() : ''
 
   return about === '' ? '' : (plainSentenceOrNothing(about) ?? UNNAMED_STRUGGLE)
 }
 
 // A kept struggle may have lost its quote when the trail did not hold it, so only a fresh answer must carry one.
+const askMarkOf = (value: ToolInput): Pick<Struggle, 'isOnlyAnAsk'> => (value.isOnlyAnAsk === true ? { isOnlyAnAsk: true } : {})
+
 const keptStruggleOf = (value: unknown): Struggle | undefined => {
   if (!isJsonObject(value)) return undefined
   const about = plainAbout(value.about)
 
-  return about === '' ? undefined : { about, kind: struggleKindOf(value.kind), evidence: clippedText(value.evidence) }
+  return about === '' ? undefined : { about, kind: struggleKindOf(value.kind), evidence: clippedText(value.evidence), ...askMarkOf(value) }
 }
 
 const answeredStruggleOf = (value: unknown): Struggle | undefined => {
@@ -77,6 +83,10 @@ const answeredStruggleOf = (value: unknown): Struggle | undefined => {
 
   return struggle?.evidence === '' ? undefined : struggle
 }
+
+// An ask is always about how the person wants the agent to work with them, whatever kind the model gave it.
+const answeredAskOf = (value: unknown): Struggle | undefined =>
+  isJsonObject(value) ? answeredStruggleOf({ ...value, kind: 'working-agreement', isOnlyAnAsk: true }) : undefined
 
 /** A name as it is printed: plain words, or the fixed words for a name that is not, whatever a file kept. */
 export const aboutAsPrinted = (about: string): string => plainSentenceOrNothing(about) ?? UNNAMED_STRUGGLE
@@ -91,22 +101,31 @@ export const themeAsPrinted = (theme: Theme): Theme => ({
 const isPresent = <T>(value: T | undefined): value is T => value !== undefined
 
 // A list whose every entry is malformed was not an answer of "nothing", so it is no answer at all.
-const wellFormedStruggles = (listed: readonly unknown[], struggleOf: (value: unknown) => Struggle | undefined): Struggle[] | undefined => {
-  const struggles = listed.map(struggleOf).filter(isPresent).slice(0, MOST_STRUGGLES_PER_SESSION)
+const wellFormedStruggles = (listed: readonly unknown[], struggleOf: (value: unknown) => Struggle | undefined, most: number): Struggle[] | undefined => {
+  const struggles = listed.map(struggleOf).filter(isPresent).slice(0, most)
 
   return struggles.length === 0 && listed.length > 0 ? undefined : struggles
 }
 
 /** Struggles as a cache kept them, read through the same rules as a fresh reply, a missing quote allowed. */
 export const parseKeptStruggles = (listed: unknown): Struggle[] | undefined =>
-  Array.isArray(listed) ? wellFormedStruggles(listed, keptStruggleOf) : undefined
+  Array.isArray(listed) ? wellFormedStruggles(listed, keptStruggleOf, MOST_KEPT_PER_SESSION) : undefined
 
-/** A reading's reply as struggles: none for "nothing", undefined for anything that is not the answer asked for. */
+const strugglesAndAsks = (struggles: readonly unknown[] | undefined, asked: readonly unknown[] | undefined): Struggle[] | undefined => {
+  const named = wellFormedStruggles(struggles ?? [], answeredStruggleOf, MOST_STRUGGLES_PER_SESSION)
+  const asks = wellFormedStruggles(asked ?? [], answeredAskOf, MOST_ASKS_PER_SESSION)
+
+  return named === undefined || asks === undefined ? undefined : [...named, ...asks]
+}
+
+/** A reading's reply as struggles, its asks marked: none for "nothing", undefined for anything that is not the answer asked for. */
 export const parseTrailAnswer = (text: string): Struggle[] | undefined => {
   if (NOTHING.test(text)) return []
-  const listed = listAt(jsonObjectIn(text), 'struggles')
+  const answer = jsonObjectIn(text)
+  const struggles = listAt(answer, 'struggles')
+  const asked = listAt(answer, 'asked')
 
-  return listed === undefined ? undefined : wellFormedStruggles(listed, answeredStruggleOf)
+  return struggles === undefined && asked === undefined ? undefined : strugglesAndAsks(struggles, asked)
 }
 
 const memberIdsOf = (value: unknown): string[] => {
@@ -138,6 +157,14 @@ const bySessionId = (first: SessionStruggles, second: SessionStruggles): number 
  */
 export const numberedStruggles = (readings: readonly SessionStruggles[]): NumberedStruggle[] =>
   [...readings].sort(bySessionId).flatMap(reading => reading.struggles.map((struggle, index) => ({ id: struggleId(reading.session, index), session: reading.session, struggle })))
+
+/** Each session's struggles with what the side reading saw live in it after them, one entry per session. */
+export const withObservedStruggles = (readings: readonly SessionStruggles[], observed: Readonly<Record<string, readonly Struggle[]>>): SessionStruggles[] => {
+  const bySession = new Map(readings.map(reading => [reading.session, [...reading.struggles]]))
+  for (const [session, struggles] of Object.entries(observed)) bySession.set(session, [...(bySession.get(session) ?? []), ...struggles])
+
+  return [...bySession].map(([session, struggles]) => ({ session, struggles }))
+}
 
 export const joiningPrompt = (numbered: readonly NumberedStruggle[]): string =>
   JSON.stringify({ struggles: numbered.map(({ id, session, struggle }) => ({ id, session, ...struggle })) })
@@ -171,14 +198,20 @@ const takeMembers = (group: ThemeGroup, unclaimed: Map<string, NumberedStruggle>
   return members
 }
 
-/** Struggles joined into themes by the groups, most sessions first; a struggle no group claimed is a theme of its own. */
+// One ask is ordinary; the same ask in two sessions is a habit a change could spare the person.
+const isWorthATheme = (members: readonly NumberedStruggle[]): boolean =>
+  members.some(member => member.struggle.isOnlyAnAsk !== true) || new Set(members.map(member => member.session)).size >= SESSIONS_THAT_ATTEST
+
+/** Struggles joined into themes by the groups, most sessions first; a struggle no group claimed is a theme of its own, and a theme of asks only needs two sessions. */
 export const themesOf = (numbered: readonly NumberedStruggle[], groups: readonly ThemeGroup[]): Theme[] => {
   const unclaimed = new Map(numbered.map(member => [member.id, member]))
   const grouped = groups
-    .map(group => ({ group, members: takeMembers(group, unclaimed) }))
+    .map(group => ({ about: group.about, kind: group.kind, members: takeMembers(group, unclaimed) }))
     .filter(({ members }) => members.length > 0)
-    .map(({ group, members }) => themeOf(group.about, group.kind, members))
-  const alone = [...unclaimed.values()].map(member => themeOf(member.struggle.about, member.struggle.kind, [member]))
+  const alone = [...unclaimed.values()].map(member => ({ about: member.struggle.about, kind: member.struggle.kind, members: [member] }))
 
-  return [...grouped, ...alone].sort((first, second) => second.sessionCount - first.sessionCount)
+  return [...grouped, ...alone]
+    .filter(({ members }) => isWorthATheme(members))
+    .map(({ about, kind, members }) => themeOf(about, kind, members))
+    .sort((first, second) => second.sessionCount - first.sessionCount)
 }

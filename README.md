@@ -8,7 +8,7 @@ The docs are at [eigenwise.github.io/eigenwise-toolshed](https://eigenwise.githu
 
 | Plugin | In one line |
 | --- | --- |
-| **quartermaster** | Sets up a workspace, notices what you keep doing by hand, proposes one fix at a time, applies it when you say yes, and checks later whether it helped. |
+| **quartermaster** | Sets up a workspace, reads where your sessions went badly for you (what you had to correct or ask for every time, what you keep doing by hand), proposes one fix at a time, applies it when you say yes, and checks later whether it helped. |
 | **sidequest** | A work board. Give it a problem and it reads the code, pushes back, asks what only you can answer, then splits the work across agents routed to the right model per kind of work. |
 | **codebase-mapper** | A map of your codebase as native path-scoped rules, so the right card loads when Claude touches that area. |
 | **live-rules** | Write and audit `.claude/rules/` files without guessing the format. |
