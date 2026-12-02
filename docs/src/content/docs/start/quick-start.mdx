@@ -106,8 +106,8 @@ So there is one place to read and decide. The analysis, the options and the deci
 Press the row under **The plan**. The plan view reads from the top:
 
 - **A short version**: what is asked, how it works today, what it found, the options by letter.
-- **Decisions for you**, numbered. Each has its options by letter, A the recommended answer and B and on the others with what each costs, a pick per letter or none of these, and a field for your own words on it.
-- One field for words about the plan as a whole, and **Send**.
+- **Decisions for you**, numbered. Each answer is a full row you press, with its letter and its words: A the recommended answer, B and on the others with what each costs, and a last row for none of these. Under them is a field for your own words on it.
+- One field for words about the plan as a whole, and **Send** (the `s` key).
 - The long form: the path the change takes through the code, the analysis, the code that matters.
 
 <Frame name="03-plan-open-decisions.png" />
@@ -116,7 +116,7 @@ With no board pane, like in a very narrow terminal, the chat carries the short v
 
 ## 3. Answer
 
-Pick a letter per decision, or none of these, add your own words to any decision, then press **Send**. Enter in a form's last field does what **Send** does. In a field above it, Enter keeps what you typed and shows it under the field.
+Press a row per decision, or none of these, add your own words to any decision, then press **Send**. A decision you leave alone goes as A. Enter in a form's last field does what **Send** does. In a field above it, Enter keeps what you typed and shows it under the field.
 
 <Frame name="04-plan-decisions-filled-in.png" />
 
@@ -146,9 +146,9 @@ Press the row. From the top of the plan view:
 
 - the goal, in a few lines
 - **Taken by default**: what Claude decided for you, a line each
-- the button **Yes, build it**
-- under it, one field for anything to change, in your words; Enter sends it
-- **Proposed tickets**: each ticket's own text, with its approach and a check you can judge
+- the button **Yes, build it**, or the `y` key
+- under it, one field for anything to change, in your words; Enter sends it, and so does the yes while there are words in it
+- **Proposed tickets**: each ticket's own text as a plain card, with its approach and a check you can judge
 
 <Frame name="08-plan-before-the-yes.png" />
 
@@ -169,7 +169,7 @@ The board shows what runs:
 From the top:
 
 - **Waits on you** comes first, whenever something does: open decisions, your yes on the proposed tickets, a question on a ticket.
-- **Now** is what runs: each agent with its model and how long it has run, or what the session itself is doing.
+- **Now** is what runs: a bar per plan being built that says how many of its tickets are built, then each agent with its model and how long it has run, or what the session itself is doing.
 - **The plan** opens the plan view. With nothing left to decide it shows the short version, the path, the analysis, the code, then what was decided.
 - **Waiting on you from earlier sessions** is a question, or a ticket that is yours to do, left over from a session that ended.
 - **You could** is what you can look at while something runs.

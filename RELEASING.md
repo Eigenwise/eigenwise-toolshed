@@ -18,7 +18,11 @@ A pull request to `main` that bumps the version in `plugin.json`. Its message is
 
 Bump by hand. Patch for a fix, minor for something new, major when a user has to change something they did.
 
-`research/`, `.sidequest/` and `OVERVIEW.md` are working notes, this project's own board and its status page, and they stay in the private working repository. The published tree is built from the working tree without those three, and the pull request carries that tree. A search of that tree for private names and paths runs before the pull request is opened and has to print nothing. No script builds the tree yet: it is made by hand, so check the three are absent before searching.
+`research/`, `.sidequest/`, `maintainer/` and `OVERVIEW.md` are working notes, this project's own board, the maintainer's own release tools and the status page, and they stay in the private working repository. The published tree is built from the working tree without those four, and the pull request carries that tree. A search of that tree for private names and paths runs before the pull request is opened and has to print nothing.
+
+`maintainer/release-to-main.sh` builds that tree and stops before any push. It takes the private commit, a label and a file with the commit message, which is the changelog. A label is used once. It works in two clones that are made once and kept: a clone of the public repository whose push address is disabled, and a clone of the private working repository whose `main` is pointed at the private commit that is level with the public `main`. `REHEARSAL_SCRATCH` names the folder that holds the first, `REHEARSAL_REPO` the second. If they are gone, make them again the same way. The script checks that the private commit is built on that `main`, builds the release as one commit on top of the public `main`, runs the search, the repository tests and `claude plugin validate`, and prints the tree's hash.
+
+Then, from a clone that can push: fetch the `release-<label>` branch from the first clone, check that its parent is the public `main` and its tree has the printed hash, push it, and open the pull request with the message as title and body. After the merge, check that the merged tree has the same hash, tag each bumped plugin (below), and refresh the marketplace with `claude plugin marketplace update eigenwise-toolshed`. `maintainer/update-installed-plugins.mjs <log file>` then updates every install on the machine, and `--dry` shows first what it would do.
 
 ## The cutover from the older version
 
@@ -54,6 +58,8 @@ The cutover tags all five: `sidequest--v7.0.0`, `quartermaster--v2.0.0`, `codeba
 A marketplace added from a local folder loads plugins in place. Add this checkout as a marketplace, enable the plugin, edit a file, reload plugins in the session. The edit is live. Cut a release only when other people should get the change.
 
 ## Before a release
+
+A change to a pane view is looked at with `maintainer/see-the-pane` in a running session before its release note is written, and the note says so when it was not.
 
 ```bash
 node scripts/check.mjs
