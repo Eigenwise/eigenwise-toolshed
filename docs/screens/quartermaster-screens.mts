@@ -44,6 +44,7 @@ const NO_PRESSES: InboxActions = {
   keepReason: nothing,
   neverThisKind: nothing,
   later: nothing,
+  laterOnProposal: nothing,
   draft: nothing,
   notNow: nothing,
   never: nothing,

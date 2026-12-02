@@ -24,7 +24,7 @@ import {
 import { finishedAgentDetail, transcriptOf } from '../../plugins/sidequest/hooks/views/finished-agents.ts'
 import { drawBoardPane } from '../../plugins/sidequest/hooks/views/pane.tsx'
 import type { BoardPaneActions } from '../../plugins/sidequest/hooks/views/pane.tsx'
-import { boardPaneLines } from '../../plugins/sidequest/hooks/views/pane-sections.ts'
+import { boardPaneLines, storyProgressLine } from '../../plugins/sidequest/hooks/views/pane-sections.ts'
 import { runningAgentRows } from '../../plugins/sidequest/hooks/views/running-agents.ts'
 import type { BoardActivity } from '../../plugins/sidequest/hooks/views/running-agents.ts'
 import { drawToolRow } from '../../plugins/sidequest/hooks/views/tool-row.tsx'
@@ -55,9 +55,6 @@ const NO_PRESSES: BoardPaneActions = {
   typeDecisionWords: nothing,
   keepDecisionWords: nothing,
   typePlanWords: nothing,
-  toggleProposedTicketDrop: nothing,
-  typeProposedTicketWords: nothing,
-  keepProposedTicketWords: nothing,
   sendPlanAnswers: nothing,
   sendPlaybackCorrection: nothing,
   sayYesToPlan: nothing,
@@ -146,14 +143,16 @@ const summaryOf = (moment: BoardMoment) => summarize(moment.files.tickets, touch
 export const paneDrawing = (moment: BoardMoment, columns: number, opened: Opened = {}): string => {
   const detail = openedTicket(moment, opened.ticket)
   const story = openedStory(moment, opened.story)
+  const content = paneContentOf(moment, columns)
   const state = {
     props: paneProps(columns),
     summary: summaryOf(moment),
-    lines: boardPaneLines(paneContentOf(moment, columns)),
+    lines: boardPaneLines(content),
     setAside: null,
     older: null,
     detail,
     story,
+    storyBar: storyProgressLine(content, story?.id),
     finishedAgent: openedFinishedAgent(moment, opened.finishedAgent),
     moreFinished: null,
     forms: formsOf(opened, detail?.id ?? '', story?.id ?? ''),

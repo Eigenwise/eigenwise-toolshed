@@ -23,7 +23,8 @@ export type Picture = {
   windowSize?: PictureSize
 }
 
-const DOCS_OWN = "The window and the pane's border are the docs' own, and a field is drawn as its label and its text: the app draws those its own way."
+const DOCS_OWN =
+  "The window and the pane's border are the docs' own, a field is drawn as its label and its text, and a progress bar as its label, its figure and a bar under them: the app draws those its own way."
 
 const PANE = `Rendered from Sidequest's own pane code, with made-up tickets. ${DOCS_OWN}`
 const SESSION =
@@ -64,14 +65,14 @@ const planningFrames = (story: PlayedStory): Frame[] => [
   },
   {
     name: 'plan-open-decisions',
-    alt: 'The plan opened in the board pane: its short version, then three decisions, each with its options lettered A and B, A the recommended answer, a pick per letter and a words field of its own.',
-    caption: 'Open the plan: the short version first, then each decision with its lettered options, A the recommended one.',
+    alt: 'The plan opened in the board pane: its short version, then three decisions, each answer a full row with its letter and its words, A marked recommended, a none of these row and a words field of its own, then s: Send.',
+    caption: 'Open the plan: the short version first, then each decision with its answers as rows, A the recommended one.',
     drawnBy: PANE,
     html: planOpened(momentAt(story, 'planned')),
   },
   {
     name: 'plan-decisions-filled-in',
-    alt: "The same decisions filled in before Send: the first two on A, the recommended answer, the third on B, with the person's own words in its field.",
+    alt: "The same decisions filled in before Send: no row pressed on the first two, so they go as A, the recommended answer; the third on B, with the person's own words kept under its field.",
     caption: 'Answer all three in one form. Here the third takes B, with your own words on it.',
     drawnBy: PANE,
     html: planOpened(momentAt(story, 'planned'), { answers: madeUp.DECISION_ANSWERS }),
@@ -99,8 +100,8 @@ const planningFrames = (story: PlayedStory): Frame[] => [
   },
   {
     name: 'plan-before-the-yes',
-    alt: 'The plan before the yes: where it ends, what was taken by default, the Yes, build it button, then each proposed ticket in full.',
-    caption: 'The plan before the yes: what was taken by default, the yes, then each proposed ticket in full.',
+    alt: 'The plan before the yes: where it ends, what was taken by default, y: Yes, build it with one field under it for a change in your words, then each proposed ticket as a plain card.',
+    caption: 'The plan before the yes: what was taken by default, the yes with its key, one field for a change, then each proposed ticket in full.',
     drawnBy: PANE,
     html: planOpened(momentAt(story, 'before-the-yes')),
   },
@@ -109,14 +110,14 @@ const planningFrames = (story: PlayedStory): Frame[] => [
 const buildFrames = (story: PlayedStory): Frame[] => [
   {
     name: 'build-started',
-    alt: "A terminal session: the person's yes, then the board's rows starting two tickets and the session handing each to a worker agent; the band above the prompt and the board docked beside it with both running.",
+    alt: "A terminal session: the person's yes, then the board's rows starting two tickets and the session handing each to a worker agent; the band above the prompt and the board docked beside it with both running under a bar that says 0 of 3 built.",
     caption: 'Your yes starts the build: the board starts each ticket and the session hands it to an agent.',
     drawnBy: SESSION,
     html: sessionWithTheBoard(momentAt(story, 'building')),
   },
   {
     name: 'plan-who-decided-what',
-    alt: 'The plan after the yes: its short version, the code path, the analysis, and Already decided, with each decision marked as decided by the person or taken by default.',
+    alt: 'The plan after the yes: a bar under its title that says 0 of 3 built, its short version, the code path, the analysis, and Already decided, with each decision marked as decided by the person or taken by default.',
     caption: 'Who decided what stays on the plan: your answers marked as yours, the rest as taken by default.',
     drawnBy: PANE,
     html: planOpened(momentAt(story, 'building')),
@@ -130,14 +131,14 @@ const buildFrames = (story: PlayedStory): Frame[] => [
   },
   {
     name: 'board-agents-running',
-    alt: 'The board pane five minutes in: under Now, two tickets with the model each runs on and how long it has run; the third ticket waits under Next.',
+    alt: 'The board pane five minutes in: under Now, the plan with its bar at 0 of 3 built, then two tickets with the model each runs on and how long it has run; the third ticket waits under Next.',
     caption: 'Two agents run side by side, each on its own ticket.',
     drawnBy: PANE,
     html: boardOnly(minutesLater(momentAt(story, 'building'), MINUTES_INTO_THE_BUILD)),
   },
   {
     name: 'board-agents-finished',
-    alt: 'The board pane after both agents came back: under Now, the one that just finished; both tickets under Being checked; the third under Next; the first agent under Finished agents.',
+    alt: 'The board pane after both agents came back: under Now, the bar at 2 of 3 built and the one that just finished; both tickets under Being checked; the third under Next; the first agent under Finished agents.',
     caption: 'Both came back. Their tickets are being checked, and the third can start.',
     drawnBy: PANE,
     html: boardOnly(momentAt(story, 'agents-finished')),
@@ -151,7 +152,7 @@ const buildFrames = (story: PlayedStory): Frame[] => [
   },
   {
     name: 'board-being-checked',
-    alt: 'The board pane with all three tickets under Being checked.',
+    alt: 'The board pane with the bar at 3 of 3 built and all three tickets under Being checked.',
     caption: 'All three are built and being checked.',
     drawnBy: PANE,
     html: boardOnly(momentAt(story, 'being-checked')),
@@ -227,7 +228,7 @@ const quartermasterFrames = (inbox: InboxDrawings): Frame[] => [
   },
   {
     name: 'quartermaster-proposal',
-    alt: 'The script proposal opened: what it changes, how to undo it, why it was proposed, what Quartermaster checks later, a field for a reason, and Approve, Reject, Already handled, Later and Back.',
+    alt: 'The script proposal opened: what it changes, how to undo it, why it was proposed, what Quartermaster checks later, a field for a reason, and Approve, Reject, Never this kind, Already handled, Later and Back.',
     caption: 'Open the proposal: what it changes, how to undo it and why it came up.',
     drawnBy: QUARTERMASTER,
     html: inbox.proposal,
@@ -248,7 +249,7 @@ const quartermasterFrames = (inbox: InboxDrawings): Frame[] => [
   },
   {
     name: 'standing-yes-asked',
-    alt: 'The permission proposal opened: Let Claude run npm run test:import without asking, the allow rule it adds and how to remove it, why, and Approve, Reject, Already handled, Later and Back.',
+    alt: 'The permission proposal opened: Let Claude run npm run test:import without asking, the allow rule it adds and how to remove it, why, and Approve, Reject, Never this kind, Already handled, Later and Back.',
     caption: 'The standing yes, asked: let Claude run the import proof without asking.',
     drawnBy: QUARTERMASTER,
     html: inbox.standingYes,
