@@ -32,7 +32,7 @@ const SECRET_PATTERNS: readonly SecretPattern[] = [
   // The scheme word (Bearer, Basic, ApiKey, token) varies; whatever follows it is the credential.
   masking(`(authorization\\s*:\\s*)[^"'\\n]+`),
   // A header also follows `=` unquoted, as in `--header=X-Api-Key:value`.
-  masking(`((?:^|[\\s"'=])[A-Za-z0-9-]*(?:${SECRET_WORD}|auth)[A-Za-z0-9-]*\\s*:\\s*)[^"'\\n]+`),
+  masking(`((?:^|[\\s"'=])[A-Za-z0-9_-]*(?:${SECRET_WORD}|auth)[A-Za-z0-9_-]*\\s*:\\s*)[^"'\\n]+`),
   masking(`(\\bbearer\\s+)[^\\s"']+`),
   masking(`([a-z][a-z0-9+.-]*://)[^\\s/@]+(?=@)`),
   // `sig` carries an Azure shared access signature and `code` an OAuth grant or a function key.

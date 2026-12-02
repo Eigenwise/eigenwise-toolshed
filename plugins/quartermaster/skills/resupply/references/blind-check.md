@@ -10,7 +10,7 @@ The `Agent` tool with `subagent_type: "Plan"`. Every Claude Code has it and its 
 
 Only this, in the prompt:
 
-- The mining aggregate and the counters from `mcp__quartermaster__evidence`, as they came.
+- The mining aggregate and the counters from `mcp__quartermaster__evidence`, as they came, and the themes from `mcp__quartermaster__struggles` with their quoted evidence and sessions, without their `weight`.
 - The proposals already made and the rejected decisions, from `mcp__quartermaster__proposal` with `operation: list` and `decisions.rejected`.
 - Each finding as a claim, the evidence it cites, the change it would make and, for an install, its cost. No label saying attested or inferred, no ranking, nothing about why you believe it.
 
@@ -26,6 +26,7 @@ For each finding, find the reason to drop it:
 
 - Is the evidence really in the aggregate, quoted or counted there, or only implied?
 - Is it attested (restated across sessions, counted) or inferred (one title plus a habit)?
+- For a struggle theme: does its quoted evidence show the agent fighting the same thing, or only one failure fixed on the next try? Does the proposed fix rest on a looked-up source, or on a guess?
 - Does something the project already has (a skill, rule, script, installed plugin) cover it?
 - Would the fix cost more context than it saves?
 - Is it the same as something already rejected or already proposed?

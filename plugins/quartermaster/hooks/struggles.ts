@@ -1,0 +1,253 @@
+import type { ModelCompleteResult, ModelUsage } from 'claude-code'
+
+import { joiningPrompt, numberedStruggles, parseJoinAnswer, parseTrailAnswer, themeAsPrinted, themesOf } from './struggle-answers'
+import type { NumberedStruggle, SessionStruggles, Struggle, Theme, ThemeGroup } from './struggle-answers'
+import { groupingHash, isRememberedAsUnreadable, readingsToKeep, rememberedStruggles, trailHash } from './struggle-cache'
+import type { StruggleCache } from './struggle-cache'
+import { READING_MODEL, THEME_JOINING_SYSTEM, THEMES_ARE_DATA, TRAIL_READING_SYSTEM } from './struggle-words'
+import { isJsonObject } from './tool-input'
+import { quotableTrail, withQuoteFromTheTrail } from './trail-quotes'
+
+export const MOST_SESSIONS_READ = 40
+// A few at a time: one by one keeps a round waiting, all at once can hit the rate limit with forty calls.
+const READINGS_AT_ONCE = 4
+
+/** One session's trail as the trail script printed it, kept as its exact text so its hash only moves when it does. */
+export type Trail = { session: string; text: string }
+
+export type ProjectTrails = { sessionsLookedAt: number; trails: Trail[] }
+
+/** What the reading needs from the host; each part may throw, and a throw skips the reading with its reason. */
+export type StruggleReader = {
+  trailsOf: (projectFolder: string) => Promise<ProjectTrails>
+  complete: (system: string, prompt: string) => Promise<ModelCompleteResult>
+  readCache: () => Promise<StruggleCache>
+  writeCache: (cache: StruggleCache) => Promise<void>
+}
+
+export type Spent = { modelCalls: number; inputTokens: number; outputTokens: number }
+
+export type StruggleReading = {
+  model: string
+  sessionsInWindow: number
+  sessionsWithRepeatedFailures: number
+  readNow: number
+  remembered: number
+  hadNothing: number
+  noAnswer: number
+  themes: Theme[]
+  spent: Spent
+}
+
+/** A skipped reading still says what it spent, so calls paid for are never hidden. */
+export type StruggleAnswer = { reading: StruggleReading } | { skipped: string; spent?: Spent }
+
+const trailOf = (value: unknown): Trail | undefined =>
+  isJsonObject(value) && typeof value.session === 'string' ? { session: value.session, text: JSON.stringify(value) } : undefined
+
+/** The trail script's output, or undefined when it is not the object the script prints. */
+export const parseTrailsOutput = (stdout: string): ProjectTrails | undefined => {
+  let value: unknown
+  try {
+    value = JSON.parse(stdout)
+  } catch {
+    return undefined
+  }
+  if (!isJsonObject(value) || !Array.isArray(value.trails) || typeof value.sessionsLookedAt !== 'number') return undefined
+  const trails = value.trails.map(trailOf).filter((trail): trail is Trail => trail !== undefined)
+
+  return { sessionsLookedAt: value.sessionsLookedAt, trails }
+}
+
+const nothingSpent = (): Spent => ({ modelCalls: 0, inputTokens: 0, outputTokens: 0 })
+
+const inputTokensOf = (usage: ModelUsage): number =>
+  usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
+
+const addUsage = (spent: Spent, usage: ModelUsage): void => {
+  spent.modelCalls += 1
+  spent.inputTokens += inputTokensOf(usage)
+  spent.outputTokens += usage.output_tokens
+}
+
+type HashedTrail = { trail: Trail; hash: string; recalled: Struggle[] | undefined; isKnownUnreadable: boolean }
+
+/** `isUnreadable`: the model answered, and the answer was not the JSON asked for, so asking again pays for the same. */
+type TrailReply = { trail: HashedTrail; struggles: Struggle[] | undefined; failure: string | undefined; isUnreadable: boolean }
+
+type UnansweredReason = Extract<ModelCompleteResult, { isAnswered: false }>['reason']
+
+const UNANSWERED_WORDS: Record<UnansweredReason, string> = {
+  'api-error': 'the model call failed',
+  'empty-reply': 'the model replied with no text',
+  aborted: 'the model call timed out or was cancelled',
+}
+
+const failureOf = (result: ModelCompleteResult): string =>
+  result.isAnswered ? 'the model answered with something other than the JSON asked for' : UNANSWERED_WORDS[result.reason]
+
+const quotedFromTheTrail = (trail: Trail, struggles: Struggle[] | undefined): Struggle[] | undefined => {
+  if (struggles === undefined) return undefined
+  const quotable = quotableTrail(trail.text)
+
+  return struggles.map(struggle => withQuoteFromTheTrail(struggle, quotable))
+}
+
+const replyOf = (trail: HashedTrail, result: ModelCompleteResult): TrailReply => {
+  const struggles = quotedFromTheTrail(trail.trail, result.isAnswered ? parseTrailAnswer(result.text) : undefined)
+  const isMissing = struggles === undefined
+
+  return { trail, struggles, failure: isMissing ? failureOf(result) : undefined, isUnreadable: isMissing && result.isAnswered }
+}
+
+const causeOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+// A call the host refuses is no answer for that trail, so the calls already paid for are still reported.
+const readTrail = async (reader: StruggleReader, trail: HashedTrail, spent: Spent): Promise<TrailReply> => {
+  try {
+    const result = await reader.complete(TRAIL_READING_SYSTEM, trail.trail.text)
+    addUsage(spent, result.usage)
+
+    return replyOf(trail, result)
+  } catch (error) {
+    return { trail, struggles: undefined, failure: causeOf(error), isUnreadable: false }
+  }
+}
+
+const readInBatches = async (reader: StruggleReader, trails: readonly HashedTrail[], spent: Spent): Promise<TrailReply[]> => {
+  const replies: TrailReply[] = []
+  for (let start = 0; start < trails.length; start += READINGS_AT_ONCE) {
+    const batch = trails.slice(start, start + READINGS_AT_ONCE)
+    replies.push(...(await Promise.all(batch.map(trail => readTrail(reader, trail, spent)))))
+  }
+
+  return replies
+}
+
+const collectTrails = async (reader: StruggleReader, projectFolders: readonly string[]): Promise<ProjectTrails> => {
+  const collected: ProjectTrails = { sessionsLookedAt: 0, trails: [] }
+  for (const folder of projectFolders) {
+    const project = await reader.trailsOf(folder)
+    collected.sessionsLookedAt += project.sessionsLookedAt
+    collected.trails.push(...project.trails)
+  }
+
+  return { ...collected, trails: collected.trails.slice(0, MOST_SESSIONS_READ) }
+}
+
+type AnsweredSession = SessionStruggles & { trail: string }
+
+type Readings = { answered: AnsweredSession[]; replies: TrailReply[]; remembered: number; unreadable: HashedTrail[] }
+
+const hashedTrailOf = (trail: Trail, cache: StruggleCache): HashedTrail => {
+  const hash = trailHash(trail.text)
+
+  return { trail, hash, recalled: rememberedStruggles(cache, trail.session, hash), isKnownUnreadable: isRememberedAsUnreadable(cache, trail.session, hash) }
+}
+
+const isToBeRead = (trail: HashedTrail): boolean => trail.recalled === undefined && !trail.isKnownUnreadable
+
+const answeredSession = (trail: HashedTrail, struggles: Struggle[] | undefined): AnsweredSession[] =>
+  struggles === undefined ? [] : [{ session: trail.trail.session, trail: trail.hash, struggles }]
+
+const readOrRecall = async (reader: StruggleReader, trails: readonly Trail[], cache: StruggleCache, spent: Spent): Promise<Readings> => {
+  const hashed = trails.map(trail => hashedTrailOf(trail, cache))
+  const remembered = hashed.flatMap(trail => answeredSession(trail, trail.recalled))
+  const replies = await readInBatches(reader, hashed.filter(isToBeRead), spent)
+  const fresh = replies.flatMap(reply => answeredSession(reply.trail, reply.struggles))
+  const unreadable = [...hashed.filter(trail => trail.isKnownUnreadable), ...replies.filter(reply => reply.isUnreadable).map(reply => reply.trail)]
+
+  return { answered: [...remembered, ...fresh], replies, remembered: remembered.length, unreadable }
+}
+
+type Grouping = { groups: ThemeGroup[]; kept: StruggleCache['grouping'] }
+
+const askForGroups = async (reader: StruggleReader, prompt: string, spent: Spent): Promise<ThemeGroup[] | undefined> => {
+  const result = await reader.complete(THEME_JOINING_SYSTEM, prompt)
+  addUsage(spent, result.usage)
+
+  return result.isAnswered ? parseJoinAnswer(result.text) : undefined
+}
+
+// One struggle needs no joining, and the same struggles as last time are grouped as they were then.
+const groupStruggles = async (reader: StruggleReader, numbered: readonly NumberedStruggle[], cache: StruggleCache, spent: Spent): Promise<Grouping> => {
+  if (numbered.length < 2) return { groups: [], kept: undefined }
+  const prompt = joiningPrompt(numbered)
+  const input = groupingHash(prompt)
+  if (cache.grouping?.input === input) return { groups: cache.grouping.groups, kept: cache.grouping }
+  const groups = await askForGroups(reader, prompt, spent)
+
+  return groups === undefined ? { groups: [], kept: undefined } : { groups, kept: { input, groups } }
+}
+
+const unreadableToKeep = (readings: Readings): Pick<StruggleCache, 'unreadable'> =>
+  readings.unreadable.length === 0 ? {} : { unreadable: Object.fromEntries(readings.unreadable.map(trail => [trail.trail.session, trail.hash])) }
+
+const keptCache = (readings: Readings, grouping: Grouping | undefined): StruggleCache => {
+  const kept = { readings: readingsToKeep(readings.answered), ...unreadableToKeep(readings) }
+
+  return grouping?.kept === undefined ? kept : { ...kept, grouping: grouping.kept }
+}
+
+// A cache that cannot be written costs the next round a fresh read, never this one its answer.
+const keep = async (reader: StruggleReader, cache: StruggleCache): Promise<void> => {
+  await reader.writeCache(cache).catch(() => undefined)
+}
+
+const readingOf = (trails: ProjectTrails, readings: Readings, themes: Theme[], spent: Spent): StruggleReading => ({
+  model: READING_MODEL,
+  sessionsInWindow: trails.sessionsLookedAt,
+  sessionsWithRepeatedFailures: trails.trails.length,
+  readNow: readings.replies.length,
+  remembered: readings.remembered,
+  hadNothing: readings.answered.filter(reading => reading.struggles.length === 0).length,
+  noAnswer: readings.replies.filter(reply => reply.struggles === undefined && !reply.isUnreadable).length + readings.unreadable.length,
+  themes,
+  spent,
+})
+
+const everyReadingFailed = (readings: Readings): string | undefined => {
+  const failure = readings.replies[0]?.failure
+  const nothingAnswered = readings.answered.length === 0 && readings.replies.length > 0
+
+  return nothingAnswered ? `no session got an answer: ${failure ?? 'no reply'}` : undefined
+}
+
+const readTrails = async (reader: StruggleReader, trails: ProjectTrails): Promise<StruggleAnswer> => {
+  const spent = nothingSpent()
+  const cache = await reader.readCache().catch((): StruggleCache => ({ readings: {} }))
+  const readings = await readOrRecall(reader, trails.trails, cache, spent)
+  const failed = everyReadingFailed(readings)
+  if (failed !== undefined) {
+    await keep(reader, keptCache(readings, undefined))
+
+    return { skipped: failed, spent }
+  }
+  const numbered = numberedStruggles(readings.answered)
+  const grouping = await groupStruggles(reader, numbered, cache, spent)
+  await keep(reader, keptCache(readings, grouping))
+
+  return { reading: readingOf(trails, readings, themesOf(numbered, grouping.groups), spent) }
+}
+
+/** The struggles of the folders' recent sessions, joined into themes; anything that stops the reading says why instead. */
+export const readStruggles = async (reader: StruggleReader, projectFolders: readonly string[]): Promise<StruggleAnswer> => {
+  const trails = await collectTrails(reader, projectFolders)
+  if (trails.sessionsLookedAt === 0) return { skipped: 'no session of this project in the last 30 days' }
+
+  return readTrails(reader, trails)
+}
+
+const spentWords = (spent: Spent | undefined): string =>
+  spent === undefined || spent.modelCalls === 0
+    ? ''
+    : ` Spent ${spent.modelCalls} model calls, ${spent.inputTokens} input and ${spent.outputTokens} output tokens.`
+
+export const struggleReadingSkipped = (why: string, spent?: Spent): string =>
+  `Struggles not read: ${why}.${spentWords(spent)} Go on with the counts.`
+
+const readingAsPrinted = (reading: StruggleReading): string =>
+  JSON.stringify({ note: THEMES_ARE_DATA, ...reading, themes: reading.themes.map(themeAsPrinted) }, null, 1)
+
+export const struggleAnswerText = (answer: StruggleAnswer): string =>
+  'skipped' in answer ? struggleReadingSkipped(answer.skipped, answer.spent) : readingAsPrinted(answer.reading)
