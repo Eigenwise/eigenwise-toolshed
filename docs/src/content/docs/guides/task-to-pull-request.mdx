@@ -106,13 +106,13 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
    A reported bug is made to fail first. If making it fail needs your yes (a ticket to move, a branch, test data), that yes is all you are asked before it has failed. When something is in real doubt, like a library nobody has tried, it proves it cheaply before anyone commits.
 
-2. **It tells you what it found, in the chat.**
+2. **It tells you what it found, on the board.**
 
-   For a change that looks like one ticket, this is due in about three minutes: a few lines on what is asked, how it works today and what surprised it, then the questions only you can answer, each with its recommended answer. Nothing is designed or written down before you answer, in your own words. The first time in a project it also asks where you want to see plans (see below).
+   For a change that looks like one ticket, this is due in about three minutes: a few lines on what is asked, how it works today and what surprised it, then every point the request leaves open, asked in rounds until nothing is unclear, each with its recommended answer. Nothing is designed before that. Work larger than one ticket is read by two or three agents first, each from its own side of the code. The first time in a project it also asks where you want to see plans (see below).
 
 3. **It shows the ways it could be done, side by side.**
 
-   Two or three approaches, each named, with what you get, what it costs and where it lands in the code, the one it recommends first and why. You pick one. When there is honestly only one way, it says so and why.
+   Two or three approaches, each named, with what you get, what it costs and where it lands in the code, the one it recommends first and why. For work larger than one ticket each comes from a separate designer with its own aim. You pick one. When there is honestly only one way, it says so and why.
 
 4. **It writes the plan on the board, once.**
 
@@ -128,7 +128,7 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
    - **The analysis**: what is asked and what each image shows, how it works today, what surprised it, and each option with where it lands and what it costs.
    - **The code that matters**, with file and line.
 
-5. **It asks what is left, a few questions at a time.**
+5. **It asks what hangs off your pick, in the same rounds.**
 
    Each decision has the question and its options by letter: A is the recommended answer, written the way the code will read, and B, C and on are the other real answers, each with what it gets and what it costs. With no board pane, like in a very narrow terminal, the chat carries the short version and the decisions instead, in this shape:
 
@@ -148,8 +148,9 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
    Answer with a number and a letter, like 1B, and your own words
    after it if you like, or a number and your words alone. Or yes
-   takes both recommended answers. The reasoning for each is in the
-   plan on the board (/board opens it).
+   takes both recommended answers. "You decide" takes the recommended
+   answer for everything still open and ends the questions. The
+   reasoning for each is in the plan on the board (/board opens it).
    ```
 
    On work that changes code, the design is yours too. These are the choices a reviewer would argue about on the pull request:
@@ -171,7 +172,7 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
 7. **It plays the plan back.**
 
-   The tickets are filed as proposed, and the plan view shows the playback: the goal, what it took by default, a field for a correction with **Send the correction**, the button **Yes, build it**, then **Proposed tickets**. Each block is the ticket's own text, technical plan included: the signatures or shapes that change, the files or areas, the tests by name, and a check you can read and judge. Under each one you can type your words on that ticket or pick **Drop this one**; the yes takes them along, and nothing is dropped before it. The chat says where it ends (a branch or a pull request) and points at the board. With no board pane, the chat carries the playback in full.
+   The tickets are filed as proposed, and the plan view shows the playback: the goal, what it took by default, the button **Yes, build it** with one field under it for anything to change in your words, then **Proposed tickets**. Each block is the ticket's own text, technical plan included: the signatures or shapes that change, the files or areas, the tests by name, and a check you can read and judge. To drop or split one, say so in that field, like "drop the second one"; Enter sends it, and the yes takes it along. The chat says where it ends (a branch or a pull request) and points at the board. With no board pane, the chat carries the playback in full.
 
    <Frame name="08-plan-before-the-yes.png" />
 
@@ -248,7 +249,7 @@ Paths 2 and 3 end the same way.
 
 3. **Land.**
 
-   The reviewed branches are merged into one branch. Your project's check runs once on the combined result, because branches that were each fine can break together.
+   The reviewed branches are merged into one branch. A story built in more than one ticket first gets three reviews of its whole change (simple, correct, your project's own ways), once, after its last ticket's own review passed. Your project's check runs once on the combined result, because branches that were each fine can break together.
 
 4. **Prove it for real.**
 

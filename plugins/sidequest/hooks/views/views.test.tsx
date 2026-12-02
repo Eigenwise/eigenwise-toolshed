@@ -109,10 +109,11 @@ type EngineStandIn = {
   viewedAgents: (string | undefined)[]
   placedRows: string[]
   commandsAnotherPluginHolds: string[]
+  foldersThatRefuseWrites: string[]
 }
 
 const standInForEngine = (on: On, files: Map<string, string>, isPlaced = true): EngineStandIn => {
-  const standIn: EngineStandIn = { store: new Map(), toasts: [], openedPanes: [], rowsAskedFor: [], focusAskedFor: [], clockReads: 0, notifications: [], submitted: [], viewedAgents: [], placedRows: [], commandsAnotherPluginHolds: [] }
+  const standIn: EngineStandIn = { store: new Map(), toasts: [], openedPanes: [], rowsAskedFor: [], focusAskedFor: [], clockReads: 0, notifications: [], submitted: [], viewedAgents: [], placedRows: [], commandsAnotherPluginHolds: [], foldersThatRefuseWrites: [] }
   on('store.get', (_, e) => ({ value: standIn.store.get(e.key) }))
   on('store.set', (_, e) => {
     standIn.store.set(e.key, e.value)
@@ -125,7 +126,9 @@ const standInForEngine = (on: On, files: Map<string, string>, isPlaced = true): 
     return text === undefined ? { deny: `ENOENT ${e.path}` } : { value: text }
   })
   on('fs.write', (_, e) => {
-    files.set(portablePath(e.path), e.text)
+    const path = portablePath(e.path)
+    if (standIn.foldersThatRefuseWrites.some(folder => path.startsWith(`${folder}/`))) return { deny: `EACCES ${e.path}` }
+    files.set(path, e.text)
 
     return { value: undefined }
   })
@@ -565,14 +568,15 @@ test('writing an analysis opens the pane on that story', async ($, on) => {
   await ui.unmount()
 })
 
-const PLAN_SEND_WORDS = 'Send puts your picks and your words in the chat as your one message, and on the plan. Or answer in the chat, like 2B and your words.'
+const PLAN_SEND_WORDS =
+  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with no row pressed goes as A, the recommended answer, or as your words alone if you typed some. Or answer in the chat, like 2B and your words.'
 
 const UPLOAD_QUESTIONS = [
   { question: 'How many retries?', recommended: 'retries: 2', otherCosts: 'Three makes a failure show a minute later.' },
   { question: 'Where does it live?', recommended: ['`uploadWithRetry(file)`', 'a policy object beside the upload'] },
 ]
 const IN_SHORT = 'Asked: failed uploads retry.\n\nToday a failure is reported at once.\n\nA. retry in the upload (recommended)\nB. retry at every call site'
-const POINTER_LINE = 'The analysis and 2 decisions are on the board (/board opens it). Pick there and Send, or type yes to take the recommended answers.'
+const POINTER_LINE = 'The analysis and 2 decisions are on the board (/board opens it). Pick there and Send, or type yes to take the recommended answers. "You decide" takes the recommended answer for everything still open and ends the questions.'
 
 const writeUploadsPlan = async ($: Engine): Promise<string> => {
   const written = await $.tool.call({
@@ -619,7 +623,7 @@ test('with no pane, a story written with questions ends the reply with the short
 
   expect(ending.startsWith(`No board pane is placed, so show the person this text in the chat as it is:\n\n${IN_SHORT}\n\nTwo decisions for you\n\n1. How many retries?`)).toBe(true)
   expect(ending.split('\n').at(-1)).toBe(
-    'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes both recommended answers. The reasoning for each is in the plan on the board (/board opens it).',
+    'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes both recommended answers. "You decide" takes the recommended answer for everything still open and ends the questions. The reasoning for each is in the plan on the board (/board opens it).',
   )
   expect(reply).not.toContain(POINTER_LINE)
   expect(reply.indexOf('Question 2 has no other answer')).toBeLessThan(reply.indexOf('No board pane is placed'))
@@ -633,11 +637,14 @@ test('a follow-up group of decisions with no analysis opens the plan and points 
   const written = await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: UPLOAD_QUESTIONS.slice(0, 1) }] })
   const reply = typeof written.result === 'string' ? written.result : ''
 
-  expect(reply.endsWith('The analysis and 1 decision are on the board (/board opens it). Pick there and Send, or type yes to take the recommended answer.')).toBe(true)
+  expect(reply.endsWith('The analysis and 1 decision are on the board (/board opens it). Pick there and Send, or type yes to take the recommended answer. "You decide" takes the recommended answer for everything still open and ends the questions.')).toBe(true)
   expect(standIn.focusAskedFor).toEqual([undefined, undefined])
 })
 
-test('the plan view draws each decision as markdown, so a part in backticks is code, then its picks and words, and the words on the plan and Send', async ($, on) => {
+const pickRowsOf = async (ui: { findAll: (query: object) => Promise<FoundElement[]> }, decision: number): Promise<string[]> =>
+  (await ui.findAll({ type: 'Button' })).filter(element => new RegExp(`^decision-${decision}-pick-`).test(element.key ?? '')).map(element => element.text ?? '')
+
+test('the plan view draws each question as markdown, then each answer once, as a row to press with its own words, and the words on the plan and Send', async ($, on) => {
   const files = seededBoard()
   standInForEngine(on, files)
   await startSession($)
@@ -646,18 +653,12 @@ test('the plan view draws each decision as markdown, so a part in backticks is c
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const decisionLines = (await ui.findAll({ type: 'Markdown' })).filter(element => /^decision-/.test(element.key ?? '')).map(element => element.text)
-  expect(decisionLines).toEqual([
-    '1. How many retries?',
-    'A. Recommended: retries: 2',
-    'B. Three makes a failure show a minute later.',
-    '2. Where does it live?',
-    'A. Recommended:',
-    '- `uploadWithRetry(file)`',
-    '- a policy object beside the upload',
-  ])
+  expect(decisionLines).toEqual(['1. How many retries?', '2. Where does it live?'])
+  expect(await pickRowsOf(ui, 0)).toEqual(['○ A. Recommended: retries: 2', '○ B. Three makes a failure show a minute later.', '○ none of these'])
+  expect(await pickRowsOf(ui, 1)).toEqual(['○ A. Recommended:\n  - uploadWithRetry(file)\n  - a policy object beside the upload', '○ none of these'])
   expect(await ui.find({ type: 'Text', text: /`/ })).toBeUndefined()
   const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
-  expect(texts.slice(texts.indexOf('Decisions for you') + 1)).toEqual([PLAN_SEND_WORDS, 'Uploads retry.'])
+  expect(texts.slice(texts.indexOf('Decisions for you') + 1)).toEqual([...(await pickRowsOf(ui, 0)), ...(await pickRowsOf(ui, 1)), 'Send', PLAN_SEND_WORDS, 'Uploads retry.'])
   expect((await ui.findAll({ type: 'Input' })).map(input => input.key)).toEqual(['decision-0-words', 'decision-1-words', 'decisions-words'])
   const keysInOrder = (await ui.findAll({})).map(element => element.key)
   expect(keysInOrder.indexOf('decision-0-pick-B')).toBeLessThan(keysInOrder.indexOf('decision-0-words'))
@@ -696,7 +697,7 @@ test('the row that says how many decisions wait on the plan opens the plan view 
   await ui.unmount()
 })
 
-test('the plan view answers its decisions with the recommended answers picked and one send', async ($, on) => {
+test('nothing is drawn as picked before a press, a pressed answer shows as picked and goes out, and one left alone goes as A', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
@@ -707,10 +708,12 @@ test('the plan view answers its decisions with the recommended answers picked an
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.', questions }] })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  expect([await buttonText(ui, 'decision-0-pick-A'), await buttonText(ui, 'decision-0-pick-B')]).toEqual(['● A*', '○ B'])
-  expect([await buttonText(ui, 'decision-1-pick-A'), await buttonText(ui, 'decision-1-pick-B'), await buttonText(ui, 'decision-1-pick-none')]).toEqual(['● A*', undefined, '○ none of these'])
+  expect(await pickRowsOf(ui, 0)).toEqual(['○ A. Recommended: retries: 2', '○ B. Three is slower.', '○ none of these'])
+  expect(await pickRowsOf(ui, 1)).toEqual(['○ A. Recommended: uploadWithRetry(file)', '○ none of these'])
   await ui.press({ key: 'decision-0-pick-B' })
-  expect([await buttonText(ui, 'decision-0-pick-A'), await buttonText(ui, 'decision-0-pick-B')]).toEqual(['○ A*', '● B'])
+  expect(await pickRowsOf(ui, 0)).toEqual(['○ A. Recommended: retries: 2', '● B. Three is slower.', '○ none of these'])
+  expect((await ui.find({ type: 'Text', text: '● B. Three is slower.' }))?.props.bold).toBe(true)
+  expect((await ui.find({ type: 'Text', text: '○ A. Recommended: retries: 2' }))?.props.bold).toBe(false)
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
 
@@ -805,20 +808,27 @@ test('a decision the session gave three options draws each as a lettered pick, a
   await writeModelPlan($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  const optionLines = (await ui.findAll({ type: 'Markdown' })).filter(element => /^decision-0-option-/.test(element.key ?? '')).map(element => element.text)
-  expect(optionLines).toEqual([
+  expect(await pickRowsOf(ui, 0)).toEqual([
+    '○ A. Recommended: An open-weight model we host on our own machines',
+    '○ B. Another provider, for the two registers that hold names only: no hosting to run. Costs: a second contract to keep.',
+    '○ C. A third provider for everything: the best scores on the sample. Costs: twice the price per page.',
+    '○ none of these',
+  ])
+  await ui.press({ key: 'decision-0-pick-C' })
+  expect([await buttonText(ui, 'decision-0-pick-A'), await buttonText(ui, 'decision-0-pick-C')]).toEqual([
+    '○ A. Recommended: An open-weight model we host on our own machines',
+    '● C. A third provider for everything: the best scores on the sample. Costs: twice the price per page.',
+  ])
+  await ui.press({ key: 'send-decisions' })
+
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: C, A third provider for everything; 2: A, the recommended answer.'])
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [C, A]')
+  expect((await ui.findAll({ type: 'Markdown' })).filter(element => /^decision-0-option-/.test(element.key ?? '')).map(element => element.text)).toEqual([
     'A. Recommended: An open-weight model we host on our own machines',
     'B. Another provider, for the two registers that hold names only: no hosting to run. Costs: a second contract to keep.',
     'C. A third provider for everything: the best scores on the sample. Costs: twice the price per page.',
   ])
-  expect([await buttonText(ui, 'decision-0-pick-A'), await buttonText(ui, 'decision-0-pick-B'), await buttonText(ui, 'decision-0-pick-C')]).toEqual(['● A*', '○ B', '○ C'])
-  await ui.press({ key: 'decision-0-pick-C' })
-  expect([await buttonText(ui, 'decision-0-pick-A'), await buttonText(ui, 'decision-0-pick-C')]).toEqual(['○ A*', '● C'])
-  await ui.press({ key: 'send-decisions' })
   await ui.unmount()
-
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: C, A third provider for everything; 2: A, the recommended answer.'])
-  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [C, A]')
 })
 
 test('every decision has its own words field, one with two options too, and each decision carries its own words to the session', async ($, on) => {
@@ -836,14 +846,14 @@ test('every decision has its own words field, one with two options too, and each
   await ui.press({ key: 'send-decisions' })
 
   expect(standIn.submitted).toEqual([
-    'My answers on ST-1 (Registers), from the board: 1: A, the recommended answer, in my words: "only for the two registers"; 2: B, Three is slower, in my words: "the slow one is fine here".\nAbout the plan as a whole: start after the audit',
+    'My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "only for the two registers"; 2: B, Three is slower, in my words: "the slow one is fine here".\nAbout the plan as a whole: start after the audit',
   ])
   const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
   expect(stored).toContain('wordsPerDecisionSent: [only for the two registers, the slow one is fine here]')
   expect(stored).toContain('decisionWordsSent: start after the audit')
   const sentLines = (await ui.findAll({ type: 'Text', text: /^Your (answer|words)/ })).map(element => element.text)
   expect(sentLines).toEqual([
-    'Your answer: A, the recommended answer',
+    'Your answer: none of these',
     'Your words: only for the two registers',
     'Your answer: B, Three is slower',
     'Your words: the slow one is fine here',
@@ -860,7 +870,7 @@ test('a decision can be answered with words alone, no option picked', async ($, 
 
   expect(await buttonText(ui, 'decision-0-pick-none')).toBe('○ none of these')
   await ui.press({ key: 'decision-0-pick-none' })
-  expect([await buttonText(ui, 'decision-0-pick-A'), await buttonText(ui, 'decision-0-pick-none')]).toEqual(['○ A*', '● none of these'])
+  expect([await buttonText(ui, 'decision-0-pick-A'), await buttonText(ui, 'decision-0-pick-none')]).toEqual(['○ A. Recommended: An open-weight model we host on our own machines', '● none of these'])
   await ui.input({ key: 'decision-0-words', text: 'ask legal which register may leave the building', kind: 'change' })
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
@@ -878,9 +888,7 @@ test('a plan written the old way draws each decision as options A and B with a w
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.', questions: RETRY_QUESTIONS }] })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  const optionLines = (await ui.findAll({ type: 'Markdown' })).filter(element => /^decision-1-option-/.test(element.key ?? '')).map(element => element.text)
-  expect(optionLines).toEqual(['A. Recommended: uploadWithRetry(file)', 'B. A wrapper at every call site.'])
-  expect([await buttonText(ui, 'decision-1-pick-A'), await buttonText(ui, 'decision-1-pick-B'), await buttonText(ui, 'decision-1-pick-C')]).toEqual(['● A*', '○ B', undefined])
+  expect(await pickRowsOf(ui, 1)).toEqual(['○ A. Recommended: uploadWithRetry(file)', '○ B. A wrapper at every call site.', '○ none of these'])
   expect(await ui.find({ type: 'Input', key: 'decision-1-words' })).toBeDefined()
   await ui.unmount()
 })
@@ -919,18 +927,22 @@ test('Enter in a decision\'s own words sends nothing, draws the kept words whole
   expect(standIn.submitted[0]).not.toContain('three is fine')
 })
 
-test('in a pane 46 columns wide no pick holds an option\'s words, so a long option wraps as text and never inside a button', async ($, on) => {
+test('at 30, 46 and 120 columns each answer is a plain row of its own whose words wrap whole, never cut and never inside brackets', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
   await writeModelPlan($)
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
 
-  const picks = (await ui.findAll({ type: 'Button' })).filter(element => /^decision-\d+-pick-/.test(element.key ?? ''))
-  expect(picks.length).toBe(7)
-  for (const pick of picks) expect({ key: pick.key, fits: (pick.text ?? '').length + '[  ]'.length <= 46 / 2 }).toEqual({ key: pick.key, fits: true })
-  expect((await ui.find({ key: 'decision-0-picks' }))?.props.flexWrap).toBe('wrap')
-  expect((await ui.find({ type: 'Markdown', key: 'decision-0-option-B' }))?.text).toContain('for the two registers that hold names only')
-  await ui.unmount()
+  for (const columns of [30, 46, 120]) {
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns }, surface: 'terminal' })
+    const picks = (await ui.findAll({ type: 'Button' })).filter(element => /^decision-\d+-pick-/.test(element.key ?? ''))
+    expect(picks.length).toBe(7)
+    expect(picks.every(pick => pick.props.plain === true)).toBe(true)
+    const rowWords = (await ui.find({ type: 'Text', text: /^○ B\. Another provider/ }))?.props
+    expect(rowWords?.wrap).toBeUndefined()
+    expect((await ui.find({ key: 'decision-0-picks' }))?.props.flexDirection).toBe('column')
+    expect(await buttonText(ui, 'decision-0-pick-B')).toContain('for the two registers that hold names only: no hosting to run. Costs: a second contract to keep.')
+    await ui.unmount()
+  }
 })
 
 const THIRD_MODEL_QUESTION = { question: 'Who reads the result?', recommended: 'The clerk', options: ['The auditor: a second pair of eyes Costs: a week', 'Nobody: no wait Costs: no check'] }
@@ -978,7 +990,7 @@ test('the yes on a playback carries words typed on one decision alone', async ($
   await ui.unmount()
 
   expect(standIn.submitted).toEqual([
-    'Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. My answers on the decisions: 2: A, the recommended answer, in my words: "the clerk, but only in May"; 1 and 3: A, the recommended answers.',
+    'Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. My answers on the decisions: 2: none of these, in my words: "the clerk, but only in May"; 1 and 3: A, the recommended answers.',
   ])
 })
 
@@ -1022,23 +1034,25 @@ test('the words under Yes, build it say it carries the picks while decisions are
   await startSession($)
   await fileRegistersPlayback($)
   const withDecisions = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const underTheYes = (await withDecisions.find({ type: 'Text', text: /^Yes, build it / }))?.text ?? ''
+  const underTheYes = (await withDecisions.find({ type: 'Text', text: /^Yes, build it, / }))?.text ?? ''
   await withDecisions.unmount()
 
   expect(underTheYes).toContain('your picks')
   expect(underTheYes).not.toContain('correction')
 })
 
-test('the recommended option is marked on its pick too, and three options and none of these still fit one row at 46 columns', async ($, on) => {
+test('an answer row carries its letter and its own words, the recommended one says so in words, and no separate list repeats them', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
   await writeModelPlan($)
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
 
-  const labels = (await ui.findAll({ type: 'Button' })).filter(element => /^decision-0-pick-/.test(element.key ?? '')).map(element => element.text ?? '')
-  expect(labels).toEqual(['● A*', '○ B', '○ C', '○ none of these'])
-  const rowWidth = labels.reduce((width, label) => width + label.length + '[  ]'.length, labels.length - 1)
-  expect(rowWidth).toBeLessThanOrEqual(46)
+  const rows = await pickRowsOf(ui, 0)
+  expect(rows[0]).toBe('○ A. Recommended: An open-weight model we host on our own machines')
+  expect(rows.slice(1).some(row => row.includes('Recommended'))).toBe(false)
+  expect(rows[2]).toBe('○ C. A third provider for everything: the best scores on the sample. Costs: twice the price per page.')
+  expect((await ui.findAll({ type: 'Markdown' })).filter(element => /-option-/.test(element.key ?? ''))).toEqual([])
+  expect(await ui.findAll({ type: 'Text', text: /A third provider for everything/ })).toHaveLength(1)
   await ui.unmount()
 })
 
@@ -1065,7 +1079,53 @@ test('words with quotes in them reach the session quoted so they cannot be misre
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
 
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: A, the recommended answer, in my words: "ask legal first, \\"really\\", a, b"; 2: A, the recommended answer.'])
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "ask legal first, \\"really\\", a, b"; 2: A, the recommended answer.'])
+})
+
+test('words on a decision with no row pressed go out as the words alone, and with no words and no press it still goes as A', async ($, on) => {
+  const files = seededBoard()
+  const standIn = standInForEngine(on, files)
+  await startSession($)
+  await writeModelPlan($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.input({ key: 'decision-0-words', text: 'neither, use a queue', kind: 'change' })
+  await ui.press({ key: 'send-decisions' })
+  await ui.unmount()
+
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "neither, use a queue"; 2: A, the recommended answer.'])
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [none, A]')
+})
+
+test('a decision with a row pressed and words keeps its letter, and the words after a press on none of these stay words alone', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await writeModelPlan($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'decision-0-pick-A' })
+  await ui.input({ key: 'decision-0-words', text: 'but only in May', kind: 'change' })
+  await ui.press({ key: 'send-decisions' })
+  await ui.unmount()
+
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: A, the recommended answer, in my words: "but only in May"; 2: A, the recommended answer.'])
+})
+
+test('Enter in the plan words field never erases the words: a send the board turns away leaves them in the field', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await writeModelPlan($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  standIn.foldersThatRefuseWrites.push(STORIES)
+
+  await ui.input({ key: 'decisions-words', text: 'start after the audit' })
+
+  expect(standIn.submitted).toEqual([])
+  expect((await ui.find({ type: 'Input', key: 'decisions-words' }))?.props.value).toBe('start after the audit')
+  standIn.foldersThatRefuseWrites.length = 0
+  await ui.input({ key: 'decisions-words', text: 'start after the audit' })
+  expect(standIn.submitted).toHaveLength(1)
+  await ui.unmount()
 })
 
 const questionWithOptions = (count: number) => ({
@@ -1604,6 +1664,7 @@ const cardWith = (number: number, status: string, updated = '2026-11-16'): Board
   id: `SQ-${number}`,
   title: `Ticket ${number}`,
   status,
+  kind: 'build',
   category: 'build',
   updated,
 })
@@ -2664,7 +2725,7 @@ test('proposed tickets are neither counted in the band nor listed under Next, an
   await ui.unmount()
 })
 
-test('the plan view shows the proposed tickets as blocks with Yes, build it and a field for a correction, and the yes goes out as the person', async ($, on) => {
+test('the plan view shows the proposed tickets as blocks with Yes, build it and a field for a change under it, and the yes goes out as the person', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
@@ -2674,10 +2735,10 @@ test('the plan view shows the proposed tickets as blocks with Yes, build it and 
   expect((await ui.find({ type: 'Text', text: 'Proposed tickets' }))?.text).toBe('Proposed tickets')
   expect(await ui.find({ key: 'proposed-SQ-4' })).toBeDefined()
   expect((await ui.find({ type: 'Markdown', key: 'proposed-SQ-4-what' }))?.text).toBe('A failed upload is sent again twice.\n\nApproach: `uploadWithRetry(file)` wraps the send.')
-  expect((await ui.find({ type: 'Markdown', key: 'proposed-SQ-5-done-when' }))?.text).toBe('Done when:\n- [ ] one report after the last try')
+  expect((await ui.find({ type: 'Markdown', key: 'proposed-SQ-5-done-when' }))?.text).toBe('Done when:\n- one report after the last try')
   const keys = (await ui.findAll({})).map(element => element.key)
-  expect(keys.indexOf('correction-words')).toBeLessThan(keys.indexOf('yes-build-it'))
-  expect(keys.indexOf('yes-build-it')).toBeLessThan(keys.indexOf('proposed-SQ-4'))
+  expect(keys.indexOf('yes-build-it')).toBeLessThan(keys.indexOf('correction-words'))
+  expect(keys.indexOf('correction-words')).toBeLessThan(keys.indexOf('proposed-SQ-4'))
   expect(keys.indexOf('proposed-SQ-5')).toBeLessThan(keys.indexOf('analysis'))
 
   await ui.press({ key: 'yes-build-it' })
@@ -2717,128 +2778,108 @@ const keysBelow = (node: unknown): string[] => {
 
 const keysInBlock = async (ui: PaneToMeasure, key: string): Promise<string[]> => (await ui.find({ key }))?.children?.flatMap(keysBelow) ?? []
 
-test('each proposed ticket has its own words field and drop pick inside its block, and no key is drawn twice', async ($, on) => {
+test('a proposed ticket card is its title, what and checks drawn as plain lines, with nothing on it to press or type, and no key is drawn twice', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  for (const id of ['SQ-4', 'SQ-5']) {
-    const inBlock = await keysInBlock(ui, `proposed-${id}`)
-    expect(inBlock).toContain(`proposed-${id}-words`)
-    expect(inBlock).toContain(`proposed-${id}-drop`)
-  }
-  expect((await ui.find({ type: 'Input', key: 'proposed-SQ-4-words' }))?.props.label).toBe('Your words on this ticket, if any')
-  expect(await buttonText(ui, 'proposed-SQ-5-drop')).toBe('[ ] Drop this one')
+  for (const id of ['SQ-4', 'SQ-5']) expect(await keysInBlock(ui, `proposed-${id}`)).toEqual([`proposed-${id}-what`, `proposed-${id}-done-when`])
+  expect((await ui.find({ type: 'Markdown', key: 'proposed-SQ-4-done-when' }))?.text).toBe('Done when:\n- a failed upload is retried twice')
+  expect(await ui.find({ type: 'Markdown', text: /\[ \]/ })).toBeUndefined()
+  expect(await ui.find({ text: /Drop this one|Your words on this ticket/ })).toBeUndefined()
   const keys = (await keysOf(ui)).filter((key): key is string => key !== undefined)
   expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([])
   await ui.unmount()
 })
 
-const WORDS_ON_THE_RETRY = 'three retries, not two, and say "retry" in the log line, so whoever reads the log after an outage sees each try and how long it waited before the next one'
+test('the playback has one primary button, the first Yes, build it, with the field for a change under it and no second Send', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
 
-test('Yes, build it with one ticket dropped and words on another names both by ticket to the session, and keeps every word on the plan', async ($, on) => {
+  const buttons = await ui.findAll({ type: 'Button' })
+  expect(buttons.filter(button => button.props.variant === 'primary').map(button => button.key)).toEqual(['yes-build-it'])
+  expect(buttons.find(button => button.key === 'yes-build-it-after-the-tickets')?.props.variant).toBe('secondary')
+  expect(await keysInBlock(ui, 'yes-to-the-plan')).toEqual(['yes-build-it', 'correction-words'])
+  const field = (await ui.find({ type: 'Input', key: 'correction-words' }))?.props
+  expect([field?.label, field?.placeholder, field?.submitLabel]).toEqual(['Anything to change? Say it in your words', 'like: drop the second one, split the third', 'send'])
+  expect(childTexts(await ui.find({ key: 'yes-to-the-plan' })).at(-1)).toBe(
+    'Yes, build it, or the y key, sends your yes. With words in the field above, it sends them as a change instead, as Enter does.',
+  )
+  expect(await ui.find({ text: /Send the correction/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('Yes, build it with words in the change field sends them as a change and no yes, and says the plan comes back', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
 
-  await ui.press({ key: 'proposed-SQ-5-drop' })
-  expect(await buttonText(ui, 'proposed-SQ-5-drop')).toBe('[x] Drop this one')
-  expect((await ui.find({ type: 'Text', text: /^Report after the retries/ }))?.text).toBe('Report after the retries (dropped on your yes)')
-  await ui.input({ key: 'proposed-SQ-4-words', text: WORDS_ON_THE_RETRY, kind: 'change' })
-  await ui.input({ key: 'correction-words', text: 'keep the old report too', kind: 'change' })
+  await ui.input({ key: 'correction-words', text: 'drop the second one', kind: 'change' })
   await ui.press({ key: 'yes-build-it' })
 
-  const carried = `On the tickets: SQ-4 "Retry in the upload", in my words: ${JSON.stringify(WORDS_ON_THE_RETRY)}; SQ-5 "Report after the retries": drop it. And: "keep the old report too"`
-  expect(standIn.submitted).toEqual([`Yes, build it: my yes on ST-1 (Uploads) and 1 of its 2 proposed tickets, from the board. ${carried}`])
-  const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
-  expect(stored).toContain(`yes, build it, said by human in the board. ${carried}`)
-  expect(stored).toContain('playbackAnswerSent:')
-  const keys = await keysOf(ui)
-  expect(keys).not.toContain('proposed-SQ-4-words')
-  expect(keys).not.toContain('proposed-SQ-5-drop')
-  expect(await ui.find({ type: 'Text', text: `You sent: Yes, build it. ${carried}` })).toBeDefined()
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "drop the second one"'])
+  expect(standIn.toasts).toContain('Sent as a change, not a yes. The plan comes back here for your yes.')
+  expect(files.get(`${STORIES}/ST-1.md`)).not.toContain('yes, build it, said by human')
+  expect(await ui.find({ type: 'Text', text: 'You sent: A correction, not a yes. And: "drop the second one"' })).toBeDefined()
   await ui.unmount()
 })
 
-test('a drop taken back and words typed then cleared leave the yes reading as it does with nothing touched', async ($, on) => {
+test('Yes, build it with the change field empty is still the yes', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.press({ key: 'proposed-SQ-4-drop' })
-  await ui.press({ key: 'proposed-SQ-4-drop' })
-  expect(await buttonText(ui, 'proposed-SQ-4-drop')).toBe('[ ] Drop this one')
-  await ui.input({ key: 'proposed-SQ-5-words', text: 'maybe', kind: 'change' })
-  await ui.input({ key: 'proposed-SQ-5-words', text: '', kind: 'change' })
   await ui.press({ key: 'yes-build-it' })
-  await ui.unmount()
 
   expect(standIn.submitted).toEqual(['Yes, build it: my yes on ST-1 (Uploads) and its 2 proposed tickets, from the board.'])
-})
-
-test('in a proposed ticket\'s words Enter keeps the words under the emptied field and sends nothing, and the yes then carries them once', async ($, on) => {
-  const standIn = standInForEngine(on, seededBoard())
-  await startSession($)
-  await filePlayback($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-  expect((await ui.find({ type: 'Input', key: 'proposed-SQ-4-words' }))?.props.submitLabel).toBe('keep')
-  await ui.input({ key: 'proposed-SQ-4-words', text: 'half typed and', kind: 'change' })
-  await ui.input({ key: 'proposed-SQ-4-words', text: 'half typed and' })
-  expect(standIn.submitted).toEqual([])
-  expect((await ui.find({ type: 'Input', key: 'proposed-SQ-4-words' }))?.props.value).toBe('')
-  expect((await ui.find({ type: 'Text', text: /^Kept for/ }))?.text).toBe('Kept for your yes or the correction: "half typed and". Type above to change it, or type and erase to drop it.')
-
-  await ui.press({ key: 'yes-build-it' })
-  expect(standIn.submitted).toHaveLength(1)
-  expect(standIn.submitted[0]).toContain('On the tickets: SQ-4 "Retry in the upload", in my words: "half typed and".')
+  expect(standIn.toasts).not.toContain('Sent as a change, not a yes. The plan comes back here for your yes.')
   await ui.unmount()
 })
 
-test('kept words on a proposed ticket are dropped by typing a key and erasing it, as their line says', async ($, on) => {
+test('Enter in the change field sends the words as a correction, without the yes', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.input({ key: 'proposed-SQ-4-words', text: 'three retries', kind: 'change' })
-  await ui.input({ key: 'proposed-SQ-4-words', text: 'three retries' })
-  await ui.input({ key: 'proposed-SQ-4-words', text: 'x', kind: 'change' })
-  await ui.input({ key: 'proposed-SQ-4-words', text: '', kind: 'change' })
-  expect(await ui.find({ type: 'Text', text: /^Kept for/ })).toBeUndefined()
+  await ui.input({ key: 'correction-words', text: 'split the third' })
 
-  await ui.press({ key: 'yes-build-it' })
-  expect(standIn.submitted).toEqual(['Yes, build it: my yes on ST-1 (Uploads) and its 2 proposed tickets, from the board.'])
-  await ui.unmount()
-})
-
-test('Send the correction carries the words and drops on each ticket too, without the yes', async ($, on) => {
-  const standIn = standInForEngine(on, seededBoard())
-  await startSession($)
-  await filePlayback($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-  await ui.input({ key: 'proposed-SQ-4-words', text: 'three retries', kind: 'change' })
-  await ui.press({ key: 'send-correction' })
-
-  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. On the tickets: SQ-4 "Retry in the upload", in my words: "three retries".'])
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "split the third"'])
   expect(await keysOf(ui)).not.toContain('yes-build-it')
   await ui.unmount()
 })
 
-test('a correction that only drops a ticket, answered by the session with a drop, shows the plan again with its yes', async ($, on) => {
+test('Enter in the change field never erases the words: a send the board turns away leaves them in the field', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await filePlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  standIn.foldersThatRefuseWrites.push(STORIES)
+
+  await ui.input({ key: 'correction-words', text: 'drop the second one' })
+
+  expect(standIn.submitted).toEqual([])
+  expect((await ui.find({ type: 'Input', key: 'correction-words' }))?.props.value).toBe('drop the second one')
+  standIn.foldersThatRefuseWrites.length = 0
+  await ui.input({ key: 'correction-words', text: 'drop the second one' })
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "drop the second one"'])
+  await ui.unmount()
+})
+
+test('a correction that drops a ticket in words, answered by the session with a drop, shows the plan again with its yes', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.press({ key: 'proposed-SQ-5-drop' })
-  await ui.press({ key: 'send-correction' })
-  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. On the tickets: SQ-5 "Report after the retries": drop it.'])
+  await ui.input({ key: 'correction-words', text: 'drop the second one' })
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "drop the second one"'])
   expect(await keysOf(ui)).not.toContain('yes-build-it')
 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'drop', id: 'SQ-5' }] })
@@ -2849,49 +2890,31 @@ test('a correction that only drops a ticket, answered by the session with a drop
   expect(standIn.submitted[1]).toBe('Yes, build it: my yes on ST-1 (Uploads) and its proposed ticket, from the board.')
 })
 
-test('Send on the decisions at the playback keeps what was said on the tickets for the yes', async ($, on) => {
-  const standIn = standInForEngine(on, seededBoard())
-  await startSession($)
-  await filePlayback($)
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: [OPEN_AT_THE_PLAYBACK] }] })
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-  await ui.press({ key: 'proposed-SQ-5-drop' })
-  await ui.press({ key: 'send-decisions' })
-  expect(await buttonText(ui, 'proposed-SQ-5-drop')).toBe('[x] Drop this one')
-  await ui.press({ key: 'yes-build-it' })
-  await ui.unmount()
-
-  expect(standIn.submitted[1]).toBe('Yes, build it: my yes on ST-1 (Uploads) and 1 of its 2 proposed tickets, from the board. On the tickets: SQ-5 "Report after the retries": drop it.')
-})
-
-test('a second yes pressed from the same drawing sends nothing, keeps the drop on the plan, and says the first yes stands', async ($, on) => {
+test('a second press of the yes from the same drawing sends nothing more, keeps the first on the plan, and says the first stands', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.press({ key: 'proposed-SQ-5-drop' })
+  await ui.input({ key: 'correction-words', text: 'drop the second one', kind: 'change' })
   await Promise.all([ui.press({ key: 'yes-build-it' }), ui.press({ key: 'yes-build-it-after-the-tickets' })])
   await ui.unmount()
 
-  const firstYes = 'Yes, build it: my yes on ST-1 (Uploads) and 1 of its 2 proposed tickets, from the board. On the tickets: SQ-5 "Report after the retries": drop it.'
-  expect(standIn.submitted).toEqual([firstYes])
-  expect(standIn.toasts).toContain('Your first yes stands, it is with the session. To change it, say so in the chat.')
+  expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "drop the second one"'])
+  expect(standIn.toasts).toContain('Your first correction stands, it is with the session. To change it, say so in the chat.')
   const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
-  expect(stored).toMatch(/playbackAnswerSent: .*Report after the retries.*: drop it/)
-  expect(stored.match(/yes, build it, said by human/g)).toHaveLength(1)
+  expect(stored).toMatch(/playbackAnswerSent: .*drop the second one/)
+  expect(stored.match(/corrected by human/g)).toHaveLength(1)
 })
 
-test('a second Send the correction from the same drawing sends nothing more and says the first stands', async ($, on) => {
+test('a second Enter in the change field from the same drawing sends nothing more and says the first stands', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.input({ key: 'proposed-SQ-4-words', text: 'three retries', kind: 'change' })
-  await Promise.all([ui.press({ key: 'send-correction' }), ui.press({ key: 'send-correction' })])
+  await Promise.all([ui.input({ key: 'correction-words', text: 'three retries' }), ui.input({ key: 'correction-words', text: 'three retries' })])
   await ui.unmount()
 
   expect(standIn.submitted).toHaveLength(1)
@@ -2915,68 +2938,83 @@ test('a second Send of the decisions from the same drawing sends nothing more an
   expect(standIn.toasts).toContain('Your first answers on the decisions stand, they are with the session. To change them, say so in the chat.')
 })
 
-const NOTHING_TO_BUILD = 'Every ticket is dropped, so a yes would build nothing. Send the correction tells the session, or take a drop back.'
-
-test('with every ticket dropped no yes is drawn, and Send the correction says every ticket is dropped', async ($, on) => {
-  const standIn = standInForEngine(on, seededBoard())
-  await startSession($)
-  await filePlayback($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-  await ui.press({ key: 'proposed-SQ-4-drop' })
-  await ui.press({ key: 'proposed-SQ-5-drop' })
-
-  const keys = await keysOf(ui)
-  expect(keys).not.toContain('yes-build-it')
-  expect(keys).not.toContain('yes-build-it-after-the-tickets')
-  expect(await ui.findAll({ type: 'Text', text: NOTHING_TO_BUILD })).toHaveLength(2)
-  await ui.press({ key: 'send-correction-after-the-tickets' })
-  await ui.unmount()
-
-  expect(standIn.submitted).toEqual([
-    'My correction on ST-1 (Uploads), from the board, not a yes. On the tickets: SQ-4 "Retry in the upload": drop it; SQ-5 "Report after the retries": drop it. That is every proposed ticket: build none of them.',
-  ])
-})
-
-test('with every ticket dropped and a decision open, Send the correction stands where the yes was', async ($, on) => {
-  const standIn = standInForEngine(on, seededBoard())
+test('with a decision open at the playback, its own words field takes what the person says and the yes says it carries the picks', async ($, on) => {
+  standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: [OPEN_AT_THE_PLAYBACK] }] })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.press({ key: 'proposed-SQ-4-drop' })
-  await ui.press({ key: 'proposed-SQ-5-drop' })
-  await ui.press({ key: 'send-correction' })
-
-  expect(standIn.submitted[0]).toContain('That is every proposed ticket: build none of them.')
-  expect((await ui.find({ type: 'Button', key: 'decision-0-pick-A' }))?.text).toBe('● A*')
+  expect(await keysInBlock(ui, 'yes-to-the-plan')).toEqual(['yes-build-it'])
+  expect(childTexts(await ui.find({ key: 'yes-to-the-plan' })).at(-1)).toBe('Yes, build it, or the y key, sends your yes with your picks and words. A decision with no row pressed goes as A, or as your words alone if you typed some.')
+  expect((await ui.findAll({ type: 'Button' })).filter(button => button.props.variant === 'primary')).toHaveLength(1)
   await ui.unmount()
 })
 
-test('words and a drop on one ticket go out as a drop picked beside the words, and a title is quoted so it cannot read as an answer', async ($, on) => {
-  const standIn = standInForEngine(on, seededBoard())
+type PaneWithButtons = { findAll: (query: { type: string }) => Promise<FoundElement[]> }
+
+const buttonsWithAKey = async (ui: PaneWithButtons): Promise<unknown[][]> =>
+  (await ui.findAll({ type: 'Button' })).filter(button => button.props.hotkey !== undefined).map(button => [button.key, button.props.hotkey, button.props.plain])
+
+test('Yes, build it has the y key and the decisions Send the s key, both drawn as the host draws a key, and no other button has one', async ($, on) => {
+  standInForEngine(on, seededBoard())
   await startSession($)
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.' }] })
-  const tricky = { op: 'create', title: 'Retry (old): drop it; SQ-2 (x)', what: 'The old retry.', doneWhen: '- [ ] gone', story: 'ST-1' }
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', awaitsYes: true }, PROPOSED_TICKETS[0], tricky] })
+  await writeUploadsPlan($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.press({ key: 'proposed-SQ-4-drop' })
-  await ui.input({ key: 'proposed-SQ-4-words', text: 'actually keep it but smaller', kind: 'change' })
-  await ui.input({ key: 'proposed-SQ-5-words', text: 'fine', kind: 'change' })
-  await ui.press({ key: 'yes-build-it' })
-  await ui.unmount()
-
-  expect(standIn.submitted).toEqual([
-    'Yes, build it: my yes on ST-1 (Uploads) and 1 of its 2 proposed tickets, from the board. On the tickets: SQ-4 "Retry in the upload": drop picked, and my words on it: "actually keep it but smaller"; SQ-5 "Retry (old): drop it; SQ-2 (x)", in my words: "fine".',
+  expect(await buttonsWithAKey(ui)).toEqual([['send-decisions', 's', true]])
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', awaitsYes: true }, ...PROPOSED_TICKETS] })
+  expect(await buttonsWithAKey(ui)).toEqual([
+    ['send-decisions', 's', true],
+    ['yes-build-it', 'y', true],
   ])
+  expect((await ui.find({ type: 'Button', key: 'yes-build-it' }))?.props.variant).toBe('primary')
+  expect((await ui.find({ type: 'Button', key: 'yes-build-it-after-the-tickets' }))?.props.hotkey).toBeUndefined()
+  await ui.press({ key: 'back-from-story' })
+  expect(await buttonsWithAKey(ui)).toEqual([])
+  await ui.press({ key: 'SQ-3' })
+  expect(await ui.find({ type: 'Button', key: 'send-answer' })).toBeDefined()
+  expect(await buttonsWithAKey(ui)).toEqual([])
+  await ui.unmount()
+})
+
+const fileUploadsInFlight = async ($: Engine): Promise<void> => {
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.' }] })
+  const titles = ['Keep the failed file', 'Retry twice', 'One report after the last try', 'Say it in the band', 'Retry three times']
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: titles.map(title => ({ op: 'create', title, story: 'ST-1' })) })
+  await $.tool.call({
+    tool: 'mcp__sidequest__ticket',
+    operations: [
+      { op: 'move', id: 'SQ-4', status: 'done' },
+      { op: 'move', id: 'SQ-5', status: 'review' },
+      { op: 'move', id: 'SQ-6', status: 'doing' },
+      { op: 'drop', id: 'SQ-8' },
+    ],
+  })
+}
+
+test('a plan in flight shows a bar of its built tickets next to what runs, on the first screen and in its own view, and none once nothing is in flight', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  await fileUploadsInFlight($)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
+
+  const textsDrawn = async (): Promise<string[]> => (await ui.findAll({ type: 'Text' })).map(element => element.text)
+  const storyTexts = await textsDrawn()
+  expect(storyTexts.indexOf('Tickets 2 of 4 built')).toBe(storyTexts.indexOf('Uploads') + 2)
+  await ui.press({ key: 'back-from-story' })
+  const firstScreen = await textsDrawn()
+  expect(firstScreen.indexOf('Uploads 2 of 4 built')).toBe(firstScreen.indexOf('NOW') + 1)
+
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: ['SQ-5', 'SQ-6', 'SQ-7'].map(id => ({ op: 'move', id, status: 'done' })) })
+  expect(await ui.find({ text: /built/ })).toBeUndefined()
+  await ui.unmount()
 })
 
 const LONG_WHAT =`${'The upload path changes in one more place, which the reader has to see whole before saying yes. '.repeat(4)}\n\nApproach: ${'a wrapper around the send, with its own test. '.repeat(3)}`
 const LONG_DONE_WHEN = Array.from({ length: 4 }, (_, index) => `- [ ] check ${index + 1} on the real upload, with a slow server and a cut connection`).join('\n')
 
-test('eight long proposed tickets at 46 columns: each field and pick sits in its own ticket, the yes leads, and a second yes follows the last ticket', async ($, on) => {
+test('eight long proposed tickets at 46 columns: the yes leads, and a second yes follows the last ticket', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.' }] })
@@ -2984,17 +3022,12 @@ test('eight long proposed tickets at 46 columns: each field and pick sits in its
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', awaitsYes: true }, ...eight] })
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
 
-  const ids = Array.from({ length: 8 }, (_, index) => `SQ-${index + 4}`)
-  for (const id of ids) {
-    const inBlock = await keysInBlock(ui, `proposed-${id}`)
-    expect([inBlock.includes(`proposed-${id}-words`), inBlock.includes(`proposed-${id}-drop`)]).toEqual([true, true])
-  }
   expect(await rowOfKeyAt(ui, 'yes-build-it', 46)).toBeLessThan(FIRST_SCREEN_ROWS)
-  const lastField = (await rowOfKeyAt(ui, 'proposed-SQ-11-words', 46)) ?? 0
+  const lastChecks = (await rowOfKeyAt(ui, 'proposed-SQ-11-done-when', 46)) ?? 0
   const secondYes = (await rowOfKeyAt(ui, 'yes-build-it-after-the-tickets', 46)) ?? 0
-  expect(lastField).toBeGreaterThan(FIRST_SCREEN_ROWS * 4)
-  expect(secondYes).toBeGreaterThan(lastField)
-  expect(secondYes - lastField).toBeLessThan(FIRST_SCREEN_ROWS / 3)
+  expect(lastChecks).toBeGreaterThan(FIRST_SCREEN_ROWS * 4)
+  expect(secondYes).toBeGreaterThan(lastChecks)
+  expect(secondYes - lastChecks).toBeLessThan(FIRST_SCREEN_ROWS / 3)
   await ui.unmount()
 })
 
@@ -3174,7 +3207,7 @@ test('a correction typed in the plan view goes out as the person, and the board 
   await ui.input({ key: 'correction-words', text: 'three retries, not two', kind: 'change' })
   expect(standIn.submitted).toEqual([])
   expect((await ui.find({ type: 'Input', key: 'correction-words' }))?.props.value).toBe('three retries, not two')
-  await ui.press({ key: 'send-correction' })
+  await ui.input({ key: 'correction-words', text: 'three retries, not two' })
   expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "three retries, not two"'])
   expect(await ui.find({ type: 'Input', key: 'correction-words' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: 'You sent: A correction, not a yes. And: "three retries, not two"' })).toBeDefined()
@@ -3611,9 +3644,7 @@ test('in the correction under the proposed tickets Enter sends the correction on
 
   await enterSendsOnce(ui, standIn, 'correction-words')
   expect(standIn.submitted).toEqual(['My correction on ST-1 (Uploads), from the board, not a yes. And: "half typed and"'])
-  const keys = await keysOf(ui)
-  expect(keys).not.toContain('correction-words')
-  expect(keys).not.toContain('send-correction')
+  expect(await keysOf(ui)).not.toContain('correction-words')
   expect(await ui.find({ type: 'Text', text: 'You sent: A correction, not a yes. And: "half typed and"' })).toBeDefined()
   await ui.unmount()
 })

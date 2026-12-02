@@ -206,7 +206,7 @@ const startWithAgent = (session: Session, index: number): void => {
 
 const sayYesAndStart = (session: Session): void => {
   const story = theStory(session)
-  const playback = { proposed: proposedTicketsOf(story, session.files.tickets), ticketAnswers: [], decisionAnswers: [], typed: '' }
+  const playback = { proposed: proposedTicketsOf(story, session.files.tickets), decisionAnswers: [], typed: '' }
   const yes = saidYesOnThePlan(story, playback, nextStamp(session))
   if (yes === undefined) throw new Error('the made-up plan refused its own yes')
   withChange(session, { tickets: [], stories: [yes.story] })

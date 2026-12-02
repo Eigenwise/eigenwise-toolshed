@@ -10,31 +10,80 @@ const reference = (name) => readFileSync(path.join(SKILL_FOLDER, "references", n
 const sectionOf = (heading) => SKILL.split(/^## /m).find((section) => section.startsWith(heading)) ?? "";
 const headingAt = (heading) => SKILL.indexOf(`## ${heading}`);
 
-test("after reading, what was found and the person's questions are written as a story before any design exists", () => {
-  const found = sectionOf("4. What you found, on the board");
+test("work larger than one ticket is read from several sides at once, and the session reads the files they name itself", () => {
+  const reading = sectionOf("0. Read first");
 
-  assert.match(found, /create the story \(`mcp__sidequest__ticket`, `story`\): `inShort`, the `analysis` so far \(what is asked, how it works today, what surprised you\)/);
-  assert.match(found, /as `questions` the ones that are theirs/);
-  assert.match(found, /each with your recommended answer, plus anything you cannot go on without knowing/);
-  assert.match(found, /Nothing is designed and nothing else is filed before it/);
-  assert.match(found, /every other choice is taken and said in one line/);
-  assert.match(found, /record each as a decision on the story/);
+  assert.match(reading, /\*\*Larger than one ticket\*\* is work that clearly takes more than one: more than one behaviour, or more than one area of code\./);
+  assert.doesNotMatch(SKILL, /something other code or people will call/);
+  assert.match(reading, /the second wave is two or three `\[route:explore\]` scouts, one side of the code each \(what already does something like this; the structure and the flow around it; the tests and the places meant to be extended\)/);
+  assert.match(reading, /each returning what it found and the five to ten files that matter most, a line each on why\. Start them even where you could read it all yourself: each goes deeper on its side\. Read those files yourself, in one wave, before you say anything\./);
+  assert.match(reading, /the layout \(the file list and the readme, no code yet\)/);
+  assert.match(reading, /One ticket: read a small area yourself; give a scout only an area too large to read in a call or two\./);
+  assert.match(reading, /Never read in the background, since each return wakes you again/);
+  assert.match(SKILL, /How you work stays out of what you say: no scout, no pass, no check of your own draft, no model name\./);
+  assert.match(SKILL, /With no Agent tool, or a scout that fails or returns nothing, do its part yourself\./);
 });
 
-test("the approaches patch the same story, recommended first, after the questions and before the playback", () => {
-  const approaches = sectionOf("5. The approaches, side by side");
-  const order = ["4. What you found, on the board", "5. The approaches, side by side", "6. Write the plan on the board", "10. Play back, then publish"].map(headingAt);
+test("after reading, what was found and the first round of questions are written as a story before any design exists", () => {
+  const found = sectionOf("2. What you found, on the board");
+
+  assert.match(found, /create the story \(`mcp__sidequest__ticket`, `story`\): `inShort`, the `analysis` so far \(what is asked, how it works today, what surprised you\)/);
+  assert.match(found, /as `questions` the first round \(section 3\)/);
+  assert.doesNotMatch(SKILL, /At most a few questions/);
+  assert.doesNotMatch(SKILL, /Grill what is left/);
+});
+
+test("every open point is asked in rounds on the board, the seven kinds as the checklist, each with a recommended answer", () => {
+  const rounds = sectionOf("3. Clarify every open point, in rounds");
+
+  assert.match(rounds, /in a plan every point the request leaves open is asked, not only what is theirs by its rule/);
+  for (const kind of [/edge cases/, /fails or gets bad input/, /touches or plugs into/, /what is in and what is left out/, /looks and reads to whoever uses it/, /already exists that must keep working/, /how much or how fast/]) {
+    assert.match(rounds, kind);
+  }
+  assert.match(rounds, /What the request already says is never asked again, and what the code, the docs or a probe can answer is read, never asked/);
+  assert.match(rounds, /A round is the whole frontier, every question whose prerequisites are answered, written to the story as `questions` before it is shown/);
+  assert.match(rounds, /or yes for every recommended answer of the round/);
+  assert.match(rounds, /in the same call write the next round: what the answers opened/);
+  assert.match(rounds, /"You decide" ends it at once: the rest is taken at its recommended answer, decided by `default`/);
+  assert.match(rounds, /an open point found later goes in the next round\. What has one answer \(the code or the request leaves no other, or a blind pass struck it\) is taken and said in a line, decided by `default`; what is theirs is asked, and only their "you decide" makes it a default\./);
+  assert.match(rounds, /It ends when no branch is assumed: .*\. A plan with nothing unclear asks nothing: say so in one line/);
+});
+
+test("the design questions on code changes are part of the same rounds, after the pick where they depend on it", () => {
+  const rounds = sectionOf("3. Clarify every open point, in rounds");
+
+  assert.match(rounds, /\*\*With a person here on work that changes code, the design is in the same rounds\*\*/);
+  assert.match(rounds, /every new name, type and shape other code or a client will see; what is left out on purpose; the seam it is tested at/);
+  assert.match(rounds, /Where the behaviour lives, when more than one place is defensible, and any other that depends on the approach, comes in the round after the pick\./);
+  assert.equal((SKILL.match(/^## .*(Grill|rounds)/gm) ?? []).length, 1);
+});
+
+test("the approaches come after the rounds, patch the same story, recommended first, before the playback", () => {
+  const approaches = sectionOf("4. The approaches, side by side");
+  const order = ["2. What you found, on the board", "3. Clarify every open point, in rounds", "4. The approaches, side by side", "5. Write the plan on the board", "8. Play back, then publish"].map(headingAt);
 
   assert.equal(order.includes(-1), false);
   assert.deepEqual([...order].sort((first, second) => first - second), order);
-  assert.match(approaches, /patch the story with the approaches from section 2 side by side under `Options`/);
-  assert.match(approaches, /Which one is its one open question, A the recommended/);
-  assert.match(sectionOf("2. Work out the approaches"), /never dress one up as three/);
-  assert.match(sectionOf("6. Write the plan on the board"), /the chosen approach as a decision with `words` in their words/);
+  assert.match(approaches, /Once the rounds settle what they rest on, work out the approaches/);
+  assert.match(approaches, /Patch the story with them under `Options` in its analysis, the one you recommend for this piece of work first and why/);
+  assert.match(approaches, /Which one is the question of this stop, A the recommended/);
+  assert.match(approaches, /never dress one up as three/);
+  assert.match(sectionOf("5. Write the plan on the board"), /the chosen approach as a decision with `words` in their words/);
+});
+
+test("for work larger than one ticket the approaches come from separate designers with different aims, compared by the session", () => {
+  const approaches = sectionOf("4. The approaches, side by side");
+
+  assert.match(approaches, /Larger than one ticket \(section 0\), however clear the approach already looks, they come from two or three scouts started in one foreground message, each prompt starting `\[route:build\]`/);
+  assert.match(approaches, /each handed what was found, the answers so far and one aim: the smallest change that reuses the most; the cleanest structure; the pragmatic middle\./);
+  assert.match(approaches, /where it lands \(`file:line`\), what changes there, what the person gets, what it costs, what it makes harder later/);
+  assert.match(approaches, /Each returns one approach in that shape and writes nothing\. Compare them side by side yourself; two that came out the same are merged, and then there are two\. One ticket: work them out yourself\./);
+  assert.match(approaches, /A point that turns up here joins this stop's round, never a default\./);
+  assert.match(sectionOf("8. Play back, then publish"), /add only what it changes; a gap only they can settle is never filled in: one more round, then the playback again\./);
 });
 
 test("the path is written the way the code branches, and a change that does not branch gets a short chain and no diagram", () => {
-  const plan = sectionOf("6. Write the plan on the board");
+  const plan = sectionOf("5. Write the plan on the board");
 
   assert.match(plan, /Write the path the way the code branches: where it refuses, where it asks, where two callers meet, each with `from` and the outcome words in `when`\./);
   assert.match(plan, /A change with none of that gets a short chain, and no diagram\./);
@@ -62,7 +111,7 @@ test("the place is asked once and changed by the person's words, with each showi
   const places = reference("where-plans-show.md");
 
   assert.match(sectionOf("0. Read first"), /`showPlansIn` line/);
-  assert.match(places, /Where a pane draws, nothing is asked: plans show there, the first message of a plan says the one quiet line, and nothing is written until they name a place\. Where none draws, ask it once, last in your first message with the plan's first questions \(section 4\), never on the story\./);
+  assert.match(places, /Where a pane draws, nothing is asked: plans show there, the first message of a plan says the one quiet line, and nothing is written until they name a place\. Where none draws, ask it once, last in your first message with the plan's first questions \(section 2\), never on the story\./);
   assert.match(places, /page, html, web page, artifact, sidebar, side pane, pane, board, chat, text/);
   assert.match(places, /only when they are talking about where things are shown, never because the word page or chat appears in a request about their own code/);
   assert.match(places, /confirm in one line/);
@@ -72,24 +121,25 @@ test("the place is asked once and changed by the person's words, with each showi
 test("a reported problem is still made to fail first, asking only for the go-ahead", () => {
   const truth = sectionOf("1. Find out what is true");
 
-  assert.ok(headingAt("1. Find out what is true") < headingAt("4. What you found, on the board"));
+  assert.ok(headingAt("1. Find out what is true") < headingAt("2. What you found, on the board"));
   assert.match(truth, /ask only that, first, in the chat, before any story: the steps alone, not a grilling question, no cause, findings, options or decisions/);
   assert.match(truth, /Never ship a guessed fix/);
 });
 
 test("the playback keeps its one yes and stays the last stop before anything is built", () => {
-  const playback = sectionOf("10. Play back, then publish");
+  const playback = sectionOf("8. Play back, then publish");
 
-  assert.match(playback, /Never skip it\. The playback carries no open question/);
+  assert.match(playback, /Never skip it\. The playback carries no open question: one found while writing the tickets is one more round first \(section 3\)\./);
   assert.match(playback, /That yes is the only one, and no ticket of the plan starts before it\./);
   assert.match(playback, /`awaitsYes: true`/);
-  assert.match(playback, /a go-ahead given earlier in an answer to the questions/);
+  assert.match(playback, /These are not it: a yes that took a round's recommended answers, and a reply that corrects the plan/);
+  assert.match(sectionOf("3. Clarify every open point, in rounds"), /An answer settles the questions and nothing else, however eager it reads \("ok go on"\): nothing is filed or started on it/);
 });
 
 test("the place question rides with the first questions and never stops a plan on its own", () => {
   const places = reference("where-plans-show.md");
 
-  assert.match(sectionOf("4. What you found, on the board"), /do what the view's line says: with a pane, no place question; without, it rides last with these, never a stop of its own/);
+  assert.match(sectionOf("2. What you found, on the board"), /do what the view's line says: with a pane, no place question; without, it rides last with these, never a stop of its own/);
   assert.match(places, /The question is never a stop of its own/);
   assert.match(places, /A question lives in one place: the chat points at it, and only where plans show in the chat is it typed there\./);
   assert.match(places, /the side pane where one can be drawn, else the chat/);
@@ -120,4 +170,10 @@ test("work of more than one part with a choice left, or asked for loosely, reach
   assert.match(frontDoor, /\*\*Small and exact\.\*\* One place and a clear outcome\. Ask first, in one message, only the choices that are theirs/);
   assert.match(frontDoor, /A go-ahead settles the question it answered; words that add scope are new scope, never a yes to build\./);
   assert.match(frontDoor, /^Unsure between two paths: take the lighter, say why\.$/m);
+});
+
+test("asked to plan it, talk it through or be asked first, the front door loads the plan whatever the size", () => {
+  const frontDoor = readFileSync(path.join(SKILL_FOLDER, "..", "sidequest", "SKILL.md"), "utf8");
+
+  assert.match(frontDoor, /^- \*\*They ask to plan it, talk it through or be asked first\*\*, whatever the size: load `sidequest:plan`\.$/m);
 });

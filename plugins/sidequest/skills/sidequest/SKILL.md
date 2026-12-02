@@ -30,6 +30,7 @@ When they type stop, not now, or do this instead about work in flight, call `mcp
 
 ## 2. Take the lightest path that fits
 
+- **They ask to plan it, talk it through or be asked first**, whatever the size: load `sidequest:plan`.
 - **A tracker issue they name** (a key like `PAY-41`, a link to it), however small it looks: load `sidequest:plan`, which reads the whole issue and the code before it says anything.
 - **Something is broken**, however small the fix looks: make it fail before naming a cause or changing anything. One known command reproduces it: run it. Seen failing, one obvious cause in one place: fix it inline, the check passing after. Anything more, a yes to make it fail, or a decision of theirs: load `sidequest:plan`, which asks only that yes first.
 - **More than one part with a choice left, or a loose request.** In work with more than one part, count the choices a reviewer would argue about and the behaviours that change for other people (what stays, what goes, a default). One is enough, also when the direction is set; so is a loose ask ("whatever is missing", "anything else"). Load `sidequest:plan`, however small each part looks. A go-ahead settles the question it answered; words that add scope are new scope, never a yes to build.

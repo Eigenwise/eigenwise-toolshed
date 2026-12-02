@@ -11,6 +11,8 @@ import { statusWords } from '../status-words'
 import { withTicketRef } from './running-agents'
 import type { RunningAgentRow } from './running-agents'
 import { pathRows } from './path-rows'
+import { builtWords, storiesBeingBuilt } from './build-progress'
+import type { StoryBuildProgress } from './build-progress'
 import { effortAfterModel, HOW_TO_CHANGE_ROUTING, modelAndEffort, modelsAndTheirWork, ROUTING_LABEL } from './routing-section'
 import type { ModelAndItsWork } from './routing-section'
 
@@ -53,6 +55,8 @@ export type PaneLine =
   // One row of the routing section: a model and effort in a column `modelWidth` wide, and work it runs. A model's
   // work that runs past the row goes on under it, with no model.
   | { kind: 'route'; model: string; modelWidth: number; categories: string }
+  // How far a plan in flight is built: its title and `words` on one row, the bar on the row under it.
+  | { kind: 'progress'; storyId: string; label: string; built: number; total: number; words: string }
 
 export type PaneContent = {
   cards: readonly BoardCard[]
@@ -313,15 +317,33 @@ const nowRows = (content: PaneContent): SectionRow[] => [
   ...interruptedCards(content).map(card => interruptedRow(card, content.now)),
 ]
 
-const nowBlock = (rows: readonly SectionRow[]): PaneLine[] =>
-  rows.length === 0 ? [{ kind: 'sentence', text: NOTHING_IS_RUNNING, isDim: false }] : [label('Now', 'live'), ...rows]
+export type ProgressLine = Extract<PaneLine, { kind: 'progress' }>
+
+// The host draws the title and the count on one row and wraps a longer one, so the title is cut to leave the count whole.
+const progressLine = (progress: StoryBuildProgress, columns: number): ProgressLine => {
+  const words = builtWords(progress)
+
+  return { kind: 'progress', storyId: progress.storyId, label: cutToColumns(progress.title, Math.max(SHORTEST_TEXT, columns - words.length - 1)), built: progress.built, total: progress.total, words }
+}
+
+// Counted from every card, a week-old one too, so the bar's total is the whole plan.
+const progressLines = (content: PaneContent): ProgressLine[] =>
+  storiesBeingBuilt(content.cards, content.storiesToRead).map(progress => progressLine(progress, content.columns))
+
+// The plan view of a story in flight draws its bar under its title.
+export const storyProgressLine = (content: PaneContent, storyId: string | undefined): ProgressLine | undefined =>
+  progressLines(content).find(line => line.storyId === storyId)
+
+// The bars of plans in flight sit at the top of what runs, where they are seen without scrolling.
+const nowBlock = (rows: readonly SectionRow[], bars: readonly ProgressLine[]): PaneLine[] =>
+  rows.length === 0 ? [{ kind: 'sentence', text: NOTHING_IS_RUNNING, isDim: false }, ...bars] : [label('Now', 'live'), ...bars, ...rows]
 
 // Grouped by piece of work, a ticket running in another session is drawn under its piece, so nothing is said above it.
-const nowBlockByPiece = (content: PaneContent): PaneLine[] => {
+const nowBlockByPiece = (content: PaneContent, bars: readonly ProgressLine[]): PaneLine[] => {
   const rows = whatRunsRows(content, agentWordsByPiece)
   const isAnyRunningElsewhere = interruptedCards(content).some(card => isRunningElsewhereAt(card.agentWroteAt, content.now))
 
-  return rows.length === 0 && isAnyRunningElsewhere ? [] : nowBlock(rows)
+  return rows.length === 0 && isAnyRunningElsewhere ? [...bars] : nowBlock(rows, bars)
 }
 
 const recommendedAside = (card: BoardCard): string => (card.recommended ? `recommended: ${card.recommended}` : '')
@@ -636,27 +658,30 @@ const spansSeveralPiecesOfWork = (cards: readonly BoardCard[]): boolean =>
   new Set(cards.flatMap(card => (card.piece === undefined ? [] : [card.piece.order]))).size > 1
 
 // Seen in a real run: the plan sat above what waited on the person. Whatever waits on them is the first section.
-const byPiecePaneLines = (content: PaneContent, entries: readonly WhatACardIs[], olderCount: number): PaneLine[] =>
+// Counted from every card before the week-old ones are set apart.
+type WholeBoardCounts = { olderCount: number; bars: readonly ProgressLine[] }
+
+const byPiecePaneLines = (content: PaneContent, entries: readonly WhatACardIs[], whole: WholeBoardCounts): PaneLine[] =>
   gapBetween([
     introBlock(content),
     section(WAITS_ON_YOU, 'waiting', planDecisionsRows(content)),
-    nowBlockByPiece(content),
+    nowBlockByPiece(content, whole.bars),
     section(BEING_CHECKED, 'plain', beingCheckedRows(content)),
     storiesBlock(content, storyIdsHeading(entries)),
     section('You could', 'plain', youCouldRows(content)),
     ...pieceBlocks(entries),
     section(FINISHED_LABEL, 'dim', finishedRows(content)),
     setAsideBlock(content.cards),
-    olderBlock(olderCount),
+    olderBlock(whole.olderCount),
     routingBlock(content),
     leftoverWorktreeBlock(content),
   ])
 
-const recentPaneLines = (content: PaneContent, olderCount: number): PaneLine[] => {
+const recentPaneLines = (content: PaneContent, whole: WholeBoardCounts): PaneLine[] => {
   const entries = whatEachCardIs(content)
   const shown = [...cardsWithAnAgent(content), ...reviewCards(content), ...entries.map(entry => entry.card)]
 
-  return spansSeveralPiecesOfWork(shown) ? byPiecePaneLines(content, entries, olderCount) : byStatusPaneLines(content, olderCount)
+  return spansSeveralPiecesOfWork(shown) ? byPiecePaneLines(content, entries, whole) : byStatusPaneLines(content, whole)
 }
 
 // Seen in a real run: the line on what gets a ticket sat under a plan and a running build, which the person was already
@@ -667,7 +692,7 @@ const hasNothingBesideTickets = (content: PaneContent, olderCount: number): bool
 const isEmptyBoard = (content: PaneContent, ticketSections: readonly PaneLine[][], olderCount: number): boolean =>
   ticketSections.every(block => block.length === 0) && hasNothingBesideTickets(content, olderCount)
 
-const byStatusPaneLines = (content: PaneContent, olderCount: number): PaneLine[] => {
+const byStatusPaneLines = (content: PaneContent, whole: WholeBoardCounts): PaneLine[] => {
   const waitsOnYou = section(WAITS_ON_YOU, 'waiting', [...planDecisionsRows(content), ...waitingRows(content, false)])
   const ticketSections = [
     waitsOnYou,
@@ -678,18 +703,18 @@ const byStatusPaneLines = (content: PaneContent, olderCount: number): PaneLine[]
     section('Done', 'dim', doneRows(content)),
   ]
   const finished = section(FINISHED_LABEL, 'dim', finishedRows(content))
-  const nearlyEmpty = isEmptyBoard(content, ticketSections, olderCount) ? sentenceLines(NEARLY_EMPTY, content.columns, true) : []
+  const nearlyEmpty = isEmptyBoard(content, ticketSections, whole.olderCount) ? sentenceLines(NEARLY_EMPTY, content.columns, true) : []
 
   return gapBetween([
     introBlock(content),
     waitsOnYou,
-    nowBlock(nowRows(content)),
+    nowBlock(nowRows(content), whole.bars),
     storiesBlock(content, new Set()),
     nearlyEmpty,
     ...ticketSections.slice(1),
     finished,
     setAsideBlock(content.cards),
-    olderBlock(olderCount),
+    olderBlock(whole.olderCount),
     routingBlock(content),
     leftoverWorktreeBlock(content),
   ])
@@ -700,7 +725,7 @@ const byStatusPaneLines = (content: PaneContent, olderCount: number): PaneLine[]
 export const boardPaneLines = (content: PaneContent): PaneLine[] => {
   const older = new Set(olderCards(content).map(card => card.id))
 
-  return recentPaneLines({ ...content, cards: content.cards.filter(card => !older.has(card.id)) }, older.size)
+  return recentPaneLines({ ...content, cards: content.cards.filter(card => !older.has(card.id)) }, { olderCount: older.size, bars: progressLines(content) })
 }
 
 const olderTicketLine = (card: BoardCard, now: number): PaneLine => ({
@@ -729,14 +754,24 @@ export type ScrollWindow = { offset: number; bodyRows: number; isFocused: boolea
 
 const scrollHint = (isFocused: boolean): string => (isFocused ? 'the arrow keys scroll' : 'press ctrl+x, then tab, then the arrow keys')
 
+const PROGRESS_ROWS = 2
+
+const rowsOfLine = (line: PaneLine): number => (line.kind === 'progress' ? PROGRESS_ROWS : 1)
+
+const rowsOfLines = (lines: readonly PaneLine[]): number => lines.reduce((rows, line) => rows + rowsOfLine(line), 0)
+
+const linesWithinRows = (lines: readonly PaneLine[], rows: number): number =>
+  lines.reduce<number[]>((ends, line) => [...ends, (ends.at(-1) ?? 0) + rowsOfLine(line)], []).filter(end => end <= rows).length
+
 // The cue takes the last row the window shows, so what it covers moves one row down and is counted below.
 export const withScrollCue = (lines: readonly PaneLine[], window: ScrollWindow): PaneLine[] => {
   const lastShown = window.offset + window.bodyRows - 1
-  const below = lines.length - lastShown
+  const below = rowsOfLines(lines) - lastShown
   if (window.bodyRows < 2 || below <= 1) return [...lines]
   const cue: PaneLine = { kind: 'scroll-cue', text: `${below} more below: ${scrollHint(window.isFocused)}` }
+  const shownLines = linesWithinRows(lines, lastShown)
 
-  return [...lines.slice(0, lastShown), cue, ...lines.slice(lastShown)]
+  return [...lines.slice(0, shownLines), cue, ...lines.slice(shownLines)]
 }
 
 const rowsOf = (text: string, columns: number): number =>
@@ -772,7 +807,7 @@ export const MOST_ROWS_ASKED = 20
 const FEWEST_ROWS_ASKED = 3
 
 export const rowsToAskFor = (lines: readonly PaneLine[]): number =>
-  Math.min(MOST_ROWS_ASKED, Math.max(FEWEST_ROWS_ASKED, lines.length))
+  Math.min(MOST_ROWS_ASKED, Math.max(FEWEST_ROWS_ASKED, rowsOfLines(lines)))
 
 export const cutToColumns = (text: string, columns: number): string =>
   text.length <= columns ? text : `${text.slice(0, Math.max(0, columns - 3))}...`
@@ -797,12 +832,16 @@ export const fittedRow = (row: SectionRow, room: number): { text: string; aside:
   return { text: shownText, aside: fittedAside(row.aside, room - shownText.length - ASIDE_GAP.length) }
 }
 
+type WordsLine = Exclude<PaneLine, { kind: 'gap' | 'route' | 'progress' }>
+
+const wordsLineText = (line: WordsLine): string => (line.kind === 'row' || line.kind === 'older-ticket' ? `  ${line.text}  ${line.aside}`.trimEnd() : line.text)
+
 const lineText = (line: PaneLine): string => {
   if (line.kind === 'gap') return ''
   if (line.kind === 'route') return `  ${line.model.padEnd(line.modelWidth)}${line.categories}`
-  if (line.kind === 'row' || line.kind === 'older-ticket') return `  ${line.text}  ${line.aside}`.trimEnd()
+  if (line.kind === 'progress') return `  ${line.label}: ${line.words}`
 
-  return line.text
+  return wordsLineText(line)
 }
 
 export const paneLinesAsText = (lines: readonly PaneLine[]): string => lines.map(lineText).join('\n')

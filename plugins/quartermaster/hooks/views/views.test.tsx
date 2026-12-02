@@ -723,7 +723,7 @@ const interruptLines = (day: string, count: number): string =>
 /** Five sessions a person worked in and six interrupts: a round is due, and nothing is noticed. */
 const seedDueRound = (files: Map<string, string>): void => {
   for (let session = 0; session < 5; session++) sessionFile(files, `2026-11-1${session}`, `w${session}`, turnLines(`2026-11-1${session}`, 2))
-  sessionFile(files, '2026-11-14', 'stopped', interruptLines('2026-11-14', 6))
+  sessionFile(files, '2026-11-14', 'stopped', turnLines('2026-11-14', 1) + interruptLines('2026-11-14', 6))
 }
 
 const ROUND_RECORD = `${QUARTERMASTER_FOLDER}/round.json`

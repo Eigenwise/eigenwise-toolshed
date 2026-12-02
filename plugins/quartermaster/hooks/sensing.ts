@@ -208,6 +208,7 @@ export class TurnBuffer {
   private events: SensedEvent[] = []
   private toolCount = 0
   private previousTurnToolCount = 0
+  private personPrompted = false
 
   add(events: readonly SensedEvent[]): void {
     this.events.push(...events)
@@ -215,6 +216,15 @@ export class TurnBuffer {
 
   pending(): SensedEvent[] {
     return [...this.events]
+  }
+
+  /** The person typed a prompt in the turn still running. */
+  notePersonsPrompt(): void {
+    this.personPrompted = true
+  }
+
+  hasPersonPrompt(): boolean {
+    return this.personPrompted
   }
 
   countToolCall(): void {
@@ -235,8 +245,9 @@ export class TurnBuffer {
   }
 
   closeTurn(durationMs: number, at: string): SensedEvent[] {
-    const closed: SensedEvent[] = [...this.events, { kind: 'turn', at, durationMs, toolCount: this.toolCount }]
+    const closed: SensedEvent[] = [...this.events, { kind: 'turn', at, durationMs, toolCount: this.toolCount, person: this.personPrompted }]
     this.events = []
+    this.personPrompted = false
     this.previousTurnToolCount = this.toolCount
     this.toolCount = 0
 

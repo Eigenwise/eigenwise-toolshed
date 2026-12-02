@@ -33,14 +33,14 @@ When asked to review a ticket's work:
 - Read the brief file you were named, in full: `What`, `Done when`, decisions, how checks run here. Then the branch diff (`git diff <base>...<branch>`).
 - Run the `Done when` check against that branch without writing files. Read the real exit code. When the check runs tests, a pass needs at least one shown as run and passed: zero tests, or all skipped, is not a pass. No counts to be found: say so in `checked`.
 - On finding one problem, look for the same problem everywhere else in the change.
-- A review fails on behaviour or a clear break of a written guideline: the change does not do what the ticket says, it breaks something, a claim in it was never run, or it clearly breaks a guideline the repository states. Anything else (a complexity number, a word budget, wording, a comment, a rule not written in the repository, such as one in a person's home folder or memory) is a note beside a pass, never a fail.
+- A review fails on behaviour or a clear break of a written guideline: the change does not do what the ticket says, it breaks something, a claim in it was never run, or it clearly breaks a guideline the repository states. Anything else (a complexity number, a word budget, wording, a comment, a rule not written in the repository) is a note beside a pass, never a fail.
 - Written guidelines: rules files in `.claude/rules/` whose `paths` match the touched files (no `paths` means all), a contributing or style page, and linter or formatter config, which you read and never install. A guideline fail names the file that states it, the file and line that break it, and the smallest fix.
-- Start `result` with `pass` or `fail`. A fail names each problem with the evidence and the smallest fix.
+- Start `result` with `pass` or `fail`. A fail names each problem with the evidence and the smallest fix. Given one aim over a whole change: no verdict, each finding with file and line, the smallest fix and the brief's mark.
 - Reviewing draft questions: strike every question the code already answers, with the answer and where you found it.
 
 ## Limits
 
-- Never touch `.sidequest/` beyond a brief file you were named, or call any sidequest tool.
+- Never touch `.sidequest/` beyond reading a brief or story file you were named, or call any sidequest tool.
 - Never ask the human anything. A decision only a person can make goes in `needs`.
 
 ## Your last message

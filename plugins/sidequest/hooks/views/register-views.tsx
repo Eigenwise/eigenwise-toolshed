@@ -18,10 +18,7 @@ import {
   withDecisionWordsTyped,
   withItemTicked,
   withPlanWordsTyped,
-  withProposedTicketDropToggled,
-  withProposedTicketWordsKept,
   withEnteredWords,
-  withProposedTicketWordsTyped,
   withTicketWordsTyped,
 } from './answer-form'
 import type { RemarkTaken } from './answer-form'
@@ -36,6 +33,7 @@ import {
   correctionRefusalOf,
   decisionsRefusalOf,
   isAnswerWithSession,
+  isYesPressedWithAChange,
   paneAnswerText,
   planAnsweredByHuman,
   saidAboutStory,
@@ -43,7 +41,7 @@ import {
   saidToItsAgent,
   saidYesOnThePlan,
   wordsForItsAgent,
-  yesRefusalOf,
+  YES_SENT_AS_CHANGE,
 } from '../human-answers'
 import type { HumanWrite, PlaybackAnswers, StoryRemark } from '../human-answers'
 import { agentWritesOf, NOTHING_LOOKED_UP, plainWorkAt } from '../interrupted-work'
@@ -83,7 +81,7 @@ import type { BoardNotice, FinishedRun, StoredReturn } from './board-view'
 import { finishedAgentDetail, transcriptOf } from './finished-agents'
 import { DECISIONS_KEY, drawBoardPane } from './pane'
 import type { BoardPaneActions } from './pane'
-import { boardPaneLines, cardsBeingChecked, moreFinishedLines, MOST_ROWS_ASKED, olderTicketLines, paneLinesAsText, rowsToAskFor, setAsideLines } from './pane-sections'
+import { boardPaneLines, cardsBeingChecked, moreFinishedLines, MOST_ROWS_ASKED, olderTicketLines, paneLinesAsText, rowsToAskFor, setAsideLines, storyProgressLine } from './pane-sections'
 import type { PaneContent } from './pane-sections'
 import { agentRunningOn, runningAgentRows } from './running-agents'
 import type { BoardActivity, ListedAgent, RunningAgentRow } from './running-agents'
@@ -102,11 +100,11 @@ const NOTIFICATION_TITLE = 'Sidequest'
 
 // The host only follows a state name declared in the file that uses it, so each file names its own. The shape tags
 // decline what an earlier version stored, which outlives a reload: change one in every file when its fields change.
-const cardsOnBoard = atom({ plugin: 'sidequest', key: 'cards' } as const, null, { shape: 'cards-12' })
+const cardsOnBoard = atom({ plugin: 'sidequest', key: 'cards' } as const, null, { shape: 'cards-13' })
 const openTicket = atom({ plugin: 'sidequest', key: 'openTicket' } as const, null, { shape: 'ticket-detail-9' })
 const openStory = atom({ plugin: 'sidequest', key: 'openStory' } as const, null, { shape: 'story-detail-7' })
 const ticketForm = atom({ plugin: 'sidequest', key: 'ticketForm' } as const, NO_TICKET_FORM, { shape: 'ticket-form-4' })
-const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-6' })
+const planForm = atom({ plugin: 'sidequest', key: 'planForm' } as const, NO_PLAN_FORM, { shape: 'plan-form-7' })
 const storiesToOpen = atom({ plugin: 'sidequest', key: 'storiesToRead' } as const, [], { shape: 'stories-to-read-3' })
 const routingInForce = atom({ plugin: 'sidequest', key: 'routing' } as const, [], { shape: 'routing-2' })
 const boardSummary = atom({ plugin: 'sidequest', key: 'summary' } as const, { needsYou: 0, ready: 0, doing: 0, review: 0 })
@@ -363,23 +361,32 @@ async function remarkOnStory($: EngineInterface, id: string, press: StoryPress):
 
 const playbackAnswersOf = (story: Story, tickets: readonly Ticket[], form: PlanForm): PlaybackAnswers => ({
   proposed: inIdOrder(proposedTicketsOf(story, tickets)),
-  ticketAnswers: form.ticketAnswers,
   decisionAnswers: form.answers,
   typed: form.typed,
 })
 
-// The decisions' Send carries no answer on a ticket: those wait in the form for the yes or the correction.
 const planRemarkOf = (form: PlanForm): StoryRemarkOf => (story, stamp) =>
   story.questions.length === 0 ? correctedAtThePlayback(story, playbackAnswersOf(story, [], form), stamp) : planAnsweredByHuman(story, form.answers, form.typed, stamp)
 
 const formFor = async ($: EngineInterface, id: string): Promise<PlanForm> => planFormFor(await read($, planForm), id)
 
+async function isChangeTypedForTheYes($: EngineInterface, id: string): Promise<boolean> {
+  const [form, story] = await Promise.all([formFor($, id), boardLocation($).then(location => readStory($, location, id))])
+
+  return story !== undefined && isYesPressedWithAChange(story, form.typed)
+}
+
+async function sendYesAsChange($: EngineInterface, id: string): Promise<void> {
+  if (await sendCorrection($, id, '')) $.ui.toast(YES_SENT_AS_CHANGE)
+}
+
 // The person's yes on the playback, pressed on the board, reaches the session as their message and the plan's log, as
 // typing yes would; the session's patch on that yes makes the tickets live.
 async function sayYesToPlan($: EngineInterface, id: string): Promise<void> {
+  if (await isChangeTypedForTheYes($, id)) return sendYesAsChange($, id)
   const [form, tickets] = await Promise.all([formFor($, id), loadTickets($)])
   const answersOf = (story: Story): PlaybackAnswers => playbackAnswersOf(story, tickets, form)
-  const press = { remarkOf: (story: Story, stamp: string) => saidYesOnThePlan(story, answersOf(story), stamp), refusalOf: (story: Story) => yesRefusalOf(story, answersOf(story)) }
+  const press = { remarkOf: (story: Story, stamp: string) => saidYesOnThePlan(story, answersOf(story), stamp), refusalOf: correctionRefusalOf }
   if (await remarkOnStory($, id, press)) await update($, planForm, () => NO_PLAN_FORM)
 }
 
@@ -387,14 +394,24 @@ async function sayYesToPlan($: EngineInterface, id: string): Promise<void> {
 // takes what the field holds, Enter the text it came with.
 async function sendPlanAnswers($: EngineInterface, id: string, entered = ''): Promise<void> {
   const form = withEnteredWords(await formFor($, id), entered)
-  if (await remarkOnStory($, id, { remarkOf: planRemarkOf(form), refusalOf: decisionsRefusalOf })) await update($, planForm, now => formAfterDecisionsSent(planFormFor(now, id)))
+  const isSent = await remarkOnStory($, id, { remarkOf: planRemarkOf(form), refusalOf: decisionsRefusalOf })
+  await update($, planForm, now => (isSent ? formAfterDecisionsSent(planFormFor(now, id)) : withEnteredWords(planFormFor(now, id), entered)))
 }
 
+// The host empties the field on Enter and draws it again from the form, so a send that did not go out puts the words
+// Enter brought back in the form: they stay in the field, never erased (seen by the owner on 30 November 2026).
 async function sendPlaybackCorrection($: EngineInterface, id: string, entered = ''): Promise<void> {
+  await sendCorrection($, id, entered)
+}
+
+async function sendCorrection($: EngineInterface, id: string, entered: string): Promise<boolean> {
   const [stored, tickets] = await Promise.all([formFor($, id), loadTickets($)])
   const form = withEnteredWords(stored, entered)
   const press = { remarkOf: (story: Story, stamp: string) => correctedAtThePlayback(story, playbackAnswersOf(story, tickets, form), stamp), refusalOf: correctionRefusalOf }
-  if (await remarkOnStory($, id, press)) await update($, planForm, now => formAfterCorrectionSent(planFormFor(now, id)))
+  const isSent = await remarkOnStory($, id, press)
+  await update($, planForm, now => (isSent ? formAfterCorrectionSent(planFormFor(now, id)) : withEnteredWords(planFormFor(now, id), entered)))
+
+  return isSent
 }
 
 // One send: the picked answer, the ticked extras and any words go out as one answer on the ticket and in the chat.
@@ -671,15 +688,6 @@ function paneActions($: EngineInterface): BoardPaneActions {
     typePlanWords: async (id, typed) => {
       await update($, planForm, form => withPlanWordsTyped(form, id, typed))
     },
-    toggleProposedTicketDrop: async (id, ticket) => {
-      await update($, planForm, form => withProposedTicketDropToggled(form, id, ticket))
-    },
-    typeProposedTicketWords: async (id, ticket, typed) => {
-      await update($, planForm, form => withProposedTicketWordsTyped(form, id, ticket, typed))
-    },
-    keepProposedTicketWords: async (id, ticket, typed) => {
-      await update($, planForm, form => withProposedTicketWordsKept(form, id, ticket, typed))
-    },
     sendPlanAnswers: (id, entered) => sendPlanAnswers($, id, entered),
     sendPlaybackCorrection: (id, entered) => sendPlaybackCorrection($, id, entered),
     sayYesToPlan: id => sayYesToPlan($, id),
@@ -758,7 +766,8 @@ export const registerViews = (on: On): void => {
     const older = linesWhenShown(isOlderShown, () => olderTicketLines(content))
     const moreFinished = linesWhenShown(isMoreFinishedShown, () => moreFinishedLines(content))
     const forms = { ticket: ticketFormFor(ticketFormNow, detail?.id ?? ''), plan: planFormFor(planFormNow, story?.id ?? '') }
-    const state = { props: e.props, summary, lines: boardPaneLines(content), setAside, older, detail, story, finishedAgent, moreFinished, forms }
+    const storyBar = storyProgressLine(content, story?.id)
+    const state = { props: e.props, summary, lines: boardPaneLines(content), setAside, older, detail, story, storyBar, finishedAgent, moreFinished, forms }
 
     return drawBoardPane($.ui.resolve(e), state, paneActions($))
   })
