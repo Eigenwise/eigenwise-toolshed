@@ -40,8 +40,17 @@ const filesOf = ($: EngineInterface): FileSystem => ({
 const userSkillsOf = async ($: EngineInterface): Promise<string[]> =>
   (await $.command.list().catch(() => [])).filter(command => command.source === 'user').map(command => command.name)
 
+// Without an id from the host, this load is the session, as it was before the id was read.
+const conversationOf = async ($: EngineInterface, loadTag: string): Promise<string> => {
+  const id = await $.session.id().catch(() => '')
+
+  return id === '' ? loadTag : id
+}
+
 const openMemory = async ($: EngineInterface, cwd: string): Promise<SessionMemory> => {
-  const session = new SessionMemory(filesOf($), cwd, eventsDirectoryFor(await configDirectoryOfSession($), cwd), await userSkillsOf($), (await $.clock.now()).toString(36))
+  const loadTag = (await $.clock.now()).toString(36)
+  const directory = eventsDirectoryFor(await configDirectoryOfSession($), cwd)
+  const session = new SessionMemory(filesOf($), cwd, directory, await userSkillsOf($), loadTag, await conversationOf($, loadTag))
   await session.load(await $.clock.now())
 
   return session
@@ -150,11 +159,13 @@ const dueOfferOf = async ($: EngineInterface, session: SessionMemory): Promise<D
   const now = await $.clock.now()
   const record = await readRoundRecord(session.files, session.cwd, now)
 
-  return { record, offer: await session.offerInSight(now, record) }
+  const impressionsPath = impressionsPathFor(await configDirectoryOfSession($), session.cwd)
+
+  return { record, offer: await session.offerInSight(now, record, impressionsPath) }
 }
 
-const isOfferedInThisSession = async ($: EngineInterface, session: SessionMemory, due: DueOffer): Promise<boolean> =>
-  hasSomethingToOffer(due.offer) && mayOfferInSession(due.record, session.sessionTag, await $.clock.now())
+const isOfferedInThisSession = async ($: EngineInterface, due: DueOffer): Promise<boolean> =>
+  hasSomethingToOffer(due.offer) && mayOfferInSession(due.record, offerInThisSession.hasShown(), await $.clock.now())
 
 // Read again right before the line goes out: since the start the person may have pressed Later or started a round.
 const offerForThisPrompt = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<Offer | undefined> => {
@@ -162,20 +173,19 @@ const offerForThisPrompt = async ($: EngineInterface, e: Parameters<Hook<'prompt
   const session = await memoryOf($)
   const due = await dueOfferOf($, session)
 
-  return (await isOfferedInThisSession($, session, due)) ? due.offer : undefined
+  return (await isOfferedInThisSession($, due)) ? due.offer : undefined
 }
 
-const recordOffered = async ($: EngineInterface): Promise<void> => {
+const recordOffered = async ($: EngineInterface, wasShownInThisLoad: boolean): Promise<void> => {
   const session = await memoryOf($)
   const now = await $.clock.now()
-  await changeRoundRecord(session.files, session.cwd, record => withOffer(record, session.sessionTag, now))
+  await changeRoundRecord(session.files, session.cwd, record => withOffer(record, wasShownInThisLoad, now))
 }
 
 // A record that cannot be written leaves the prompt and its line as they were.
 const recordTold = async ($: EngineInterface, notice: ProposalNotice | undefined, offer: Offer | undefined): Promise<void> => {
   if (notice !== undefined) await recordNamed($, notice).catch(() => undefined)
-  if (offer !== undefined) offerInThisSession.markOffered()
-  if (offer !== undefined) await recordOffered($).catch(() => undefined)
+  if (offer !== undefined) await recordOffered($, offerInThisSession.markOffered()).catch(() => undefined)
 }
 
 const noteCorrection = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<void> => {
@@ -208,15 +218,15 @@ const publishOffer = async ($: EngineInterface, session: SessionMemory): Promise
   return due
 }
 
-/** The first pause of a session where a round is due shows it to the person, once a day across the project's sessions. */
-const offerRoundAtPause = async ($: EngineInterface, session: SessionMemory, due: DueOffer): Promise<void> => {
+/** The first pause where a round is due shows it to the person, once a day across the project, reloads included. */
+const offerRoundAtPause = async ($: EngineInterface, due: DueOffer): Promise<void> => {
   const round = due.offer.round
-  if (round === undefined || !offerInThisSession.isPauseOpen() || !(await isOfferedInThisSession($, session, due))) return
+  if (round === undefined || !offerInThisSession.isPauseOpen() || !(await isOfferedInThisSession($, due))) return
   if (!hasSomeoneToTell(await $.session.surfaces())) return
   offerInThisSession.spendPause()
-  offerInThisSession.markOffered()
+  const wasShownInThisLoad = offerInThisSession.markOffered()
   await showRoundAtPause($, round)
-  await recordOffered($)
+  await recordOffered($, wasShownInThisLoad)
 }
 
 const startSession: Hook<'session.start'> = async ($, e, next) => {
@@ -234,7 +244,7 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   await publish($, await session.published(await $.clock.now()))
   await publishShownIn($, session.files, session.cwd).catch(() => undefined)
   const due = await publishOffer($, session).catch(() => undefined)
-  offerInThisSession.startSession(due !== undefined && (await isOfferedInThisSession($, session, due)))
+  offerInThisSession.startSession(due !== undefined && (await isOfferedInThisSession($, due)))
   await startInbox($)
   await tellAboutOlderToolshedForAll($, e.cwd).catch(() => undefined)
 
@@ -258,7 +268,7 @@ const senseToolCall: Hook<'tool.call'> = async ($, e, next) => {
   const at = await isoNow($)
   const verdict = takeVerdict(e.tool_use_id)
   const wasShownToPerson = promptsShown.wasShownForThisCall(e.tool, outcome.command, verdict)
-  const call = { tool: e.tool, command: outcome.command, session: session.sessionTag, wasShownToPerson }
+  const call = { tool: e.tool, command: outcome.command, session: session.conversation, wasShownToPerson }
   session.buffer.add(toolCallEvents(outcome, at, verdict))
   session.buffer.add(personCommandEvents(call, outcome, at, verdict, command => session.wasApprovedBefore(command)))
   if (e.agentId === undefined) session.buffer.countToolCall()
@@ -279,7 +289,7 @@ const senseTypedShell: Hook<'session.append'> = async ($, e, next) => {
   if (command !== undefined) {
     countedRows.add(e.uuid)
     const session = await memoryOf($)
-    session.buffer.add(typedShellEvents(command, await isoNow($), session.sessionTag))
+    session.buffer.add(typedShellEvents(command, await isoNow($), session.conversation))
   }
 
   return next(e)
@@ -355,13 +365,15 @@ const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
   const session = await memoryOf($)
   const now = await $.clock.now()
   if (e.isAborted) session.buffer.add([{ kind: 'interrupt', at: new Date(now).toISOString() }])
-  const error = await session.flush(session.buffer.closeTurn(e.durationMs, new Date(now).toISOString()), now)
+  // A `/clear` goes on under a new id with no session start, so the id is read again at each turn's end.
+  session.conversation = await conversationOf($, session.sessionTag)
+  const error = await session.flush(session.buffer.closeTurn(e.durationMs, new Date(now).toISOString(), session.conversation), now)
   // A press in the pane writes rejected.md without this session's memory, so the turn's end reads it again.
   await publish($, await session.refreshRejections(now))
   const due = await publishOffer($, session).catch(() => undefined)
   await refreshAtTurnEnd($, eventsNotSavedStatus(session, error))
   // Shown after the turn's own work is written, so nothing the turn did waits on it, and a failure shows nothing.
-  if (due !== undefined) await offerRoundAtPause($, session, due).catch(() => undefined)
+  if (due !== undefined) await offerRoundAtPause($, due).catch(() => undefined)
 
   return result
 }

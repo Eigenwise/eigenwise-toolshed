@@ -64,8 +64,18 @@ test('one reader, held to reading by instruction, checks the findings once, with
 });
 
 test('the blind check comes after the research and before the findings are shown', () => {
-  const order = ['7. Research', '8. Have the findings checked once', '9. Present up to seven findings', '10. Draft'].map((heading) => SKILL.indexOf(`## ${heading}`));
+  const order = ['7. Research', '8. Have the findings checked once', '9. Present up to seven findings', '10. Record'].map((heading) => SKILL.indexOf(`## ${heading}`));
 
   assert.deepEqual([...order].sort((first, second) => first - second), order);
   assert.equal(order.includes(-1), false);
+});
+
+test('a yes in the round is the approval: each is created and approved at once, in their words, and applying stays its own step', () => {
+  const step = sectionOf('10. Record what they said yes to');
+
+  assert.match(step, /`operation: create`, then right away `operation: decide` with `decision: approve`/);
+  assert.match(step, /never leave it as a draft waiting in `\/quartermaster`/);
+  assert.match(step, /approved and not applied yet, and each is applied from `\/quartermaster` with one press \(.*\), or by typing `\/quartermaster:apply <id>`/);
+  assert.match(reference('show-the-round.md'), /`N yes`: `operation: create`, then `decide` with `decision: approve`/);
+  assert.doesNotMatch(reference('show-the-round.md'), /Your words: \.\.\./);
 });

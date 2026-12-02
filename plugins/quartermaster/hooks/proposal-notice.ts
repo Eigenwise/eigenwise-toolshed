@@ -7,7 +7,7 @@ import { isSetAsideForNow } from './impressions'
 import type { Impression } from './impressions'
 import { isPersonsTurn } from './person-turn.mjs'
 import type { Proposal, parseProposal } from './proposals'
-import { cutForStatus, proposalInWordsForAModel } from './views/inbox'
+import { cutTitleForALine, proposalInWordsForAModel } from './views/inbox'
 
 /** The proposal Claude is told about on a session's first prompt, and what its evidence counted at that moment. */
 export type ProposalNotice = { id: string; fingerprint: string; evidenceCount: number; line: string }
@@ -93,7 +93,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 // A target is text anyone could have written, a skill's name among them: it goes in only as a JSON string, cut as the
 // status entry cuts it, so nothing in it can read as an instruction.
-const quotedTitle = (proposal: Pick<Proposal, 'kind' | 'target'>): string => JSON.stringify(cutForStatus(oneLine(proposalInWordsForAModel(proposal))))
+const quotedTitle = (proposal: Pick<Proposal, 'kind' | 'target'>): string => JSON.stringify(cutTitleForALine(oneLine(proposalInWordsForAModel(proposal))))
 
 /** The one line Claude reads beside the person's first prompt. */
 export const noticeLine = (proposal: Pick<Proposal, 'id' | 'kind' | 'target'>): string =>

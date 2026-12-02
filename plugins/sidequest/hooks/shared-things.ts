@@ -1,9 +1,10 @@
+import { worksInAWorktree } from './where-builds-run'
 import type { AgentRole, BoardConfig, SharedThing } from './board-config'
 import { fellBackToTheCheckout } from './linked-worktree-root'
 import { fallbackCategoryOf, hasRoute } from './routing'
 import type { Ticket } from './tickets'
 
-// With worktrees off every worker writes in the one checkout. Two of them there at once mixed each other's work in
+// Unless builds run in worktrees every worker writes in the one checkout. Two of them there at once mixed each other's work in
 // the 2026-11-19 baseline, so the checkout is held like any other shared thing, without being written anywhere.
 export const CHECKOUT = 'checkout'
 
@@ -19,10 +20,14 @@ const runsAs = (ticket: Ticket, config: BoardConfig): AgentRole | undefined => {
 }
 
 const writesInTheCheckout = (ticket: Ticket, config: BoardConfig): boolean =>
-  (!config.settings.worktrees && runsAs(ticket, config) === 'worker') || fellBackToTheCheckout(ticket)
+  (runsAs(ticket, config) === 'worker' && !worksInAWorktree(ticket, config.settings)) || fellBackToTheCheckout(ticket)
+
+// Named only once the person said builds run here, so a board from before the question reads as it did. A run nobody
+// was asked about still holds the checkout while it writes there.
+const isCheckoutNamed = (config: BoardConfig): boolean => config.settings.worktrees === false
 
 export const sharedThingsOf = (config: BoardConfig): Record<string, SharedThing> => ({
-  ...(config.settings.worktrees ? {} : { [CHECKOUT]: CHECKOUT_THING }),
+  ...(isCheckoutNamed(config) ? { [CHECKOUT]: CHECKOUT_THING } : {}),
   ...config.settings.shared,
 })
 

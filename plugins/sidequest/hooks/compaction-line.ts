@@ -4,7 +4,7 @@ import type { Story, Ticket } from './tickets'
 const LIVE_STATUSES = ['doing', 'review', 'needs-you', 'ready']
 
 const RELOAD_THE_SKILL =
-  "Load the sidequest:sidequest skill again before you go on with the person's request, its rules did not survive the compaction."
+  "Load the sidequest:sidequest skill again before you go on with the person's request, its rules did not survive the compaction. The ones not to lose: a question or a wait for the person goes on the board as a needs-you ticket with forYou (at a commit, push or pull request, with what they say yes to), never only in the chat; a plan is shown where the person reads plans; nothing is built before their yes."
 
 const storyInFlight = (tickets: readonly Ticket[], stories: readonly Story[]): string => {
   const storyId = LIVE_STATUSES.flatMap(status => tickets.filter(ticket => ticket.status === status)).find(ticket => ticket.story)?.story
@@ -33,13 +33,14 @@ const sessionWorkWords = (touched: readonly Ticket[], stories: readonly Story[])
 }
 
 // Open tickets an earlier session left are not this conversation's work, and counting them read as an instruction to
-// carry on with them, so only the tickets this session created, started or finished are counted.
+// carry on with them, so only the tickets this session created, started or finished are counted. The rules are given
+// on any board with a ticket, open or not: a session that finished everything still lost them.
 export const afterCompactionLine = (
   tickets: readonly Ticket[],
   stories: readonly Story[],
   ticketsThisSessionTouched: ReadonlySet<string>,
 ): string | undefined => {
-  if (liveCounts(tickets).length === 0) return undefined
+  if (tickets.length === 0) return undefined
   const touched = tickets.filter(ticket => ticketsThisSessionTouched.has(ticket.id))
 
   return `Sidequest: this conversation was just compacted.${sessionWorkWords(touched, stories)} ${RELOAD_THE_SKILL}`

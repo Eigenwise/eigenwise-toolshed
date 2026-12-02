@@ -1,6 +1,8 @@
 import type { ElementTable } from 'claude-code'
 
 import {
+  APPLY_BUTTON,
+  APPROVED_HEADING,
   NO_REASON_TYPED,
   NOTICED_HEADING,
   NOTICED_HINT,
@@ -11,9 +13,12 @@ import {
   REASON_LABEL,
   SET_ASIDE_HEADING,
   WAITING_HEADING,
+  WHAT_APPLY_DOES,
   WHAT_EACH_ANSWER_DOES,
   WHAT_EACH_PRESS_DOES,
+  approvedProposals,
   expectationLine,
+  isApprovedNotApplied,
   isWaiting,
   keptReasonLine,
   noticedCandidates,
@@ -32,6 +37,7 @@ import {
   NO_ROUND_DUE_NOW,
   ROUND_EXPLAINED,
   RUN_THE_ROUND,
+  STOP_OFFERS,
   WHAT_REVIEW_BUTTONS_DO,
   WHAT_ROUND_LATER_DOES,
   reviewRowSentence,
@@ -50,12 +56,14 @@ export type RoundOfferActions = {
   runRound: () => void
   runReview: () => void
   later: () => void
+  stopOffers: () => void
 }
 
 export type InboxActions = RoundOfferActions & {
   showProposal: (id: string) => void
   showCandidate: (fingerprint: string) => void
   approve: (id: string) => void
+  apply: (id: string) => void
   reject: (id: string) => void
   neverThisKind: (id: string) => void
   alreadyHandled: (id: string) => void
@@ -120,6 +128,7 @@ const roundButtons = ({ Box, Button }: Pick<InboxElements, 'Box' | 'Button'>, ac
   <Box key="round-answers" flexDirection="row" flexWrap="wrap" columnGap={1}>
     <Button key="run-round" variant="primary" onPress={actions.runRound}>{RUN_THE_ROUND}</Button>
     <Button key="round-later" onPress={actions.later}>Later</Button>
+    <Button key="round-stop-offers" onPress={actions.stopOffers}>{STOP_OFFERS}</Button>
   </Box>
 )
 
@@ -205,11 +214,12 @@ export const inboxList = (elements: InboxElements, content: InboxContent, action
   const { Box, Text } = elements
   const offer = content.offer ?? NOTHING_TO_OFFER
   const waiting = proposalsInSight(content.records).map(card => proposalRow(elements, card, actions))
+  const approved = approvedProposals(content.records).map(card => proposalRow(elements, card, actions))
   const setAside = proposalsSetAside(content.records).map(card => setAsideRow(elements, card, content.records))
   const noticed = noticedCandidates(content.candidates, content.records).map(candidate =>
     candidateRow(elements, candidate, actions, content.wholeCommands ?? NO_COMMANDS),
   )
-  const isEmpty = waiting.length + setAside.length + noticed.length === 0 && !hasSomethingToOffer(offer)
+  const isEmpty = waiting.length + approved.length + setAside.length + noticed.length === 0 && !hasSomethingToOffer(offer)
 
   return (
     <Box flexDirection="column">
@@ -218,10 +228,11 @@ export const inboxList = (elements: InboxElements, content: InboxContent, action
       {roundSection(elements, offer.round, offerHint(content.insights), actions)}
       {reviewSection(elements, offer.reviews, actions)}
       {section(elements, WAITING_HEADING, waiting)}
+      {section(elements, APPROVED_HEADING, approved)}
       {section(elements, SET_ASIDE_HEADING, setAside)}
       {section(elements, NOTICED_HEADING, noticed)}
       {noticed.length > 0 && <Text dimColor>{NOTICED_HINT}</Text>}
-      {placeHint(elements, waiting.length + noticed.length + offer.reviews.length)}
+      {placeHint(elements, waiting.length + approved.length + noticed.length + offer.reviews.length)}
       {insightsRow(elements, content, actions)}
     </Box>
   )
@@ -324,11 +335,22 @@ const backButton = ({ Box, Button }: InboxElements, actions: InboxActions) => (
   </Box>
 )
 
+const applyButtons = ({ Box, Text, Button }: InboxElements, card: ProposalCard, actions: InboxActions) => (
+  <Box flexDirection="column">
+    <Box key="proposal-apply" flexDirection="row" flexWrap="wrap" columnGap={1} marginTop={1}>
+      <Button key="apply" hotkey="a" variant="primary" onPress={() => actions.apply(card.id)}>{APPLY_BUTTON}</Button>
+      <Button key="back" hotkey="b" role="dismiss" onPress={actions.back}>Back</Button>
+    </Box>
+    <Text dimColor>{WHAT_APPLY_DOES}</Text>
+  </Box>
+)
+
 const keptReason = ({ Text }: InboxElements, reason: string | undefined) =>
   reason === undefined || reason === '' ? null : <Text>{`Your reason: ${reason}`}</Text>
 
 const answerArea = (elements: InboxElements, card: ProposalCard, actions: InboxActions, reason: ReasonInTheField) => {
   const { Box, Text } = elements
+  if (isApprovedNotApplied(card)) return applyButtons(elements, card, actions)
   if (!isWaiting(card)) {
     return (
       <Box flexDirection="column">

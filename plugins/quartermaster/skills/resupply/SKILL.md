@@ -6,9 +6,9 @@ argument-hint: "[candidate fingerprint]"
 
 # Resupply
 
-Find what this workspace is short of, from what the work was for first. Up to seven findings, each with a yes or no, and a proposal in the `/quartermaster` inbox for each yes. Nothing is applied here: the human approves, and `apply` makes the change.
+Find what this workspace is short of, from what the work was for first. Up to seven findings, each with a yes or no, and an approved proposal for each yes. Nothing is applied here: a yes in the round is the approval, and `apply` makes the change.
 
-Quartermaster offers this skill when a round is due. A no in words is recorded with `mcp__quartermaster__proposal`, `operation: round-later`. A command approved at the prompt in 3 separate sessions is a candidate named `approved <program> <hash>`, never the command: ask which command it is before proposing anything. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says.
+Quartermaster offers this skill only when there is something to work on, never as a daily duty. A no in words is recorded with `mcp__quartermaster__proposal`, `operation: round-later`. If the person says they never want rounds offered in this project (the pane's Don't offer says the same, and it stops review offers too), record `operation: round-offers`, `choice: off`; if they say to offer rounds again, `choice: on`. Running this skill by hand always works, whatever they chose. A command approved at the prompt in 3 separate sessions is a candidate named `approved <program> <hash>`, never the command: ask which command it is before proposing anything. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says.
 
 If an argument was given, it is one candidate fingerprint. Work on that candidate only.
 
@@ -70,8 +70,8 @@ Best first, each with a yes, a no or never this kind. Say for each whether the h
 
 Proposing nothing is a valid outcome. Never pad a round to look useful.
 
-## 10. Draft what they said yes to
+## 10. Record what they said yes to
 
-One `mcp__quartermaster__proposal` with `operation: create` per yes, a no with words and a never this kind, as `references/show-the-round.md` says. `references/proposal-fields.md` lists the fields. A researched install's body lists the candidates, the one chosen and why, its cost, or `unresearched`. The tool refuses a proposal the human already rejected: take that as final. A permission proposal follows the veto list in the `outfit` skill, and is never a broad rule.
+For each yes, one `mcp__quartermaster__proposal` with `operation: create`, then right away `operation: decide` with `decision: approve` and the person's words on that finding as `reason` (`yes` when they gave none). Their yes in the round is the approval: never ask for it again, and never leave it as a draft waiting in `/quartermaster`. A no with words and a never this kind are created and decided as `references/show-the-round.md` says. `references/proposal-fields.md` lists the fields. A researched install's body lists the candidates, the one chosen and why, its cost, or `unresearched`. The tool refuses a proposal the human already rejected: take that as final. A permission proposal follows the veto list in the `outfit` skill, and is never a broad rule.
 
-This skill never writes to the project or the human's setup. Drafting is all it does. Finish with the proposals by id and title, and that `/quartermaster` shows them.
+This skill never writes to the project or the human's setup. Recording the answers is all it does, and applying stays its own step. Close with the approved proposals by id and title, in one line: they are approved and not applied yet, and each is applied from `/quartermaster` with one press (it lists them under Approved, not applied yet), or by typing `/quartermaster:apply <id>`. Never start the apply skill yourself: the person does.

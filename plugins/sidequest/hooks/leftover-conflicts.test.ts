@@ -66,7 +66,7 @@ const startSession = ($: Engine) => $.session.start({ cwd: ROOT, surface: 'termi
 const ranBy = (agentId: string): string[] => [`${STAMP} started worker sonnet/medium`, `${STAMP} agent ${agentId} build requested sonnet/medium resolved sonnet`]
 
 const boardOf = (tickets: readonly Ticket[]): Map<string, string> =>
-  new Map([[`${ROOT}/.git/HEAD`, 'ref: refs/heads/main\n'], [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n'], ...tickets.map((ticket): [string, string] => [`${TICKETS}/${ticket.id}.md`, serializeTicket(ticket)])])
+  new Map([[`${ROOT}/.git/HEAD`, 'ref: refs/heads/main\n'], [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n'], [`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true } })], ...tickets.map((ticket): [string, string] => [`${TICKETS}/${ticket.id}.md`, serializeTicket(ticket)])])
 
 const ticketOf = (id: string, fields: Parameters<typeof newTicket>[1], log: string[] = []): Ticket => ({
   ...newTicket(id, { branch: 'main', ...fields }, STAMP),
@@ -129,7 +129,7 @@ test('more than two tickets on the same file names two and counts the rest, and 
 
 test('creating a ticket with a tracker key another open ticket carries names that ticket once', async ($, on) => {
   const files = boardOf([ticketOf('SQ-81', { title: 'PAY-41 Retry failed uploads', issue: 'PAY-41' }), ticketOf('SQ-82', { title: 'PAY-41 Old try', issue: 'PAY-41', status: 'done' })])
-  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 83, nextStory: 1, settings: {} }))
+  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 83, nextStory: 1, settings: { worktrees: true } }))
   const gitCalls = standInForEngine(on, files)
   await startSession($)
 
@@ -165,7 +165,7 @@ test('starting a ticket with a tracker key another open ticket carries names tha
 
 test('four created tickets of one story that share a key with one older open ticket name that ticket once', async ($, on) => {
   const files = boardOf([ticketOf('SQ-90', { title: 'PAY-60 Earlier try', issue: 'PAY-60' })])
-  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 91, nextStory: 1, settings: {} }))
+  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 91, nextStory: 1, settings: { worktrees: true } }))
   standInForEngine(on, files)
   await startSession($)
 
@@ -187,7 +187,7 @@ test('a board where no other open ticket has a branch or a shared key answers fi
     ticketOf('SQ-53', { title: 'Pick a backoff', status: 'parked' }),
     ticketOf('SQ-54', { title: 'PAY-9 Done long ago', issue: 'PAY-9', status: 'done' }, ranBy('a54')),
   ])
-  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 55, nextStory: 1, settings: { verify: 'npm test' } }))
+  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 55, nextStory: 1, settings: { verify: 'npm test', worktrees: true } }))
   const gitCalls = standInForEngine(on, files)
   await startSession($)
 

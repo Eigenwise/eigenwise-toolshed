@@ -133,6 +133,7 @@ const BLOCKED_BOARD = boardOf([
   ['SQ-7', 'Blocked by ready work', { blockedBy: ['SQ-4'] }],
   ['SQ-8', 'Finished long ago', { status: 'done' }],
 ])
+BLOCKED_BOARD.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true } }))
 
 test('the summary and the frontier say which ready ticket waits for which and why, three named and the rest counted', async ($, on) => {
   standInForEngine(on, BLOCKED_BOARD)

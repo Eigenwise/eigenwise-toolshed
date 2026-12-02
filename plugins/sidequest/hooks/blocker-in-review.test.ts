@@ -72,9 +72,31 @@ test('a blocker that is doing still blocks even with worktrees off', () => {
   expect(frontierIds([reviewedBlocker('review pass: x', { status: 'doing' }), blockedTicket()], false)).toEqual([])
 })
 
+const ranIn = (startLine: string, more: string[] = []): Ticket =>
+  reviewedBlocker('review pass: fine', { log: [`${STAMP} ${startLine}`, ...more, `${STAMP} note review pass: fine`] })
+
+test('a reviewed blocker counts only when its own run was in the checkout, whatever the board says now', () => {
+  const inAWorktree = ranIn('started worker sonnet/medium. in its own worktree')
+  const onAHostBranch = ranIn('started worker sonnet/medium', [`${STAMP} branch worktree-agent-a1b2`])
+  const inTheCheckout = ranIn('started worker sonnet/medium')
+
+  expect(frontierIds([inAWorktree, blockedTicket()], false)).toEqual([])
+  expect(frontierIds([onAHostBranch, blockedTicket()], false)).toEqual([])
+  expect(frontierIds([inTheCheckout, blockedTicket()], false)).toEqual(['SQ-2'])
+})
+
+test('on a board with no answer, a reviewed blocker from before the question waits to land, and one run here unasked counts', () => {
+  const fromBefore = ranIn('started worker sonnet/medium')
+  const ranHereUnasked = ranIn('started worker sonnet/medium. in this checkout, where builds run not asked yet')
+
+  expect(frontierOf([fromBefore, blockedTicket()], undefined).map(item => item.id)).toEqual([])
+  expect(blockerWaits(blockedTicket(), [fromBefore], undefined)).toHaveLength(1)
+  expect(frontierOf([ranHereUnasked, blockedTicket()], undefined).map(item => item.id)).toEqual(['SQ-2'])
+})
+
 const WITH_TESTER: BoardConfig = {
   ...DEFAULT_BOARD_CONFIG,
-  settings: { ...DEFAULT_BOARD_CONFIG.settings, shared: { tester: { what: 'the tester', refresh: 'auto' } } },
+  settings: { ...DEFAULT_BOARD_CONFIG.settings, worktrees: true, shared: { tester: { what: 'the tester', refresh: 'auto' } } },
 }
 
 test('the person is never offered a done ticket to try by hand', () => {

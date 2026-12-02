@@ -25,6 +25,8 @@ export const branchNameIn = (recorded: string): string | undefined => {
 // The host's worktree-agent-<id>, or worktree-sidequest-<ticket>-<id> that Sidequest made when the host could not.
 const BRANCH_NAMED_FOR_A_RUN = /^worktree-(agent|sidequest)-/
 
+export const isBranchNamedForARun = (branch: string | undefined): boolean => branch !== undefined && BRANCH_NAMED_FOR_A_RUN.test(branch)
+
 // The value a finish may name as a branch: one token once backticks and surrounding space are off, and not a branch
 // named for a run. Whether a local branch of that name exists is for git to say.
 export const finishBranchToken = (given: string): string | undefined => {

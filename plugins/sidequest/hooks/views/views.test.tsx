@@ -78,6 +78,7 @@ const ticketFile = (id: string, title: string, status: string, log: string[] = [
 
 const seededBoard = (): Map<string, string> =>
   new Map([
+    [`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true } })],
     [`${TICKETS}/SQ-1.md`, ticketFile('SQ-1', 'Retry failed uploads', 'ready')],
     [`${TICKETS}/SQ-2.md`, ticketFile('SQ-2', 'Trace upload flow', 'doing', ['2026-11-16T09:00Z started worker sonnet/medium'])],
     [`${TICKETS}/SQ-3.md`, ticketFile('SQ-3', 'Pick a backoff', 'needs-you', ['2026-11-16T09:30Z asked the person'])],
@@ -1851,7 +1852,7 @@ test('a Waits on you row with no question carries the aside no question written 
 })
 
 test('while one ticket holds the stack the pane says how long it has run, who waits behind it, and what the person could do', () => {
-  const config = mergeBoardConfig({ settings: { shared: { stack: { what: 'the local app', refresh: 'auto' } } } })
+  const config = mergeBoardConfig({ settings: { worktrees: true, shared: { stack: { what: 'the local app', refresh: 'auto' } } } })
   const holding = { ...newTicket('SQ-1', { title: 'Check the login', status: 'doing', uses: ['stack'] }, '2026-11-16T09:56Z'), log: ['2026-11-16T09:56Z started worker sonnet/medium'] }
   const tickets = [
     holding,

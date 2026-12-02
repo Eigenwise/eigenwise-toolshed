@@ -1,15 +1,15 @@
 ---
 name: run
-description: Use to execute the board's frontier. Starts each ready ticket on its routed agent in parallel, records each result when the agent returns, and reviews finished work.
+description: Use to execute the board's frontier. Starts each ready ticket on its routed agent, records each result when the agent returns, and reviews finished work.
 ---
 
 # Run
 
-Execute every frontier ticket in parallel and write each result back. The plan already got a yes: never ask whether to start.
+Execute every frontier ticket and write each result back. The plan already got a yes: never ask whether to start.
 
 ## 1. Read the frontier
 
-Call `mcp__sidequest__board` for the frontier: `ready`, `afk`, blockers all `done`, or passed review when every run shares the one checkout (`settings.worktrees` false).
+Call `mcp__sidequest__board` for the frontier: `ready`, `afk`, blockers all `done`, or passed review from a run in this checkout.
 
 - `hitl` tickets are never dispatched. List the ones whose blockers are finished as waiting on the human, with what each needs.
 - A **checkpoint** is a `hitl` ticket of kind `review`. Once everything blocking it is `done` or in `review`, load the `land` skill for those tickets (its three reviews wait for the story's last build ticket), show the human the result, and wait. Their yes moves it to `done`. A correction becomes a new ticket the checkpoint is blocked by.
@@ -24,7 +24,7 @@ For each frontier ticket, call `mcp__sidequest__start` with its id. It marks the
 
 A rule you were handed on where commits go (no branch, no pull request), and an approval the project's rules ask for before a commit, go into `start` as `delivery`; the brief then carries it.
 
-Make that call exactly as returned, changing no field. One exception: when the brief it returns shows that the ticket's own text holds the ticket back (not to be started yet, not before a date or an event), make no call. Park the ticket with those words and name it to the person. Work happens in the worktree its `isolation` gives, never one added by hand. When the board's folder is not a git repository the call comes back with no `isolation`, and the answer says why: the worker makes its own worktree in the repository the ticket names. If the answer says the ticket names no repository folder, add it and call `start` again. When the project's `.claude/worktrees` is a link, the call also comes back with no `isolation`: Sidequest made the worktree and the brief names it. Start independent tickets together, in the background.
+Make that call exactly as returned, changing no field. When `start` returns the question of where builds run instead, ask it as given. One exception: when the brief it returns shows that the ticket's own text holds the ticket back (not to be started yet, not before a date or an event), make no call. Park the ticket with those words and name it to the person. Work happens in this checkout or the worktree its `isolation` gives, never one added by hand. When the board's folder is not a git repository the answer says why there is no `isolation`: the worker makes its own worktree in the repository the ticket names. If the answer says the ticket names no repository folder, add it and call `start` again. When the project's `.claude/worktrees` is a link, Sidequest made the worktree and the brief names it. Start independent tickets together, in the background.
 
 With five or more frontier tickets and workflows available, start each with `forWave: true` and pass the entries it returns to the saved wave workflow, per `references/wave.md`. If the name fails, use `scriptPath: "${CLAUDE_PLUGIN_ROOT}/workflows/wave.js"` and the same `args`.
 
@@ -48,7 +48,7 @@ Before a returned `needs` leaves a ticket at `needs-you`, apply this rule: A dec
 
 A `quick` ticket skips the review: record `review skipped: quick`; the verify in `land` is its check. An `outside-code` ticket is its own review: on `pass`, read `${CLAUDE_PLUGIN_ROOT}/skills/sidequest/references/outside-code.md` before anything of it runs. When you run its reviewer directly, record the verdict as below. `land` looks for the pass note, and without it the ticket stays in `review`.
 
-Every other ticket that lands in `review` from a direct run gets one independent review, in parallel. With `settings.worktrees` false the next run holds the checkout, so the review reads and runs nothing: the worker's check and the verify in `land` are the tests.
+Every other ticket that lands in `review` from a direct run gets one independent review, in parallel. When builds share this checkout the next run holds it, so the review reads and runs nothing: the worker's check and the verify in `land` are the tests.
 
 ```
 Agent({ subagent_type: "sidequest:scout", description: "Review PL-12",

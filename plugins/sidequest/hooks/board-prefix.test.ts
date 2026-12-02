@@ -170,7 +170,7 @@ test('the short form is the initials of a name of several words, the start of a 
 const EARLIER_TICKET = serializeTicket({ ...newTicket('SQ-1', { title: 'Old work', status: 'done' }, '2026-11-10T09:00Z') })
 
 test('a board with SQ tickets and no prefix keeps SQ and ST, writes no prefix and answers exactly as before', async ($, on) => {
-  const earlierBoard = JSON.stringify({ version: 1, nextTicket: 2, nextStory: 1 })
+  const earlierBoard = JSON.stringify({ version: 1, nextTicket: 2, nextStory: 1, settings: { worktrees: true } })
   const { files, tools } = standInForEngine(on, new Map([[`${TICKETS}/SQ-1.md`, EARLIER_TICKET], [BOARD_JSON, earlierBoard]]), ['feature/SQ-9-x'])
   await startSession($)
 
@@ -178,7 +178,7 @@ test('a board with SQ tickets and no prefix keeps SQ and ST, writes no prefix an
   const started = textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'SQ-2' }))
 
   expect(created).toBe('created SQ-2, created ST-1.')
-  expect(boardJsonOf(files)).toEqual({ version: 1, nextTicket: 3, nextStory: 2 })
+  expect(boardJsonOf(files)).toEqual({ version: 1, nextTicket: 3, nextStory: 2, settings: { worktrees: true } })
   expect(files.has(`${STORIES}/ST-1.md`)).toBe(true)
   expect(started.startsWith('SQ-2 is now doing.')).toBe(true)
   expect(started).toContain('"name": "sq-2"')
@@ -187,7 +187,7 @@ test('a board with SQ tickets and no prefix keeps SQ and ST, writes no prefix an
 })
 
 test('start, finish, the waiting view and the pane work on a board with another prefix, and its agent is logged on its ticket', async ($, on) => {
-  const { files, stateWrites } = standInForEngine(on, new Map([[BOARD_JSON, JSON.stringify({ version: 1, prefix: 'TN', nextTicket: 1, nextStory: 1 })]]))
+  const { files, stateWrites } = standInForEngine(on, new Map([[BOARD_JSON, JSON.stringify({ version: 1, prefix: 'TN', nextTicket: 1, nextStory: 1, settings: { worktrees: true } })]]))
   await startSession($)
   await writeToBoard($, [
     { op: 'create', title: 'Retry failed uploads' },

@@ -6,7 +6,7 @@ argument-hint: "[what the project is for]"
 
 # Outfit
 
-Transform this project into a working setup, empty or years old. Check first, then ask only what you could not find out. Every write is a proposal the human approves, recorded as a change with its prior bytes, so any of it can be undone.
+Transform this project into a working setup, empty or years old. Check first, then ask only what you could not find out. Every write is a proposal the human approves, recorded with its prior bytes so it can be undone.
 
 ## 1. Explore before asking
 
@@ -18,7 +18,7 @@ Without the human. Run each command alone and exactly as written: one command pe
   node "${CLAUDE_PLUGIN_ROOT}/scripts/project-folder.mjs" "${CLAUDE_PROJECT_DIR}"
   ```
 
-  It prints JSON: the root's entries, what is in `.claude/`, the manifests and instruction files found, whether it is a git repository and whether a board is there. Then read the manifests, `CLAUDE.md`, the test and build commands with your file tool. An existing `.claude/` gets added to, never overwritten.
+  It prints JSON: the root's entries, what is in `.claude/`, the manifests and instruction files found, whether it is a git repository and whether a board is there. Then read the manifests, `CLAUDE.md`, the test and build commands. An existing `.claude/` gets added to, never overwritten.
 - Look for written coding guidelines: `.claude/rules/` files, a contributing or style page, linter and formatter config.
 - Decide: real codebase or not (a notes vault skips the map), solo or team (git authors, a committed `.claude/settings.json`).
 - An empty folder is a new project. Ask what it is for. Rules, permissions and the map wait until there is code. No git repository yet: `references/new-folder.md` first.
@@ -66,7 +66,7 @@ Install with `claude plugin install <name>@eigenwise-toolshed --scope local` in 
 
 If you installed anything, ask the human to run `/reload-plugins` and to say when it is done (after a `git init` here, a restart instead: `references/new-folder.md`). That is the one stop; the next sections use those plugins.
 
-**Routing.** After the reload stop, before rules, and only when `mcp__sidequest__board` is there (else say nothing of routing). Show its `routing` view, then ask the one preset question in `references/routing-presets.md`, balanced recommended. Nothing is written before the answer; balanced writes and records nothing. Any other answer is this section's one `routing` item: record `.sidequest/board.json`, then write it as the presets reference says.
+**Routing.** After the reload stop, before rules, and only when `mcp__sidequest__board` is there (else say nothing of routing). Show its `routing` view, then ask the preset question in `references/routing-presets.md`, balanced recommended, and its `worktrees` question when that line says not asked yet, A recommended. Nothing is written before the answers; balanced with no `worktrees` answer writes and records nothing. Anything else is this section's one `routing` item: record `.sidequest/board.json`, then write the preset as the presets reference says and the answer as `worktrees` inside `settings` (false for A, true for B; a top-level one is ignored and they are asked again). No board file yet: `{ "version": 1, "settings": { "worktrees": <answer> } }`, plus the preset's tiers, is enough.
 
 **Rules.** Propose a rule in `.claude/rules/` only for a convention the code or history shows. Give it `paths:` frontmatter so it loads only where it applies. Derive it from this project, never from a template. With live-rules installed, hand the writing to its skill.
 
@@ -91,7 +91,7 @@ When nothing passes, say so.
 
 ## 4. Write, one record for each section's approved items
 
-Everything the human approved in one section is one proposal, never one per item: the plugins they said yes to are one record, the rules another. Through `mcp__quartermaster__proposal`:
+Everything the human approved in one section is one proposal, never one per item. Through `mcp__quartermaster__proposal`:
 
 1. `operation: create` with the section's `kind` (`plugin`, `routing`, `rule`, `permission` or `docs`), a `target` naming every item (`sidequest, codebase-mapper and live-rules`), `evidence` left empty, `expect`, `baseline` and a `body` holding each item's exact diff or command and its undo (for a plugin, `claude plugin uninstall <name>@eigenwise-toolshed --scope <scope>`), ending with the undo order below.
 2. `operation: decide`, `decision: approve`, because the human just said yes to it here.

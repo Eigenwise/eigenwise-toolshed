@@ -83,7 +83,7 @@ const start = async ($: Engine, id: string): Promise<string> => textOf(await $.t
 const ticketOf = (id: string, fields: Parameters<typeof newTicket>[1], log: string[] = []): Ticket => ({ ...newTicket(id, fields, STAMP), log })
 
 const boardOf = (tickets: readonly Ticket[], gitConfig?: string): Map<string, string> => {
-  const files = new Map([[`${ROOT}/.git/HEAD`, 'ref: refs/heads/main\n'], [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n'], ...tickets.map((ticket): [string, string] => [`${TICKETS}/${ticket.id}.md`, serializeTicket(ticket)])])
+  const files = new Map([[`${ROOT}/.git/HEAD`, 'ref: refs/heads/main\n'], [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n'], [`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true } })], ...tickets.map((ticket): [string, string] => [`${TICKETS}/${ticket.id}.md`, serializeTicket(ticket)])])
   if (gitConfig !== undefined) files.set(GIT_CONFIG, gitConfig)
 
   return files
@@ -94,7 +94,7 @@ const pullRequestAnswer = (number: number, fields: Record<string, unknown>): str
 
 test('a ticket carries its pull request through create and patch, and its handle names the number in the views', async ($, on) => {
   const files = boardOf([])
-  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 1, nextStory: 1, settings: { verify: 'npm test' } }))
+  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 1, nextStory: 1, settings: { verify: 'npm test', worktrees: true } }))
   const calls = standInForEngine(on, files)
   await startSession($)
 
@@ -250,7 +250,7 @@ test('a ticket with no tracker key and no pull request starts no process in star
     ticketOf('SQ-11', { title: 'Show the sync time', status: 'done', branch: 'main' }),
   ]
   const files = boardOf(board, WITH_A_REMOTE)
-  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 12, nextStory: 1, settings: { verify: 'npm test' } }))
+  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, nextTicket: 12, nextStory: 1, settings: { verify: 'npm test', worktrees: true } }))
   const calls = standInForEngine(on, files)
   await startSession($)
 

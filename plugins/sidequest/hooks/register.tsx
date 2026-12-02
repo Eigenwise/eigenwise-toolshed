@@ -69,6 +69,7 @@ import { rememberRunningPlugin, warnWhenOutdated } from './register-staleness'
 import { askedIn } from './views/finished-agents'
 import { registerViews, showTickets, startBoardViews } from './views/register-views'
 import { startLeftoverSweep } from './register-worktrees'
+import { cleanUpFinishedWorkingFiles } from './finished-work-cleanup'
 import { canDrawPaneOn, canPublishWith, chosenPlaceFor, isPlanPlace, opensPlanInPane, placeInForce, sessionCanOf } from './where-plans-show'
 import type { PlanPlace } from './where-plans-show'
 
@@ -478,6 +479,7 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   await publishWherePlansShow($, files)
   await startBoardViews($, tickets)
   await startLeftoverSweep($, location, tickets).catch(() => undefined)
+  await cleanUpFinishedWorkingFiles($, location, tickets, boardIdsOf(files.config.prefix)).catch(() => undefined)
   await tellAboutOlderToolshed($, location.root, 'board').catch(() => undefined)
 
   return next(e)

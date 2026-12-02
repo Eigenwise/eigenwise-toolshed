@@ -12,10 +12,10 @@ import { TurnBuffer } from './sensing'
 import { draftDueProposal } from './drafting'
 import { hasWaitingProposal, proposalToName } from './proposal-notice'
 import type { ProposalNotice } from './proposal-notice'
-import { cameFromACandidate } from './proposals'
+import { cameFromACandidate, settledFingerprints, wasDraftedByARound } from './proposals'
 import type { Proposal } from './proposals'
-import { offerInSight } from './round-due'
-import type { AppliedChange, Offer, RoundRecord } from './round-due'
+import { offerInSight, settledForARound, thingsToWorkOn } from './round-due'
+import type { AppliedChange, Offer, RoundRecord, RoundSources } from './round-due'
 import { seenBefore, updateFirstSeen } from './skills-first-seen'
 import { proposalInWordsForAModel } from './views/inbox'
 
@@ -76,12 +76,18 @@ export class SessionMemory {
   private readonly landedAt = new Map<string, string>()
   private readonly writtenDayFiles: WrittenDayFiles = new Map()
 
+  /**
+   * `sessionTag` names this load's day files, so a reload never writes over what the load before wrote.
+   * `conversation` is the host's id for the conversation, which a reload or a resume keeps and a `/clear` changes: it
+   * is what counts as one session.
+   */
   constructor(
     readonly files: FileSystem,
     readonly cwd: string,
     readonly eventsDirectory: string,
     readonly installedSkills: readonly string[],
     readonly sessionTag: string,
+    public conversation: string = sessionTag,
   ) {}
 
   sources(now: number): EvidenceSources {
@@ -127,10 +133,10 @@ export class SessionMemory {
 
   private noteOwnEvents(events: readonly SensedEvent[]): void {
     if (events.some(isPersonsTurnEvent)) {
-      this.sessionsWithPersonTurn.add(this.sessionTag)
+      this.sessionsWithPersonTurn.add(this.conversation)
       this.ownQuietEvents.forEach(event => this.quietEvents.delete(event))
       this.ownQuietEvents = []
-    } else if (!this.sessionsWithPersonTurn.has(this.sessionTag)) {
+    } else if (!this.sessionsWithPersonTurn.has(this.conversation)) {
       events.forEach(event => this.quietEvents.add(event))
       this.ownQuietEvents.push(...events)
     }
@@ -138,7 +144,7 @@ export class SessionMemory {
 
   /** What a round's due count reads: the turns and the friction of sessions the person typed in. */
   private dueSources(): { events: SensedEvent[]; turns: Map<string, string[]> } {
-    const isPersons = this.sessionsWithPersonTurn.has(this.sessionTag) || this.buffer.hasPersonPrompt()
+    const isPersons = this.sessionsWithPersonTurn.has(this.conversation) || this.buffer.hasPersonPrompt()
     const turns = new Map([...this.sessionTurns].filter(([session]) => this.sessionsWithPersonTurn.has(session)))
 
     return { events: [...this.window.filter(event => !this.quietEvents.has(event)), ...(isPersons ? this.buffer.pending() : [])], turns }
@@ -201,9 +207,20 @@ export class SessionMemory {
     return Promise.all(awaiting.map(async proposal => ({ id: proposal.id, title: proposalInWordsForAModel(proposal), landedAt: await this.landingOf(proposal) })))
   }
 
-  /** What is due now, from the events in memory: the files are read only for applied changes. */
-  async offerInSight(now: number, record: RoundRecord): Promise<Offer> {
-    return offerInSight({ ...this.dueSources(), changes: await this.appliedChanges(), record, now })
+  private async roundSources(now: number, impressionsPath: string): Promise<RoundSources> {
+    const { proposals } = await readProposals(this.files, this.cwd)
+    const impressions = await readImpressions(this.files, this.cwd, impressionsPath).catch(() => [])
+    const candidates = this.candidates(now)
+
+    return {
+      thingsToWorkOn: thingsToWorkOn(candidates, settledForARound(settledFingerprints(proposals, now), candidates, impressions, now)),
+      proposalDates: proposals.filter(wasDraftedByARound).map(proposal => proposal.created),
+    }
+  }
+
+  /** What is due now, from the events in memory: the files are read only for proposals and applied changes. */
+  async offerInSight(now: number, record: RoundRecord, impressionsPath: string): Promise<Offer> {
+    return offerInSight({ ...this.dueSources(), changes: await this.appliedChanges(), record, now, roundSources: await this.roundSources(now, impressionsPath) })
   }
 
   async refreshRejections(now: number): Promise<Published> {
@@ -242,7 +259,7 @@ export class SessionMemory {
     const firstDay = firstDayOfWindow(now)
     this.window = [...this.window, ...events].filter(event => event.at.slice(0, 10) >= firstDay)
     for (const command of approvedCommandsIn(events)) this.approvedCommands.add(command)
-    addTurns(this.sessionTurns, this.sessionTag, turnTimesOf(events))
+    addTurns(this.sessionTurns, this.conversation, turnTimesOf(events))
     this.noteOwnEvents(events)
     const errors: string[] = []
     for (const [day, dayEvents] of eventsByDay(events)) {

@@ -13,7 +13,7 @@ import {
 import type { Proposal, ProposalStatus } from './proposals'
 import { rejectedFingerprints } from './rejections'
 import type { Rejection } from './rejections'
-import { FRICTION_FOR_A_ROUND, SESSIONS_FOR_A_ROUND, laterSilenceEndsOn, withLater, withRoundStarted } from './round-due'
+import { FRICTION_FOR_A_ROUND, REST_DAYS_AFTER_A_ROUND, SESSIONS_FOR_A_ROUND, laterSilenceEndsOn, withLater, withOffersStopped, withRoundStarted } from './round-due'
 import {
   addRejections,
   applyRollback,
@@ -145,10 +145,19 @@ const update = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswe
   return saved(workspace, isProposalStatus(status) ? { ...next, status } : next, 'updated')
 }
 
-const approve = async (proposal: Proposal, workspace: Workspace): Promise<ToolAnswer> => {
-  const problem = moveProblem(proposal, 'accepted')
+const answeredInWords = (reason: string | undefined, workspace: Workspace): Pick<Proposal, 'answered' | 'reason'> => {
+  const words = reason?.trim()
 
-  return problem === undefined ? saved(workspace, { ...proposal, status: 'accepted' }, 'approved') : refuse(problem)
+  return { answered: today(workspace), ...(words ? { reason: words } : {}) }
+}
+
+// A yes given in a round is the approval: the proposal is accepted and keeps the day and the person's words.
+const approve = async (proposal: Proposal, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
+  const problem = moveProblem(proposal, 'accepted')
+  if (problem !== undefined) return refuse(problem)
+  const accepted: Proposal = { ...proposal, status: 'accepted', ...answeredInWords(reason, workspace) }
+
+  return saved(workspace, accepted, 'approved')
 }
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -201,8 +210,7 @@ const neverThisKind = async (proposal: Proposal, reason: string | undefined, wor
 const markHandled = async (proposal: Proposal, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
   const problem = moveProblem(proposal, 'handled')
   if (problem !== undefined) return refuse(problem)
-  const words = reason?.trim()
-  const closed: Proposal = { ...proposal, status: 'handled', answered: today(workspace), ...(words ? { reason: words } : {}) }
+  const closed: Proposal = { ...proposal, status: 'handled', ...answeredInWords(reason, workspace) }
 
   return saved(workspace, closed, 'closed as already handled, not remembered as never again')
 }
@@ -219,7 +227,7 @@ const later = async (proposal: Proposal, workspace: Workspace): Promise<ToolAnsw
 type Decide = (proposal: Proposal, input: ToolInput, workspace: Workspace) => Promise<ToolAnswer>
 
 const DECISIONS: ReadonlyMap<string, Decide> = new Map<string, Decide>([
-  ['approve', (proposal, _input, workspace) => approve(proposal, workspace)],
+  ['approve', (proposal, input, workspace) => approve(proposal, stringField(input, 'reason'), workspace)],
   ['reject', (proposal, input, workspace) => reject(proposal, stringField(input, 'reason'), workspace)],
   ['never-this-kind', (proposal, input, workspace) => neverThisKind(proposal, stringField(input, 'reason'), workspace)],
   ['handled', (proposal, input, workspace) => markHandled(proposal, stringField(input, 'reason'), workspace)],
@@ -325,7 +333,19 @@ const roundStarted = async (_input: ToolInput, workspace: Workspace): Promise<To
   await changeRoundRecord(workspace.files, workspace.cwd, current => withRoundStarted(current, workspace.now))
 
   return answer(
-    `Recorded that a round started. The next offer comes once ${SESSIONS_FOR_A_ROUND} sessions or ${FRICTION_FOR_A_ROUND} friction events pile up again, and not within a day.`,
+    `Recorded that a round started. The next offer needs ${SESSIONS_FOR_A_ROUND} sessions worked in and something to work on (${FRICTION_FOR_A_ROUND} blocked commands and corrections, or a command typed by hand again and again), and not within ${REST_DAYS_AFTER_A_ROUND} days.`,
+  )
+}
+
+const roundOffers = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
+  const choice = stringField(input, 'choice')
+  if (choice !== 'off' && choice !== 'on') return refuse('round-offers needs choice: off when the person said to stop offering anything (rounds and reviews) in this project, on when they said to offer again')
+  await changeRoundRecord(workspace.files, workspace.cwd, current => withOffersStopped(current, choice === 'off'))
+
+  return answer(
+    choice === 'off'
+      ? 'Recorded that nothing is offered in this project any more, no round and no review. /quartermaster:resupply and /quartermaster:review still run when they ask.'
+      : 'Recorded that rounds and reviews are offered again in this project, when there is something to offer.',
   )
 }
 
@@ -338,6 +358,7 @@ const OPERATIONS: Readonly<Record<string, (input: ToolInput, workspace: Workspac
   list,
   'round-later': roundLater,
   'round-started': roundStarted,
+  'round-offers': roundOffers,
 }
 
 export const runProposalOperation = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {

@@ -42,4 +42,4 @@ Masking catches tokens, keys and passwords in the usual shapes. It misses a secr
 
 ## The improvement round offer
 
-When enough piled up, the same pane and the next pause show the offer in plain words: what an improvement round is, how many sessions you worked in since the last one, and what got in the way (blocked commands, times you corrected Claude, turns you interrupted). After a look, it adds one line from it, such as a goal you set and never met.
+When enough piled up, the same pane and the next pause show the offer in plain words: what an improvement round is, how many sessions you worked in since the last one, and what got in the way (blocked commands and times you corrected Claude; a turn you interrupted is how you steer, so it is left out of the offer and stays in the look above). It is shown once: after the row at a pause, it does not come back that day, also not after a reload, and the status line never keeps it. After a look, it adds one line from it, such as a goal you set and never met.

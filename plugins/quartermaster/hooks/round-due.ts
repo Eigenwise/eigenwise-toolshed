@@ -1,4 +1,7 @@
+import type { Candidate } from './detectors'
 import type { SensedEvent } from './events'
+import { isSetAsideForNow } from './impressions'
+import type { Impression } from './impressions'
 import { isJsonObject, numberField, stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
 
@@ -8,35 +11,51 @@ export const SESSIONS_BEFORE_A_REVIEW = 3
 // A session with one turn is a question asked in passing; two or more is a session someone worked in.
 const TURNS_IN_A_WORKED_SESSION = 2
 const HOUR_MS = 60 * 60 * 1000
-const ROUND_REST_HOURS = 24
-const DOUBLED_EVIDENCE_REST_HOURS = 4
+const DAY_HOURS = 24
+// Rounds are not a daily duty: after one that drafted something the next waits 3 days, after an empty one a week.
+export const REST_DAYS_AFTER_A_ROUND = 3
+const REST_DAYS_AFTER_AN_EMPTY_ROUND = 7
+const ROUND_REST_HOURS = REST_DAYS_AFTER_A_ROUND * DAY_HOURS
+const EMPTY_ROUND_REST_HOURS = REST_DAYS_AFTER_AN_EMPTY_ROUND * DAY_HOURS
 const LATER_SILENCE_HOURS = 24
 const LONGEST_WAIT_HOURS = 7 * 24
 const OFFER_REST_HOURS = 24
 
-/**
- * What the due check remembers in the project. `lastOfferSession` is the session that last offered: the line Claude
- * reads and the row shown at a pause are one offer, so the second does not wait a day behind the first.
- */
+/** What the due check remembers in the project. */
 export type RoundRecord = {
   lastRoundAt?: string
   lastOfferAt?: string
-  lastOfferSession?: string
   lastLaterAt?: string
   latersInARow: number
-  /** Sessions that showed the offer with no answer since, so each unanswered showing doubles the wait before the next. */
+  /** Showings of the offer with no answer since, so each unanswered showing doubles the wait before the next. */
   unansweredOffers?: number
+  /** The person said Don't offer: nothing is offered in this project, round or review, until they say so again. Kept in the private folder, never in round.json. */
+  offersStopped?: boolean
 }
 
 export const NO_ROUND_YET: RoundRecord = { latersInARow: 0 }
 
-/** Each session's main-turn end times, by the session's tag. */
+/** Each conversation's main-turn end times, by its id: a reloaded or resumed conversation is one session. */
 export type SessionTurns = ReadonlyMap<string, readonly string[]>
 
-export type InTheWay = { blocked: number; corrections: number; interrupts: number }
+export type InTheWay = { blocked: number; corrections: number }
 
-/** `inTheWay` is absent in an offer published by an older build. */
-export type RoundEvidence = { sessions: number; friction: number; inTheWay?: InTheWay; hasRoundOnRecord: boolean }
+/** What a counted candidate is about, in the person's terms, not the detector's. */
+export type ThingToWorkOn = { about: 'typed' | 'failed' | 'approved' | 'blocked'; count: number }
+
+/** `inTheWay` and `thingsToWorkOn` are absent in an offer published by an older build. */
+export type RoundEvidence = {
+  sessions: number
+  friction: number
+  inTheWay?: InTheWay
+  thingsToWorkOn?: readonly ThingToWorkOn[]
+  hasRoundOnRecord: boolean
+  /** Whether a proposal was created since the last round: an empty round makes the next one wait longer. */
+  draftedSinceLastRound?: boolean
+}
+
+/** What the counters hold for a project that a round could turn into a proposal. `proposalDates` are the days of the proposals a round drafted. */
+export type RoundSources = { thingsToWorkOn: readonly ThingToWorkOn[]; proposalDates: readonly string[] }
 
 /** An applied change that came from a candidate, with when its change record was made. */
 export type AppliedChange = { id: string; title: string; landedAt: string }
@@ -73,9 +92,10 @@ export const notInTheFuture = (record: RoundRecord, now: number): RoundRecord =>
 export const sessionsWorkedInSince = (turns: SessionTurns, since: string | undefined): number =>
   [...turns.values()].filter(times => times.filter(at => isAfter(at, since)).length >= TURNS_IN_A_WORKED_SESSION).length
 
-const FRICTION_KINDS: readonly string[] = ['denial', 'correction', 'interrupt']
+// An interrupt is how a person steers, and a failing test is work: neither is friction. Mining still reads interrupts.
+const FRICTION_KINDS: readonly string[] = ['denial', 'correction']
 
-/** Permission denials, corrections and interrupts. A tool failure is left out: a failing test is work, not friction. */
+/** Permission denials and corrections. */
 export const frictionSince = (events: readonly SensedEvent[], since: string | undefined): number =>
   events.filter(event => FRICTION_KINDS.includes(event.kind) && isAfter(event.at, since)).length
 
@@ -86,28 +106,62 @@ const countOfKindSince = (events: readonly SensedEvent[], kind: string, since: s
 export const inTheWaySince = (events: readonly SensedEvent[], since: string | undefined): InTheWay => ({
   blocked: countOfKindSince(events, 'denial', since),
   corrections: countOfKindSince(events, 'correction', since),
-  interrupts: countOfKindSince(events, 'interrupt', since),
 })
 
-export const roundEvidence = (events: readonly SensedEvent[], turns: SessionTurns, record: RoundRecord): RoundEvidence => ({
+// A proposal's `created` is a day, so a proposal made on the day of the round counts as that round's. A date that is not a day counts for nothing.
+const isDay = (created: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(created) && !Number.isNaN(Date.parse(created))
+
+const wasDraftedSince = (proposalDates: readonly string[], lastRoundAt: string | undefined): boolean =>
+  lastRoundAt === undefined || proposalDates.some(created => isDay(created) && created >= lastRoundAt.slice(0, 10))
+
+const aboutOf = (candidate: Candidate): ThingToWorkOn['about'] => {
+  if (candidate.kind === 'script') return 'typed'
+  if (candidate.kind === 'fix') return 'failed'
+
+  return candidate.target.startsWith('approved ') ? 'approved' : 'blocked'
+}
+
+/**
+ * Candidates a round can turn into a proposal: no proposal answers them yet, and an unused skill is left out because
+ * Quartermaster's own code drafts that one. The candidates are already without the rejected ones.
+ */
+export const thingsToWorkOn = (candidates: readonly Candidate[], settled: ReadonlySet<string>): ThingToWorkOn[] =>
+  candidates
+    .filter(candidate => candidate.kind !== 'retire' && !settled.has(candidate.fingerprint))
+    .map(candidate => ({ about: aboutOf(candidate), count: candidate.count }))
+
+/** What no round can work on yet: answered by a proposal, or set aside with Later until that wait runs out. */
+export const settledForARound = (
+  settledByProposals: ReadonlySet<string>,
+  candidates: readonly Candidate[],
+  impressions: readonly Impression[],
+  now: number,
+): Set<string> =>
+  new Set([
+    ...settledByProposals,
+    ...candidates.map(candidate => candidate.fingerprint).filter(fingerprint => isSetAsideForNow(fingerprint, impressions, now)),
+  ])
+
+export const roundEvidence = (events: readonly SensedEvent[], turns: SessionTurns, record: RoundRecord, sources: RoundSources): RoundEvidence => ({
   sessions: sessionsWorkedInSince(turns, record.lastRoundAt),
   friction: frictionSince(events, record.lastRoundAt),
   inTheWay: inTheWaySince(events, record.lastRoundAt),
+  thingsToWorkOn: sources.thingsToWorkOn,
   hasRoundOnRecord: record.lastRoundAt !== undefined,
+  draftedSinceLastRound: wasDraftedSince(sources.proposalDates, record.lastRoundAt),
 })
 
-const isEnough = (evidence: RoundEvidence, times: number): boolean =>
-  evidence.sessions >= SESSIONS_FOR_A_ROUND * times || evidence.friction >= FRICTION_FOR_A_ROUND * times
+const hasSomethingToWorkOn = (evidence: RoundEvidence): boolean =>
+  evidence.friction >= FRICTION_FOR_A_ROUND || (evidence.thingsToWorkOn ?? []).length > 0
 
-const DOUBLED = 2
+const roundRestHours = (evidence: RoundEvidence): number => (evidence.draftedSinceLastRound === false ? EMPTY_ROUND_REST_HOURS : ROUND_REST_HOURS)
 
-/** Not within a day of the last round, unless twice as much piled up since and four hours passed. */
-export const isRoundDue = (evidence: RoundEvidence, record: RoundRecord, now: number): boolean => {
-  if (!isEnough(evidence, 1)) return false
-  const restedHours = hoursSince(record.lastRoundAt, now)
-
-  return restedHours >= ROUND_REST_HOURS || (isEnough(evidence, DOUBLED) && restedHours >= DOUBLED_EVIDENCE_REST_HOURS)
-}
+/** Sessions are only a floor, so there is enough to read: a round is due when something is worth working on, never because days went by. */
+export const isRoundDue = (evidence: RoundEvidence, record: RoundRecord, now: number): boolean =>
+  record.offersStopped !== true &&
+  evidence.sessions >= SESSIONS_FOR_A_ROUND &&
+  hasSomethingToWorkOn(evidence) &&
+  hoursSince(record.lastRoundAt, now) >= roundRestHours(evidence)
 
 const doubledWaitHours = (baseHours: number, times: number): number => Math.min(LONGEST_WAIT_HOURS, baseHours * 2 ** Math.max(0, times - 1))
 
@@ -125,9 +179,13 @@ export const laterSilenceEndsOn = (record: RoundRecord): string | undefined =>
     ? undefined
     : new Date(Date.parse(record.lastLaterAt) + laterSilenceHours(record) * HOUR_MS).toISOString().slice(0, 10)
 
-/** Once a day across the project's sessions; the session that offered may still show what it told. */
-export const mayOfferInSession = (record: RoundRecord, session: string, now: number): boolean =>
-  !isSilencedByLater(record, now) && (record.lastOfferSession === session || hoursSince(record.lastOfferAt, now) >= offerRestHours(record))
+/**
+ * Once a day across the project, a reload or a resume of the conversation that offered included: a reload starts a
+ * new load. Only the load that showed it may show the rest of that one showing, the row at the pause after the line
+ * Claude read.
+ */
+export const mayOfferInSession = (record: RoundRecord, isShownInThisLoad: boolean, now: number): boolean =>
+  !isSilencedByLater(record, now) && (isShownInThisLoad || hoursSince(record.lastOfferAt, now) >= offerRestHours(record))
 
 const SKILL_THAT_REVIEWS = 'quartermaster:review'
 
@@ -140,18 +198,25 @@ export const changesToReview = (changes: readonly AppliedChange[], turns: Sessio
     .filter(change => sessionsWorkedInSince(turns, change.landedAt) >= SESSIONS_BEFORE_A_REVIEW && !reviewRanSince(events, change.landedAt))
     .map(change => ({ id: change.id, title: change.title }))
 
-export type OfferSources = { events: readonly SensedEvent[]; turns: SessionTurns; changes: readonly AppliedChange[]; record: RoundRecord; now: number }
+export type OfferSources = {
+  events: readonly SensedEvent[]
+  turns: SessionTurns
+  changes: readonly AppliedChange[]
+  record: RoundRecord
+  now: number
+  roundSources: RoundSources
+}
 
 const dueRound = (sources: OfferSources): RoundEvidence | undefined => {
   const record = notInTheFuture(sources.record, sources.now)
-  const evidence = roundEvidence(sources.events, sources.turns, record)
+  const evidence = roundEvidence(sources.events, sources.turns, record, sources.roundSources)
 
   return isRoundDue(evidence, record, sources.now) ? evidence : undefined
 }
 
-/** What is due and not silenced by a Later: what the pane and the status entry show. */
+/** What is due and not silenced by a Later: what the pane shows. */
 export const offerInSight = (sources: OfferSources): Offer => {
-  if (isSilencedByLater(sources.record, sources.now)) return NOTHING_TO_OFFER
+  if (isSilencedByLater(sources.record, sources.now) || sources.record.offersStopped === true) return NOTHING_TO_OFFER
   const round = dueRound(sources)
   const reviews = changesToReview(sources.changes, sources.turns, sources.events)
 
@@ -160,12 +225,11 @@ export const offerInSight = (sources: OfferSources): Offer => {
 
 export const hasSomethingToOffer = (offer: Offer): boolean => offer.round !== undefined || offer.reviews.length > 0
 
-/** The line and the row of one session are one showing; only a session that shows it anew adds an unanswered one. */
-export const withOffer = (record: RoundRecord, session: string, now: number): RoundRecord => ({
+/** The line and the row of one load are one showing; only a load that shows it anew adds an unanswered one. */
+export const withOffer = (record: RoundRecord, wasShownInThisLoad: boolean, now: number): RoundRecord => ({
   ...record,
   lastOfferAt: new Date(now).toISOString(),
-  lastOfferSession: session,
-  unansweredOffers: record.lastOfferSession === session ? (record.unansweredOffers ?? 1) : (record.unansweredOffers ?? 0) + 1,
+  unansweredOffers: wasShownInThisLoad ? (record.unansweredOffers ?? 1) : (record.unansweredOffers ?? 0) + 1,
 })
 
 const withoutUnansweredOffers = ({ unansweredOffers: _answered, ...rest }: RoundRecord): RoundRecord => rest
@@ -176,9 +240,15 @@ export const withLater = (record: RoundRecord, now: number): RoundRecord => ({
   latersInARow: record.latersInARow + 1,
 })
 
+export const withOffersStopped = (record: RoundRecord, isStopped: boolean): RoundRecord => {
+  const { offersStopped: _before, ...rest } = record
+
+  return isStopped ? { ...rest, offersStopped: true } : rest
+}
+
 export const withRoundStarted = (record: RoundRecord, now: number): RoundRecord => ({
+  ...(record.offersStopped === true ? { offersStopped: true } : {}),
   ...(record.lastOfferAt === undefined ? {} : { lastOfferAt: record.lastOfferAt }),
-  ...(record.lastOfferSession === undefined ? {} : { lastOfferSession: record.lastOfferSession }),
   lastRoundAt: new Date(now).toISOString(),
   latersInARow: 0,
 })
@@ -201,8 +271,6 @@ const recordFrom = (input: ToolInput): RoundRecord => {
     const at = momentOf(input, name)
     if (at !== undefined) record[name] = at
   }
-  const session = stringField(input, 'lastOfferSession')
-  if (session !== undefined) record.lastOfferSession = session
 
   return { ...record, ...unansweredOffersFrom(input) }
 }
@@ -222,4 +290,5 @@ export const parseRoundRecord = (text: string | undefined): RoundRecord => {
   return isJsonObject(value) ? recordFrom(value) : NO_ROUND_YET
 }
 
-export const serializeRoundRecord = (record: RoundRecord): string => `${JSON.stringify(record, null, 2)}\n`
+/** `offersStopped` is the person's own choice and lives in the private folder, so round.json never carries it. */
+export const serializeRoundRecord = ({ offersStopped: _kept, ...record }: RoundRecord): string => `${JSON.stringify(record, null, 2)}\n`

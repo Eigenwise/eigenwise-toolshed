@@ -13,6 +13,9 @@ const WAITING_STATUSES: readonly string[] = ['offered', 'draft']
 export const isWaiting = (card: Pick<ProposalCard, 'status'>): boolean => WAITING_STATUSES.includes(card.status)
 
 export const WAITING_HEADING = 'Waiting on you'
+export const APPROVED_HEADING = 'Approved, not applied yet'
+export const APPLY_BUTTON = 'Apply'
+export const WHAT_APPLY_DOES = 'Apply makes the approved change now, and it can be undone.'
 export const SET_ASIDE_HEADING = 'Set aside with Later'
 export const NOTICED_HEADING = 'Noticed in this project'
 export const ROUND_HEADING = 'Time for an improvement round'
@@ -53,6 +56,8 @@ export const reasonAfterEnter = (current: ReasonInTheField, typed: string): Reas
 
 export const EMPTY_RECORDS: Records = { proposals: [], rejected: [] }
 
+export const isApprovedNotApplied = (card: Pick<ProposalCard, 'status'>): boolean => card.status === 'accepted'
+
 export const proposalCard = (proposal: Proposal): ProposalCard => ({
   ...(proposal.answered === undefined ? {} : { answered: proposal.answered }),
   ...(proposal.reason === undefined ? {} : { reason: proposal.reason }),
@@ -84,6 +89,8 @@ const waitingOfKindsStillWanted = (records: Records): ProposalCard[] =>
 /** What is waiting and in sight: a proposal set aside with Later is not waiting until its wait is over. */
 export const proposalsInSight = (records: Records): ProposalCard[] =>
   waitingOfKindsStillWanted(records).filter(card => !isSetAside(records, card))
+
+export const approvedProposals = (records: Records): ProposalCard[] => records.proposals.filter(isApprovedNotApplied)
 
 export const proposalsSetAside = (records: Records): ProposalCard[] =>
   waitingOfKindsStillWanted(records).filter(card => isSetAside(records, card))
@@ -155,7 +162,7 @@ export const proposalInWords = (card: Pick<ProposalCard, 'kind' | 'target'>): st
     : `${VERB_BEFORE_TARGET[card.kind] ?? `${card.kind}:`} ${card.target}`
 
 /**
- * The title wherever a model may read it: the status entry, the text form of the inbox, an answer line and the line
+ * The title wherever a model may read it: the text form of the inbox, an answer line and the line
  * Claude is told. A permission proposal's target is a command, and a command may hold a secret masking missed, so
  * only the drawn pane shows it.
  */
@@ -191,29 +198,40 @@ export const seenBetween = (candidate: Candidate): string =>
     ? `Watched from ${dayOf(candidate.firstSeen)} to ${dayOf(candidate.lastSeen)}.`
     : `Seen ${candidate.count} times, first on ${dayOf(candidate.firstSeen)}, last on ${dayOf(candidate.lastSeen)}.`
 
-// The status line is one row of the terminal beside other entries, and a proposal's target can be a whole command.
+// A title rides in a one-line note to Claude, and a proposal's target can be a whole command.
 // The cut counts whole characters, so it never leaves half an emoji.
-const STATUS_TITLE_MAX_LENGTH = 60
+const LINE_TITLE_MAX_LENGTH = 60
 
-export const cutForStatus = (title: string): string => {
+export const cutTitleForALine = (title: string): string => {
   const characters = Array.from(title)
 
-  return characters.length <= STATUS_TITLE_MAX_LENGTH
+  return characters.length <= LINE_TITLE_MAX_LENGTH
     ? title
-    : `${characters.slice(0, STATUS_TITLE_MAX_LENGTH - 3).join('').trimEnd()}...`
+    : `${characters.slice(0, LINE_TITLE_MAX_LENGTH - 3).join('').trimEnd()}...`
 }
 
-const reviewStatus = ([first, ...others]: readonly ProposalCard[]): string => {
-  if (first === undefined) return ''
-  const title = cutForStatus(proposalInWordsForAModel(first))
-  const named = others.length === 0 ? title : `${title} and ${others.length} more`
+// The host puts the plugin's name in front of the line itself, so the line never names Quartermaster again. A round
+// due is shown once, at a pause, and never kept here; a title is never here either, so nothing is cut mid-word.
+const waitingStatus = (waiting: number): string => {
+  if (waiting === 0) return ''
 
-  return `Quartermaster: ${others.length + 1} to review: ${named} (/quartermaster)`
+  return `${waiting === 1 ? '1 change waits' : `${waiting} changes wait`} for your yes`
 }
 
-/** `offerPart` is what the due round and reviews say, empty when nothing is due. */
-export const statusLine = (records: Records, writeProblem?: string, offerPart = ''): string | undefined => {
-  const parts = [offerPart, reviewStatus(proposalsInSight(records)), writeProblem ?? ''].filter(part => part !== '')
+const approvedStatus = (approved: number): string => {
+  if (approved === 0) return ''
+
+  return `${approved === 1 ? '1 approved change waits' : `${approved} approved changes wait`} to be applied`
+}
+
+const proposalStatus = (records: Records): string => {
+  const parts = [waitingStatus(proposalsInSight(records).length), approvedStatus(approvedProposals(records).length)].filter(part => part !== '')
+
+  return parts.length === 0 ? '' : `${parts.join(', ')} (/quartermaster)`
+}
+
+export const statusLine = (records: Records, writeProblem?: string): string | undefined => {
+  const parts = [proposalStatus(records), writeProblem ?? ''].filter(part => part !== '')
 
   return parts.length === 0 ? undefined : parts.join(' | ')
 }
@@ -248,6 +266,10 @@ export const projectNameOf = (folder: string): string =>
 const answerInThisChat = (exampleId: string): string =>
   `Answer in this chat, by id: say "approve ${exampleId}", "reject ${exampleId}", "never this kind ${exampleId}", "already handled ${exampleId}" or "later ${exampleId}".`
 
+const applyInThisChat = (lines: readonly string[]): string => `Apply an approved change by typing /quartermaster:apply and its id, for example ${lines[0]?.split(' ')[0] ?? 'P-0001'}.`
+
+const applyHint = (approved: readonly string[]): string[] => (approved.length === 0 ? [] : ['', applyInThisChat(approved)])
+
 /** The due round and reviews, with how to answer them in words; empty when nothing is due. */
 export type DueInWords = { round?: string; reviews: readonly string[] }
 
@@ -266,11 +288,13 @@ export const inboxText = (records: Records, candidates: readonly Candidate[], pr
   const answerOffer = offered.length === 0 ? [] : ['', ANSWER_THE_OFFER_IN_THIS_CHAT]
   const [firstCardInSight] = proposalsInSight(records)
   const waiting = proposalsInSight(records).map(card => `${proposalLine(card)}. ${expectationLine(card)}`)
+  const approved = approvedProposals(records).map(card => proposalLine(card))
   const setAside = proposalsSetAside(records).map(card => `${card.id} ${setAsideLine(card, records)}`)
   const noticed = noticedCandidates(candidates, records).map(candidate => candidate.sentence)
   const lines = [
     ...offered,
     ...section(WAITING_HEADING, waiting),
+    ...section(APPROVED_HEADING, approved),
     ...section(SET_ASIDE_HEADING, setAside),
     ...section(NOTICED_HEADING, noticed),
   ]
@@ -279,5 +303,5 @@ export const inboxText = (records: Records, candidates: readonly Candidate[], pr
 
   const placeHint = waiting.length + noticed.length > 0 ? ['', SHOW_IN_HINT.chat] : []
 
-  return [`Quartermaster inbox in ${projectName}:`, ...lines, ...answer, ...answerOffer, ...placeHint].join('\n')
+  return [`Quartermaster inbox in ${projectName}:`, ...lines, ...answer, ...applyHint(approved), ...answerOffer, ...placeHint].join('\n')
 }

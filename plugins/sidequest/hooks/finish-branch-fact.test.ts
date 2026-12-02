@@ -10,13 +10,16 @@ import type { BoardFiles } from './store'
 import { newTicket } from './tickets'
 import type { Ticket } from './tickets'
 
+// Written when a board with no setting ran its builds in worktrees; such a board now says so.
+const BOARD_WITH_WORKTREES = { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_BOARD_CONFIG.settings, worktrees: true } }
+
 const STAMP = '2026-11-22T10:02Z'
 const LOCAL_BRANCHES = ['fix/login-x', 'main']
 
 const ticketWith = (fields: Partial<Ticket>): Ticket => ({ ...newTicket('SQ-2', { title: 'Second slice' }, STAMP), ...fields })
 
 const filesFor = (tickets: Ticket[]): BoardFiles => ({
-  config: DEFAULT_BOARD_CONFIG,
+  config: BOARD_WITH_WORKTREES,
   configText: undefined,
   tickets,
   stories: [],
