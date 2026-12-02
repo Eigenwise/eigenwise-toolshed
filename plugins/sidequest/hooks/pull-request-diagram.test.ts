@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { mergeBoardConfig } from './board-config'
-import { keptSteps, pathAsMermaid } from './pull-request-diagram'
+import { diagramViewText, keptSteps, pathAsMermaid } from './pull-request-diagram'
 import type { PathStep } from '../types'
 
 const step = (what: string, line: number, changed = false): PathStep => ({ what, file: 'src/upload.ts', line, note: '', ...(changed ? { changed: true } : {}) })
@@ -72,6 +72,88 @@ test('a dotted edge counts every stop left out between the kept pair, on the sho
   })
 
   expect(edgesOf(pathAsMermaid(twoBranches))).toEqual(['  step1 -.->|10 steps left out| step12'])
+})
+
+test('a path that runs straight through gets a sentence that there is nothing to draw, and no diagram', () => {
+  const chain = [step('The upload is sent', 12), { ...step('A failure is retried', 40, true), from: [1] }, step('The person sees it', 7)]
+
+  expect(diagramViewText('ST-1', chain)).toBe('The path of ST-1 does not branch, so there is nothing to draw: leave the diagram out and say the change in a sentence.')
+  expect(diagramViewText('ST-1', [step('One stop', 1)])).not.toContain('```')
+  expect(diagramViewText('ST-1', [])).toBe('ST-1 has no path, so there is no diagram to draw.')
+})
+
+const SETUP_QUESTIONS = [
+  step('The request field is checked', 10),
+  { ...step('The request is refused', 14), when: 'refused' },
+  { ...step('Setup asks to keep the logs', 30), from: [1], when: 'accepted' },
+  { ...step('Logs are kept', 34, true), when: 'yes' },
+  { ...step('Logs are dropped', 38), from: [3], when: 'no' },
+  { ...step('Setup is saved', 50), from: [4, 5] },
+]
+
+test('a fork with outcome words draws each word on its arrow, a stop two outcomes leave as a decision, and the join under both', () => {
+  expect(diagramViewText('ST-1', SETUP_QUESTIONS)).toBe(
+    [
+      '```mermaid',
+      'flowchart TD',
+      '  step1{"The request field is checked<br/>src/upload.ts:10"}',
+      '  step2["The request is refused<br/>src/upload.ts:14"]',
+      '  step3{"Setup asks to keep the logs<br/>src/upload.ts:30"}',
+      '  step4["Logs are kept (changed)<br/>src/upload.ts:34"]:::changed',
+      '  step5["Logs are dropped<br/>src/upload.ts:38"]',
+      '  step6["Setup is saved<br/>src/upload.ts:50"]',
+      '  step1 -->|"refused"| step2',
+      '  step1 -->|"accepted"| step3',
+      '  step3 -->|"yes"| step4',
+      '  step3 -->|"no"| step5',
+      '  step4 --> step6',
+      '  step5 --> step6',
+      '  classDef changed stroke-width:3px',
+      '```',
+    ].join('\n'),
+  )
+})
+
+test('outcome words on a chain change nothing: two stops or one, the path does not branch and gets the sentence', () => {
+  const sentence = 'The path of ST-1 does not branch, so there is nothing to draw: leave the diagram out and say the change in a sentence.'
+
+  expect(diagramViewText('ST-1', [step('The field is checked', 1), { ...step('The request goes on', 2), when: 'accepted' }])).toBe(sentence)
+  expect(diagramViewText('ST-1', [{ ...step('The field is checked', 1), when: 'always' }])).toBe(sentence)
+})
+
+const longPath = (count: number, more: (number: number) => Partial<PathStep>): PathStep[] =>
+  Array.from({ length: count }, (_, index) => ({ ...step(`Step ${index + 1}`, index + 1), ...more(index + 1) }))
+
+test('a fork whose other outcome is left out of a long path is a box with one exit, never a decision', () => {
+  const extras = new Map<number, Partial<PathStep>>([
+    [2, { when: 'yes', changed: true }],
+    [8, { from: [1], when: 'no' }],
+    [14, { from: [7, 13] }],
+  ])
+  const diagram = pathAsMermaid(longPath(14, number => extras.get(number) ?? {}))
+
+  expect(diagram).toContain('  step1["Step 1<br/>src/upload.ts:1"]')
+  expect(edgesOf(diagram)).toEqual(['  step1 -->|"yes"| step2', '  step1 -.->|6 steps left out| step14', '  step2 -.->|5 steps left out| step14'])
+})
+
+test('a branch whose every stop is left out and that never joins ends in a stop of its own, counted', () => {
+  const diagram = pathAsMermaid(longPath(14, number => (number === 10 ? { from: [1] } : {})))
+
+  expect(diagram).toContain('  end9(["the branch ends"])')
+  expect(edgesOf(diagram)).toEqual(['  step1 -.->|4 steps left out| step14', '  step1 -.->|8 steps left out| end9'])
+})
+
+test('a second caller is drawn as its own start into the stop both callers reach', () => {
+  const twoCallers = [step('The request handler calls it', 5), { ...step('A nightly job calls it', 9), from: [] }, { ...step('The setting is read', 20, true), from: [1, 2] }]
+
+  expect(edgesOf(diagramViewText('ST-1', twoCallers))).toEqual(['  step1 --> step3', '  step2 --> step3'])
+})
+
+test('outcome words and box text with quotes, a pipe or braces cannot break the block', () => {
+  const diagram = pathAsMermaid([step('Is {it} "on"', 1), { ...step('Off', 2), when: 'no | "off" {x}' }, { ...step('On', 3), from: [1], when: 'yes' }])
+
+  expect(diagram).toContain('  step1{"Is #123;it#125; #quot;on#quot;<br/>src/upload.ts:1"}')
+  expect(diagram).toContain('  step1 -->|"no #124; #quot;off#quot; #123;x#125;"| step2')
 })
 
 test('the pull request diagram setting is read from board.json, and absent means not asked yet', () => {

@@ -65,6 +65,27 @@ test('a story file written before from reads as it did, and a stop whose words h
   expect(parseStory(written, 'ST-1').path).toEqual(tricky)
 })
 
+test('the outcome a stop is reached under is a line of its own under it, after where it comes from, and reads back the same', () => {
+  const path = [
+    { what: 'The field is checked', file: 'src/request.ts', line: 10, note: '' },
+    { what: 'The request is refused', file: 'src/request.ts', line: 14, note: '', when: 'refused' },
+    { what: 'The request goes on', file: 'src/request.ts', line: 20, note: 'when it is set', from: [1], when: 'from 2, another start' },
+  ]
+  const written = serializeStory(applyStoryPatch(newStory('ST-1', 'Requests', STAMP), { path }, STAMP))
+
+  expect(written).toContain(
+    [
+      '1. The field is checked (src/request.ts:10)',
+      '2. The request is refused (src/request.ts:14)',
+      '   when refused',
+      '3. The request goes on (src/request.ts:20) when it is set',
+      '   from 1',
+      '   when from 2, another start',
+    ].join('\n'),
+  )
+  expect(parseStory(written, 'ST-1').path).toEqual(path)
+})
+
 test('a file with parentheses in its folders reads back, and every from after it still points at the right stop', () => {
   const path = [
     { what: 'Login page', file: 'app/(auth)/login/page.tsx', line: 12, note: '' },

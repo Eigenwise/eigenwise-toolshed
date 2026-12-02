@@ -7,7 +7,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { hostProjectSlug } from "./upgrade-scan.mjs";
-import { pluginLines, pluginReport, runInspectFacts } from "./inspect-facts.mjs";
+import { agentTeamsReport, pluginLines, pluginReport, runInspectFacts } from "./inspect-facts.mjs";
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "inspect-facts.mjs");
 
@@ -112,5 +112,123 @@ describe("inspect keeps to this project and names what it counts", () => {
   test("says so when there is no transcript", () => {
     const output = execFileSync(process.execPath, [scriptPath, "hooks", "--project", join(scratch, "empty")], { env: environment, encoding: "utf8" });
     assert.match(output, /no transcript found/);
+  });
+});
+
+describe("inspect says when the agent teams switch is on", () => {
+  const SWITCH = "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS";
+  let scratch;
+  let counter = 0;
+
+  before(() => {
+    scratch = mkdtempSync(join(tmpdir(), "quartermaster-inspect-teams-"));
+  });
+
+  after(() => rmSync(scratch, { recursive: true, force: true }));
+
+  const textOf = (content) => (typeof content === "string" ? content : JSON.stringify(content));
+
+  function layout({ committed, local, user }) {
+    counter += 1;
+    const project = join(scratch, `project-${counter}`);
+    const configDirectory = join(scratch, `config-${counter}`);
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    mkdirSync(configDirectory, { recursive: true });
+    const written = [[join(project, ".claude", "settings.json"), committed], [join(project, ".claude", "settings.local.json"), local], [join(configDirectory, "settings.json"), user]];
+    written.filter(([, content]) => content !== undefined).forEach(([path, content]) => writeFileSync(path, textOf(content)));
+    return { project, configDirectory };
+  }
+
+  const on = (value = "1") => ({ env: { [SWITCH]: value } });
+  const noneTracked = () => false;
+  const reportOf = (files, { environment = {}, isTracked = noneTracked } = {}) => agentTeamsReport(files.configDirectory, files.project, environment, isTracked);
+
+  test("says it is on in the project settings, with what it does to an agent's return", () => {
+    const [line, ...rest] = reportOf(layout({ committed: on() }));
+    assert.deepEqual(rest, []);
+    assert.match(line, /is on in \.claude\/settings\.json\./);
+    assert.match(line, /cuts it at about 4,000 characters and it does not start a turn/);
+    assert.match(line, /offers to take it out of \.claude\/settings\.json; keep it if you use agent teams on purpose\./);
+  });
+
+  test("says it is on in the local settings", () => {
+    assert.match(reportOf(layout({ local: on("true") }))[0], /is on in \.claude\/settings\.local\.json\./);
+  });
+
+  test("says it is on at home, through the configuration directory, and that it is not offered there", () => {
+    const files = layout({ user: on() });
+    const [line] = reportOf(files);
+    assert.ok(line.includes(`is on in ${join(files.configDirectory, "settings.json")}.`));
+    assert.match(line, /It is not offered for .*: take that line out yourself/);
+    assert.doesNotMatch(line, /offers to take it out/);
+  });
+
+  test("names every file it is on in, in one line", () => {
+    const lines = reportOf(layout({ committed: on(), local: on(), user: on() }));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /\.claude\/settings\.json, \.claude\/settings\.local\.json, .*settings\.json\./);
+  });
+
+  test("says it is on in this session's environment when no settings file has it", () => {
+    const [line] = reportOf(layout({}), { environment: { [SWITCH]: "1" } });
+    assert.match(line, /is on in the environment of this session\./);
+    assert.match(line, /unset it where this session was started/);
+    assert.doesNotMatch(line, /off here/);
+  });
+
+  test("an environment value that is off leaves the line at off", () => {
+    assert.equal(reportOf(layout({}), { environment: { [SWITCH]: "0" } })[0], `agent teams switch (${SWITCH}): off here`);
+  });
+
+  test("names the same file once when the project folder is the home folder", () => {
+    counter += 1;
+    const folder = join(scratch, `same-${counter}`);
+    mkdirSync(join(folder, ".claude"), { recursive: true });
+    writeFileSync(join(folder, ".claude", "settings.json"), textOf(on()));
+    const [line] = agentTeamsReport(join(folder, ".claude"), folder, {}, noneTracked);
+    assert.equal(line.split(`settings.json`).length - 1, 2);
+    assert.match(line, /is on in \.claude\/settings\.json\./);
+    assert.match(line, /It is not offered for \.claude\/settings\.json:/);
+  });
+
+  for (const value of ["0", "false", ""]) {
+    test(`reads ${JSON.stringify(value)} as off`, () => {
+      assert.equal(reportOf(layout({ local: on(value), user: on(value) }))[0], `agent teams switch (${SWITCH}): off here`);
+    });
+  }
+
+  test("an empty or blank file reads as off, not as unread", () => {
+    assert.equal(reportOf(layout({ committed: "", local: "  \n" }))[0], `agent teams switch (${SWITCH}): off here`);
+  });
+
+  test("a file that starts with a byte order mark is read", () => {
+    assert.match(reportOf(layout({ local: `\uFEFF${textOf(on())}` }))[0], /is on in \.claude\/settings\.local\.json\./);
+  });
+
+  test("says a file could not be read, still reads the others, and joins the sentences cleanly", () => {
+    const [line] = reportOf(layout({ committed: "{ broken", local: on() }));
+    assert.match(line, /is on in \.claude\/settings\.local\.json\./);
+    assert.match(line, /could not read \.claude\/settings\.json, so the agent teams switch was not checked there\.$/);
+    assert.doesNotMatch(line, /\.;|\.\./);
+  });
+
+  test("says when git tracks the file it is on in, because the removal is then the person's to commit, with no stray punctuation", () => {
+    const [line] = reportOf(layout({ committed: on(), local: on() }), { isTracked: (path) => path.endsWith("settings.json") });
+    assert.match(line, /Git tracks \.claude\/settings\.json: the removal is yours to commit\./);
+    assert.doesNotMatch(line, /\.;|\.\./);
+  });
+
+  test("asks git about a file only when the switch is on in it", () => {
+    const asked = [];
+    reportOf(layout({ committed: on("0"), local: on() }), { isTracked: (path) => asked.push(path) > 0 });
+    assert.equal(asked.length, 1);
+  });
+
+  test("the command line topic prints the one line for the project it is given, and reads the process environment", () => {
+    const files = layout({ local: on() });
+    const output = execFileSync(process.execPath, [scriptPath, "agent-teams", "--project", files.project], { env: { ...process.env, CLAUDE_CONFIG_DIR: files.configDirectory }, encoding: "utf8" });
+    assert.match(output, /is on in \.claude\/settings\.local\.json\./);
+    const fromEnvironment = execFileSync(process.execPath, [scriptPath, "agent-teams", "--project", layout({}).project], { env: { ...process.env, CLAUDE_CONFIG_DIR: files.configDirectory, [SWITCH]: "1" }, encoding: "utf8" });
+    assert.match(fromEnvironment, /is on in the environment of this session\./);
   });
 });

@@ -36,6 +36,14 @@ test('the story tool says how to give a fork, a join and a second caller, in the
   expect(TICKET_TOOL.description.length).toBeLessThanOrEqual(LONGEST_DESCRIPTION)
 })
 
+test('the story tool says to write the path the way the code branches, with outcome words, and that a chain gets no diagram', () => {
+  const schema = JSON.stringify(TICKET_TOOL.inputSchema)
+
+  expect(schema).toContain('Write it the way the code branches: where it refuses or accepts, where it asks and the answer is yes or no, where two callers meet.')
+  expect(schema).toContain('Give the first stop of each outcome when, the words on its arrow (refused, yes, no). When the change has none of this, write a short chain and expect no pull request diagram.')
+  expect(schema).toContain('"when":{"type":"string"')
+})
+
 test('a board with the longest allowed prefix still has descriptions that fit', () => {
   const lengths = lengthsByName(sidequestToolsOn(boardIdsOf(LONGEST_BOARD_PREFIX)))
 

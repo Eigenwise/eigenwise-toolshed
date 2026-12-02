@@ -16,6 +16,8 @@ The scan's line is the one to follow. Where a row below and the scan's verdict c
 
 A step whose row says "only on a yes" never runs on a "go on". A step with no question carries on without waiting for a reply.
 
+The agent teams switch is not a step of this table: `SKILL.md` section 2a makes the offer in every shape.
+
 ## The steps, in order
 
 | # | When the scan lists | Do | What it means | Undo |

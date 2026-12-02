@@ -18,7 +18,7 @@ For every question:
 
 **Challenge before you ask.** Where the request contradicts the code, is larger than the problem needs, or has a cheaper route, say so first and suggest the alternative. Mark each suggestion Strong, Worth exploring or Speculative.
 
-Closed choices with a clear default go through the question tool, recommended option first. Open questions go out as a numbered plain-text round the person answers by number.
+Where a board shows the questions (a plan's story), write each round there and say what its reply hands you, never the questions a second time. Elsewhere, closed choices with a clear default go through the question tool, recommended option first, and open questions go out as a numbered plain-text round the person answers by number.
 
 If the person hands the rest to you ("use your judgement", "you decide"), stop asking. Take the recommended answer for everything left and record each as decided by default.
 

@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { SHOW_IN_HINT } from "../hooks/show-in-hint.mjs";
+import { SHOW_IN_HINT, showInHint } from "../hooks/show-in-hint.mjs";
 import { blockFrom } from "./round-page-block.mjs";
 import { LARGEST_PAGE_BYTES, escapeHtml, problemsOfRound, renderRoundPage } from "./round-page-render.mjs";
 
@@ -236,6 +236,17 @@ test("the page says once where it is shown and that it can be changed, in the wo
   assert.equal(asArtifact.includes(escapeHtml(SHOW_IN_HINT.page)), false);
   assert.ok(renderRoundPage(review(), "2026-12-01").includes(escapeHtml(SHOW_IN_HINT.page)));
   assert.deepEqual(problemsOfRound(round({ place: "chat" })), ["data.place must be one of page, artifact"]);
+});
+
+test("a page made where no pane can be drawn does not offer one, and a page made without saying keeps the line as it was", () => {
+  const noPane = renderRoundPage(round({ canDrawPane: false }), "2026-12-01");
+
+  assert.equal(noPane.includes("use the pane"), false);
+  assert.ok(noPane.includes(escapeHtml(showInHint("page", false))));
+  assert.ok(renderRoundPage(round({ canDrawPane: true }), "2026-12-01").includes(escapeHtml(showInHint("page"))));
+  assert.ok(renderRoundPage(round(), "2026-12-01").includes("use the pane"));
+  assert.equal(renderRoundPage(round({ place: "artifact", canDrawPane: false }), "2026-12-01").includes("use the pane"), false);
+  assert.deepEqual(problemsOfRound(round({ canDrawPane: "no" })), ["data.canDrawPane must be true or false"]);
 });
 
 test("the page's key names the project, so two projects never share what was typed", () => {

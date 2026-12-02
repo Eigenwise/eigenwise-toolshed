@@ -38,7 +38,7 @@ const isOpenQuestionInput = (value: unknown): boolean =>
 const namesAFileLine = (value: JsonRecord): boolean => typeof value.file === 'string' && Number.isInteger(value.line)
 
 const isPathStepInput = (value: unknown): boolean =>
-  isRecord(value) && typeof value.what === 'string' && namesAFileLine(value) && isOptionalText(value.note)
+  isRecord(value) && typeof value.what === 'string' && namesAFileLine(value) && isOptionalText(value.note) && isOptionalText(value.when)
 
 const isExcerptInput = (value: unknown): boolean =>
   isRecord(value) && typeof value.file === 'string' && Number.isInteger(value.firstLine) && typeof value.lines === 'string'
@@ -62,7 +62,7 @@ const FIELD_KIND_WORDS: Record<FieldKind, string> = {
   yesNo: 'true or false',
   decisions: 'an array of { question, answer, decidedBy, words }',
   questions: 'an array of { question, recommended, otherCosts, options }, each a string, recommended also a list of strings, options a list of { label, gets, costs } or "Label: what it gets"',
-  path: 'an array of { what, file, line, note, from }, line a whole number, from a list of stop numbers',
+  path: 'an array of { what, file, line, note, from, when }, line a whole number, from a list of stop numbers, when a few words',
   excerpts: 'an array of { file, firstLine, lines }, firstLine a whole number',
   forYou: 'an object { question, whyNow, options: [{ label, gets, costs } or "Label: what it gets"], recommended, ifUnanswered, steps, alsoYours: [{ what, doneByDefault }], sayingYesTo: { changed, checked, hunks, reviewFound, commitMessage, pullRequestTitle, pullRequestDescription } }',
 }

@@ -2195,3 +2195,129 @@ describe("this version installed under both names", () => {
     });
   }
 });
+
+describe("the upgrade scan and the agent teams switch", () => {
+  const SWITCH = "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS";
+  const skillText = readFileSync(join(dirname(scriptPath), "..", "skills", "upgrade", "SKILL.md"), "utf8");
+  let scratch;
+  let counter = 0;
+
+  before(() => {
+    scratch = mkdtempSync(join(tmpdir(), "quartermaster-agent-teams-"));
+  });
+
+  after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+  const withSwitch = (value) => ({ env: { [SWITCH]: value } });
+
+  const textOf = (content) => (typeof content === "string" ? content : JSON.stringify(content));
+
+  function buildCase({ committed, local, user }) {
+    counter += 1;
+    const folder = join(scratch, `case-${counter}`);
+    const home = join(folder, "home");
+    const project = makeRepository(join(folder, "project"), ["solo-author"]);
+    if (committed !== undefined) commitAs(project, "solo-author", ".claude/settings.json", textOf(committed));
+    const written = [[join(project, ".claude", "settings.local.json"), local], [join(home, ".claude", "settings.json"), user]];
+    written.filter(([, content]) => content !== undefined).forEach(([path, content]) => writeFile(path, textOf(content)));
+    return { home, project };
+  }
+
+  const recordKept = (project, kept) =>
+    Object.entries(kept).forEach(([subject, reason]) => runKept(["--project", project, "--keep", subject, "--reason", reason], project, "2026-12-02"));
+
+  function scanWith(files, kept = {}) {
+    const { home, project } = buildCase(files);
+    recordKept(project, kept);
+    return scan(readOptions(["--home", home, "--project", project], {}, project));
+  }
+
+  const findingsOf = (report) => report.project.agentTeams.findings;
+
+  const whereOf = (report) => findingsOf(report).map((finding) => finding.where);
+
+  test("offers the switch in the project settings, and says that git tracks the committed file", () => {
+    const report = scanWith({ committed: withSwitch("1") });
+    assert.deepEqual(whereOf(report), [`.claude/settings.json env ${SWITCH}`]);
+    assert.equal(findingsOf(report)[0].isTracked, true);
+    assert.match(findingsOf(report)[0].why, /Git tracks this file.*for you to commit/);
+  });
+
+  test("offers the switch in the local settings, untracked", () => {
+    const report = scanWith({ local: withSwitch("true") });
+    assert.deepEqual(whereOf(report), [`.claude/settings.local.json env ${SWITCH}`]);
+    assert.equal(findingsOf(report)[0].isTracked, false);
+  });
+
+  test("names the home settings as on with the same words, and never offers to edit them", () => {
+    const report = scanWith({ user: withSwitch("1") });
+    const [finding] = findingsOf(report);
+    assert.equal(finding.kind, "agent-teams-home");
+    assert.equal(finding.file, join(scratch, `case-${counter}`, "home", ".claude", "settings.json"));
+    assert.match(finding.why, /cuts it at about 4,000 characters and it does not start a turn/);
+    assert.match(finding.why, /does not edit it: to turn it off there, take that line out of that file yourself/);
+    const plan = renderPlan(report);
+    assert.match(plan, /note {4}.*settings\.json env CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS/);
+    assert.doesNotMatch(plan, /offer {3}/);
+  });
+
+  test("offers one item per project file and only names the home file", () => {
+    const report = scanWith({ committed: withSwitch("1"), local: withSwitch("1"), user: withSwitch("1") });
+    assert.deepEqual(findingsOf(report).map((finding) => finding.kind), ["agent-teams-switch", "agent-teams-switch", "agent-teams-home"]);
+  });
+
+  test("names a file once when the project folder is the home folder, and does not offer to edit it", () => {
+    counter += 1;
+    const folder = makeRepository(join(scratch, `case-${counter}`), ["solo-author"]);
+    writeFile(join(folder, ".claude", "settings.json"), textOf(withSwitch("1")));
+    const report = scan(readOptions(["--home", folder, "--project", folder], {}, folder));
+    assert.deepEqual(findingsOf(report).map((finding) => finding.kind), ["agent-teams-home"]);
+  });
+
+  for (const value of ["0", "false", "", "no"]) {
+    test(`reads ${JSON.stringify(value)} as off and says nothing`, () => {
+      assert.deepEqual(whereOf(scanWith({ local: withSwitch(value), user: withSwitch(value) })), []);
+    });
+  }
+
+  test("a file with only a byte order mark and the switch reads as on", () => {
+    assert.equal(findingsOf(scanWith({ local: `\uFEFF${JSON.stringify(withSwitch("1"))}` }))[0].kind, "agent-teams-switch");
+  });
+
+  test("an empty or blank file holds no switch and is not unread", () => {
+    assert.deepEqual(whereOf(scanWith({ local: "", user: " \n " })), []);
+  });
+
+  test("says a settings file could not be read, and does not crash", () => {
+    const report = scanWith({ local: "{ not json" });
+    assert.equal(findingsOf(report)[0].kind, "agent-teams-unreadable");
+    assert.match(renderPlan(report), /unread {2}\.claude\/settings\.local\.json\n\s+could not be read as settings/);
+  });
+
+  test("prints what the switch does to an agent's return and that it is never done unasked", () => {
+    const plan = renderPlan(scanWith({ local: withSwitch("1") }));
+    assert.match(plan, /Agent teams switch \(one offer per project file, never done unasked\):/);
+    assert.match(plan, /cuts it at about 4,000 characters and it does not start a turn/);
+    assert.match(plan, /keep it if you use agent teams on purpose/);
+  });
+
+  test("a moved project with the switch on shows the offer under the heading the skill sends the session to, and asks no question of the run", () => {
+    const report = scanWith({ local: withSwitch("1") });
+    assert.equal(report.project.shape, "moved");
+    assert.deepEqual(report.project.questions, []);
+    assert.match(renderPlan(report), /^Agent teams switch \(one offer per project file, never done unasked\):\n {2}offer {3}\.claude\/settings\.local\.json env CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS$/m);
+    assert.match(skillText, /^## 2a\. The agent teams switch, in every shape$/m);
+    assert.match(skillText, /Shape `moved`:.*make the agent teams offer of section 2a/);
+    assert.match(skillText, /under \*\*Agent teams switch\*\*/);
+  });
+
+  test("a no is kept for its own file, and a file the switch appears in later is offered", () => {
+    const report = scanWith({ local: withSwitch("1"), committed: withSwitch("1") }, { "agent-teams-local-settings": "we use agent teams" });
+    const [committed, local] = findingsOf(report);
+    assert.equal(committed.kept, undefined);
+    assert.equal(local.kept.reason, "we use agent teams");
+    const plan = renderPlan(report);
+    assert.match(plan, /offer {3}\.claude\/settings\.json env/);
+    assert.match(plan, /kept {4}\.claude\/settings\.local\.json env[^\n]*\n\s+agent teams is on here and stays: kept on 2026-12-02: we use agent teams/);
+  });
+});

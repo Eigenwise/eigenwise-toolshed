@@ -13,6 +13,11 @@ export const numberedStepTitle = (step: PathStep, index: number): string => `${i
 // What one box shows besides its file line: the title as drawn and the tag, empty when there is none.
 export type BoxWords = { step: PathStep; title: string; tag: string }
 
+// The outcome goes in the box with where the stop comes from, since an arrow in a narrow pane has no room for words.
+export const tagWithOutcome = (tag: string, step: PathStep): string => [tag, step.when === undefined ? '' : `when ${step.when}`].filter(part => part !== '').join(' ')
+
+export const plainBoxWords = (step: PathStep): BoxWords => ({ step, title: stepTitle(step), tag: tagWithOutcome('', step) })
+
 const FOLDER_OR_FILE = /[^/\\]*[/\\]|[^/\\]+$/g
 
 // Each folder with its slash, then the file name with its line: the pieces a file line may break between.

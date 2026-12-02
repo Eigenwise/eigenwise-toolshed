@@ -1,7 +1,7 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import type { Excerpt, PathStep } from '../../types'
-import { CHANGED_STEP, fileLinesWithin, stepTitle } from './path-box-text'
+import { CHANGED_STEP, fileLinesWithin, plainBoxWords } from './path-box-text'
 import type { BoxWords } from './path-box-text'
 import { COLUMN_GAP, numberedBoxWords, pathLayoutOf } from './path-layout'
 import type { LaidOutFork, LaidOutPart, LaidOutStop, PathLayout } from './path-layout'
@@ -34,7 +34,7 @@ const stepBox = (elements: CodePathElements, words: BoxWords, index: number, tex
 }
 
 const plainStepBox = (elements: CodePathElements, step: PathStep, index: number, textWidth: number | undefined): RenderElement =>
-  stepBox(elements, { step, title: stepTitle(step), tag: '' }, index, textWidth)
+  stepBox(elements, plainBoxWords(step), index, textWidth)
 
 const numberedStepBoxes = (elements: CodePathElements, path: readonly PathStep[], stop: LaidOutStop): RenderElement[] =>
   numberedBoxWords(path, stop).map(words => stepBox(elements, words, stop.index, stop.textWidth))

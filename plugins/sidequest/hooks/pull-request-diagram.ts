@@ -1,13 +1,24 @@
-import { stopsLeadingTo } from './path-links'
+import { isPlainChain, stopsLeadingTo } from './path-links'
 import type { PathStep } from '../types'
 
 const MOST_NODES = 10
 const FENCE = '```'
 
 // Inside a quoted Mermaid label only these can end the label or break the block, so each is written as an entity code.
-const ENTITY_CODES: Record<string, string> = { '#': '#35;', '"': '#quot;', '[': '#91;', ']': '#93;', '|': '#124;', '<': '#lt;', '>': '#gt;', '`': '#96;' }
+const ENTITY_CODES: Record<string, string> = {
+  '#': '#35;',
+  '"': '#quot;',
+  '[': '#91;',
+  ']': '#93;',
+  '{': '#123;',
+  '}': '#125;',
+  '|': '#124;',
+  '<': '#lt;',
+  '>': '#gt;',
+  '`': '#96;',
+}
 
-export const mermaidLabel = (text: string): string => text.replace(/\s+/g, ' ').trim().replace(/[#"[\]|<>`]/g, character => ENTITY_CODES[character] ?? character)
+export const mermaidLabel = (text: string): string => text.replace(/\s+/g, ' ').trim().replace(/[#"[\]{}|<>`]/g, character => ENTITY_CODES[character] ?? character)
 
 type KeptStep = { step: PathStep; index: number }
 
@@ -24,11 +35,13 @@ export const keptSteps = (path: readonly PathStep[]): KeptStep[] => {
 
 const nodeName = (kept: KeptStep): string => `step${kept.index + 1}`
 
-const nodeLine = (kept: KeptStep): string => {
+const shaped = (label: string, isChoice: boolean): string => (isChoice ? `{"${label}"}` : `["${label}"]`)
+
+const nodeLine = (edges: readonly DrawnEdge[], kept: KeptStep): string => {
   const marked = kept.step.changed ? ' (changed)' : ''
   const label = `${mermaidLabel(kept.step.what)}${marked}<br/>${mermaidLabel(`${kept.step.file}:${kept.step.line}`)}`
 
-  return `  ${nodeName(kept)}["${label}"]${kept.step.changed ? ':::changed' : ''}`
+  return `  ${nodeName(kept)}${shaped(label, isDrawnDecision(edges, kept.index))}${kept.step.changed ? ':::changed' : ''}`
 }
 
 const leftOutWords = (count: number): string => (count === 1 ? '1 step left out' : `${count} steps left out`)
@@ -67,21 +80,68 @@ const keptWaysOf = (path: readonly PathStep[], keptIndexes: ReadonlySet<number>)
     [],
   )
 
-const edgeLine = (way: KeptWay, to: KeptStep): string => {
-  const from = `step${way.from + 1}`
+const straightArrow = (to: PathStep): string => (to.when === undefined ? '-->' : `-->|"${mermaidLabel(to.when)}"|`)
 
-  return way.leftOut.length === 0 ? `  ${from} --> ${nodeName(to)}` : `  ${from} -.->|${leftOutWords(way.leftOut.length)}| ${nodeName(to)}`
+const edgeLine = (edge: DrawnEdge): string => {
+  const from = `step${edge.way.from + 1}`
+  const to = edge.to === undefined ? branchEndName(edge.endsAt) : nodeName(edge.to)
+
+  return isStraight(edge) && edge.to !== undefined ? `  ${from} ${straightArrow(edge.to.step)} ${to}` : `  ${from} -.->|${leftOutWords(edge.way.leftOut.length)}| ${to}`
 }
 
-const edgeLines = (path: readonly PathStep[], kept: readonly KeptStep[]): string[] => {
-  const ways = keptWaysOf(path, new Set(kept.map(step => step.index)))
+// An arrow as drawn: into a kept stop, or, with `to` undefined, into the end of a branch whose every stop was left out.
+type DrawnEdge = { way: KeptWay; to: KeptStep | undefined; endsAt: number }
 
-  return kept.flatMap(to => (ways[to.index] ?? []).map(way => edgeLine(way, to)))
+const isStraight = (edge: DrawnEdge): boolean => edge.way.leftOut.length === 0
+
+const isOutcomeArrowFrom = (edge: DrawnEdge, index: number): boolean => edge.way.from === index && isStraight(edge) && edge.to?.step.when !== undefined
+
+const isDrawnDecision = (edges: readonly DrawnEdge[], index: number): boolean => edges.filter(edge => isOutcomeArrowFrom(edge, index)).length >= 2
+
+const branchEndName = (index: number): string => `end${index + 1}`
+
+const leadsNowhere = (path: readonly PathStep[], index: number): boolean => !path.some((_, later) => stopsLeadingTo(path, later).includes(index))
+
+// Seen in review: a branch whose every stop was left out, and that never joins, had no arrow at all, so the fork
+// vanished. Its last stop gets an end of its own, counted with the stops left out on the way to it.
+const leftOutBranchEnds = (path: readonly PathStep[], keptIndexes: ReadonlySet<number>, ways: readonly KeptWay[][]): DrawnEdge[] =>
+  path.flatMap((_, index) =>
+    keptIndexes.has(index) || !leadsNowhere(path, index) ? [] : (ways[index] ?? []).map(way => ({ way: { from: way.from, leftOut: [...way.leftOut, index] }, to: undefined, endsAt: index })),
+  )
+
+const drawnEdgesOf = (path: readonly PathStep[], kept: readonly KeptStep[]): DrawnEdge[] => {
+  const keptIndexes = new Set(kept.map(step => step.index))
+  const ways = keptWaysOf(path, keptIndexes)
+  const intoKept = kept.flatMap(to => (ways[to.index] ?? []).map(way => ({ way, to, endsAt: to.index })))
+
+  return [...intoKept, ...leftOutBranchEnds(path, keptIndexes, ways)]
 }
+
+const branchEndLines = (edges: readonly DrawnEdge[]): string[] =>
+  [...new Set(edges.flatMap(edge => (edge.to === undefined ? [edge.endsAt] : [])))].map(index => `  ${branchEndName(index)}(["the branch ends"])`)
 
 // The diagram for a pull request description, written by code from the story's path so nobody types it.
 export const pathAsMermaid = (path: readonly PathStep[]): string => {
   const kept = keptSteps(path)
+  const edges = drawnEdgesOf(path, kept)
 
-  return [`${FENCE}mermaid`, 'flowchart TD', ...kept.map(nodeLine), ...edgeLines(path, kept), '  classDef changed stroke-width:3px', FENCE].join('\n')
+  return [
+    `${FENCE}mermaid`,
+    'flowchart TD',
+    ...kept.map(step => nodeLine(edges, step)),
+    ...branchEndLines(edges),
+    ...edges.map(edgeLine),
+    '  classDef changed stroke-width:3px',
+    FENCE,
+  ].join('\n')
+}
+
+// Seen on a real pull request: a path with no branch came out as one line of boxes, which says nothing a sentence
+// about the change would not.
+export const diagramViewText = (storyId: string, path: readonly PathStep[]): string => {
+  if (path.length === 0) return `${storyId} has no path, so there is no diagram to draw.`
+
+  return isPlainChain(path)
+    ? `The path of ${storyId} does not branch, so there is nothing to draw: leave the diagram out and say the change in a sentence.`
+    : pathAsMermaid(path)
 }

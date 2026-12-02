@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { advanceCheckedOut, advanceElsewhere } from "./advance-branch.mjs";
+import { advanceCheckedOut, advanceElsewhere, movedReport } from "./advance-branch.mjs";
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "advance-branch.mjs");
 const gitEnvironment = {
@@ -306,5 +306,30 @@ describe("what is never advanced", () => {
       assert.match(answer.output, /must be a full commit id/);
     }
     assert.equal(git(landing.main, "rev-parse", "main"), landing.seen);
+  });
+});
+
+describe("a branch that moved by more than a mebibyte of commit lines", () => {
+  const ARRIVED_COMMITS = 3000;
+  const longSubject = (index) => `arrived ${String(index).padStart(4, "0")} ${"x".repeat(400)}`;
+
+  // One fast-import stream instead of one git process per commit.
+  const commitsOnTopOf = (seen) =>
+    Array.from({ length: ARRIVED_COMMITS }, (_, index) => {
+      const message = longSubject(index);
+      const parent = index === 0 ? `from ${seen}\n` : "";
+      return `commit refs/heads/release\ncommitter Other Session <other@example.com> 1700000000 +0000\ndata ${message.length}\n${message}\n${parent}`;
+    }).join("\n");
+
+  test("lists every commit that arrived, the first one too", () => {
+    const landing = makeLanding();
+    git(landing.main, "branch", "release", landing.seen);
+    execFileSync("git", ["fast-import", "--quiet"], { cwd: landing.main, input: commitsOnTopOf(landing.seen) });
+    const moved = git(landing.main, "rev-parse", "release");
+
+    const answer = movedReport(landing.main, { branch: "release", seen: landing.seen, result: landing.result }, moved);
+
+    assert.equal(answer.lines.filter((line) => line.includes("Other Session: arrived ")).length, ARRIVED_COMMITS);
+    assert.ok(answer.lines.some((line) => line.includes(longSubject(0))));
   });
 });

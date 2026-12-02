@@ -1,5 +1,5 @@
 import path from "node:path";
-import { SHOW_IN_HINT } from "../hooks/show-in-hint.mjs";
+import { showInHint } from "../hooks/show-in-hint.mjs";
 import { ROUND_PAGE_SCRIPT } from "./round-page-script.mjs";
 import { ROUND_PAGE_STYLE } from "./round-page-style.mjs";
 
@@ -49,6 +49,8 @@ function problemOfValue(where, field, value, allowed) {
   return value === undefined || allowed.includes(value) ? [] : [`${where}.${field} must be one of ${allowed.join(", ")}`];
 }
 
+const problemOfPaneFlag = (data) => (data.canDrawPane === undefined || typeof data.canDrawPane === "boolean" ? [] : ["data.canDrawPane must be true or false"]);
+
 function problemsOfItem(item, index, kind) {
   const where = `items[${index}]`;
   if (typeof item !== "object" || item === null) return [`${where} is not an object`];
@@ -78,7 +80,7 @@ function problemsOfShape(data) {
 export function problemsOfRound(data) {
   const shape = problemsOfShape(data);
   if (shape.length > 0) return shape;
-  const problems = [...problemOfValue("data", "place", data.place, PLACES_OF_THE_PAGE), ...data.items.flatMap((item, index) => problemsOfItem(item, index, data.kind))];
+  const problems = [...problemOfValue("data", "place", data.place, PLACES_OF_THE_PAGE), ...problemOfPaneFlag(data), ...data.items.flatMap((item, index) => problemsOfItem(item, index, data.kind))];
   return problems.length > 0 ? problems : problemsOfIdentifiers(data.items);
 }
 
@@ -165,7 +167,7 @@ function pageBody(data, date, projectPath) {
 <p class="kicker">Quartermaster, ${escapeHtml(date)}</p>
 <h1>${escapeHtml(title)}</h1>
 <p class="lead">${escapeHtml(intro)}</p>
-<p class="shown">${escapeHtml(SHOW_IN_HINT[data.place ?? "page"])}</p>
+<p class="shown">${escapeHtml(showInHint(data.place ?? "page", data.canDrawPane !== false))}</p>
 </header>
 <form id="answers" autocomplete="off">
 ${sections}

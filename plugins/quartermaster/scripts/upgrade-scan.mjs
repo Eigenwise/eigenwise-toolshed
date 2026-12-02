@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { switchEntriesOf } from "./agent-teams-switch.mjs";
 import { configDirectoryOf } from "./config-directory.mjs";
 import { loadWithoutDatabaseModuleWarning } from "./database-module-warning.mjs";
 import { isWiredToTheGateway, showsTheGateway } from "./gateway-wiring.mjs";
@@ -355,6 +356,7 @@ export function readProjectFacts(project, configDirectory) {
     gatewayWiringList: wiringList.state,
     gatewayWasOnThisMachine: readGatewayWasOnThisMachine(configDirectory, installs, [committed, local, user]),
     keptAnswers: readKeptAnswers(project),
+    agentTeams: switchEntriesOf({ project, userSettingsFile, isTracked: (path) => git.isRepository && isTracked(project, path) }),
     ...git,
     isTeam: git.authorCount > 1,
     paths: readPathFacts(project),
@@ -579,6 +581,20 @@ const questionLine = (questions, project = {}) =>
     ? "Questions for the person: none"
     : `Questions for the person (${questions.length}): ${questions.map((id) => questionWords(id, project)).join("; ")}`;
 
+const OFFER_HEADING = "Agent teams switch (one offer per project file, never done unasked):";
+
+const FINDING_WORDS = { "agent-teams-switch": "offer", "agent-teams-home": "note", "agent-teams-unreadable": "unread" };
+
+const wordsOfFinding = (finding) => (finding.kept === undefined ? FINDING_WORDS[finding.kind] : "kept");
+
+const whyOfFinding = (finding) => (finding.kept === undefined ? finding.why : `agent teams is on here and stays: kept on ${finding.kept.date}: ${finding.kept.reason}`);
+
+const findingLines = (finding) => [`  ${wordsOfFinding(finding).padEnd(8)}${finding.where}`, `          ${whyOfFinding(finding)}`];
+
+function agentTeamsLines({ findings }) {
+  return findings.length === 0 ? [] : [OFFER_HEADING, ...findings.flatMap(findingLines)];
+}
+
 const titledLeftoverLines = (title, leftovers) => (leftovers.length === 0 ? [] : [title, ...leftoverLines(leftovers)]);
 
 function deletionListLines(leftovers) {
@@ -601,6 +617,7 @@ function projectLines(project) {
     ...titledLeftoverLines("Still to do:", project.leftovers.filter((leftover) => leftover.isStillToDo)),
     ...titledLeftoverLines("Kept, each for the reason under it:", project.leftovers.filter((leftover) => !leftover.isStillToDo)),
     ...deletionListLines(project.leftovers),
+    ...agentTeamsLines(project.agentTeams),
     ...routing,
     ...(project.boardProblem === "" ? [] : [project.boardProblem]),
     questionLine(project.questions, project),

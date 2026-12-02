@@ -18,6 +18,10 @@ node -e 'const path=require(`path`);const record=path.join(process.env.CLAUDE_CO
 
 Each line is a plugin that still needs something, with its scope, its project folder and its version. `older` is the older version: below sidequest 7, quartermaster 2, codebase-mapper 3, live-rules 3 or observability 2, or one of the two plugins this version doesn't have. Update the first five as above; the upgrade takes out the other two, the gateway only after it's unwired everywhere. `earlier-name` is this version installed as `toolshed-next`, its name before it took over `eigenwise-toolshed`. It keeps working, and the upgrade moves it when you say so. No lines means every install is this version.
 
+## The agent teams switch
+
+Some projects the older version set up carry Claude Code's experimental agent teams switch, `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` under `env` in `.claude/settings.json`, `.claude/settings.local.json` or the home settings file. This version does not need it. With it on, a routed agent's return arrives as a teammate message that the host cuts at about 4,000 characters and that does not start a turn, so a long report can arrive cut and be read late. The upgrade scan prints an offer for each project file where it is on, whatever the shape of the project, and `/quartermaster:inspect` says it in one line (the home settings and the session's environment included, which are yours to change: take the line out yourself). Nothing is removed unasked: each file is its own yes, copied to `<file>.before-upgrade` first, and a file git tracks is changed in the working tree for you to commit. Keep it if you use agent teams on purpose.
+
 ## A team repository that committed the older mapper and map
 
 When the repository's committed settings enable `codebase-mapper@eigenwise-toolshed` and git tracks `.claude/.codebase-info/`, the map is the team's, so it moves for everyone in one pull request:

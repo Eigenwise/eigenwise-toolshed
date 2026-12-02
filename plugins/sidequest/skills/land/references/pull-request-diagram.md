@@ -17,6 +17,7 @@ Optional, and the person's call. Nothing is uploaded or hosted: the diagram is a
 Only with the setting `true`, and only when the change has a path worth drawing: a one-line fix gets none.
 
 - Take the block from the board tool's `diagram` view of the story, as it is. Never type a diagram yourself.
+- When the view says the path does not branch, leave the diagram out of the description: a sentence about the change does the job. A path branches where it has a fork, a join or a second caller; outcome words on a plain chain do not make it branch. If the code does branch and the path does not say so, patch the story's path with `from` and `when` first and take the view again.
 - Mark the stops the change touches with `changed` on the story's path first, so the diagram shows them.
 - It is part of the words that go out: show it with the rest of the pull request text before sending, drop it if they say so, and let the pass on outgoing words check it against the diff like any claim.
 - Nothing in it names the board, a ticket or a story id.

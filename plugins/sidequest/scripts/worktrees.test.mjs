@@ -15,6 +15,7 @@ import {
   readRepository,
   removeSafeWorktree,
   reportFailedRemoval,
+  runGit,
   takeAwayLinksLeadingOut,
   worktreeVerdicts,
 } from "./worktrees.mjs";
@@ -1316,5 +1317,54 @@ describe("a leftover host branch deleted with its worktree", () => {
     } finally {
       rmSync(repository.scratch, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a repository whose staged list is larger than a mebibyte", () => {
+  const EMPTY_BLOB_LINES = 5000;
+  const deepPath = (index) => `${"generated/".repeat(18)}file-${index}.txt`;
+
+  // Staged and committed straight into the index, and the worktree is sparse, so not one of these files is written.
+  const commitManyEmptyFiles = (main) => {
+    const emptyBlob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: main, input: "", encoding: "utf8" }).trim();
+    const lines = Array.from({ length: EMPTY_BLOB_LINES }, (_, index) => `100644 ${emptyBlob}\t${deepPath(index)}`);
+    execFileSync("git", ["update-index", "--add", "--index-info"], { cwd: main, input: `${lines.join("\n")}\n` });
+    git(main, "commit", "-q", "-m", "many files");
+  };
+
+  const addSparseWorktree = (main, folder) => {
+    git(main, "worktree", "add", "-q", "--no-checkout", "-b", "linked", folder);
+    git(folder, "sparse-checkout", "set", "--no-cone", "/.gitignore");
+    git(folder, "read-tree", "-mu", "HEAD");
+    return folder;
+  };
+
+  const stagedListBytes = (folder) => execFileSync("git", ["ls-files", "-z", "--stage"], { cwd: folder, maxBuffer: 1024 * 1024 * 64 }).length;
+
+  let repository;
+  let folder;
+
+  before(() => {
+    repository = makeScratchRepository();
+    commitManyEmptyFiles(repository.main);
+    folder = addSparseWorktree(repository.main, join(repository.scratch, "linked"));
+  });
+
+  after(() => rmSync(repository.scratch, { recursive: true, force: true }));
+
+  test("a clean worktree in it is safe, and is removed", () => {
+    assert.ok(stagedListBytes(folder) > 1024 * 1024);
+    assert.deepEqual(runScript(repository.main).worktrees.map((worktree) => [worktree.verdict, worktree.reasons]), [["safe", []]]);
+
+    runScript(repository.main, "--remove-safe", "--named");
+
+    assert.equal(existsSync(folder), false);
+  });
+});
+
+describe("a git that gives no answer", () => {
+  test("has no exit code, and its stderr names why", () => {
+    const missingFolder = join(tmpdir(), `sidequest-no-such-folder-${process.pid}`);
+    assert.deepEqual(runGit(missingFolder, ["status"]), { exitCode: null, stdout: "", stderr: "git status gave no answer: ENOENT" });
   });
 });

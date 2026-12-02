@@ -107,6 +107,10 @@ const FELL_BACK_WORDS: Partial<Record<ShowIn, string>> = {
 
 const fellBackNote = (shown: KnownPlace): string => (shown.fellBackFrom === undefined ? '' : (FELL_BACK_WORDS[shown.fellBackFrom] ?? ''))
 
+const NO_PANE_ON_THE_PAGE = ' Where you write the round or review as a page, put "canDrawPane": false in its data, so the page does not offer a pane that cannot be drawn here.'
+
+const pageNote = (place: ShowIn, canDrawPane: boolean): string => (canDrawPane || (place !== 'page' && place !== 'artifact') ? '' : NO_PANE_ON_THE_PAGE)
+
 const HINT_INSTRUCTION = 'Say this line once in the view, in these words:'
 
 const followedArtifactNote = (shown: KnownPlace): string =>
@@ -120,7 +124,7 @@ const notChosenYet = (canDrawPane: boolean): string =>
 /** The tool's answer to a look: where to show things, or the one question to ask. */
 export const showInAnswer = (shown: WhereShown): string =>
   shown.isKnown
-    ? `Show this in: ${shown.place}, ${placeInWords(shown.place)} (${sourceInWords(shown)}). Do not ask where.${fellBackNote(shown)}${followedArtifactNote(shown)} ${HINT_INSTRUCTION} "${showInHint(shown.place, shown.offered.includes('pane'))}"`
+    ? `Show this in: ${shown.place}, ${placeInWords(shown.place)} (${sourceInWords(shown)}). Do not ask where.${fellBackNote(shown)}${followedArtifactNote(shown)}${pageNote(shown.place, shown.offered.includes('pane'))} ${HINT_INSTRUCTION} "${showInHint(shown.place, shown.offered.includes('pane'))}"`
     : notChosenYet(shown.offered.includes('pane'))
 
 export const showInRefusal = (offered: readonly ShowIn[]): string =>
@@ -130,5 +134,5 @@ export const showInSaved = (place: ShowIn, can: Pick<WhereKnown, 'canDrawPane' |
   const shown = placeThatCanBeShown(place, can)
   const note = shown.fellBackFrom === undefined ? '' : FELL_BACK_WORDS[shown.fellBackFrom]
 
-  return `Now shown in ${placeInWords(place)}, for this project; the person can ask to change it any time. Confirm this to them in one line.${note ?? ''}`
+  return `Now shown in ${placeInWords(place)}, for this project; the person can ask to change it any time. Confirm this to them in one line.${note ?? ''}${pageNote(place, can.canDrawPane)}`
 }
