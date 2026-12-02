@@ -460,7 +460,9 @@ test('a trail holds neither the session title nor the opening ask, and a correct
 
   assert.equal(trail.title, undefined);
   assert.equal(trail.ask, undefined);
-  for (const leak of ['Private title', 'Custom private', 'Opening ask', 'outside part']) assert.equal(text.includes(leak), false, leak);
+  for (const leak of ['Private title', 'Custom private', 'Opening ask']) assert.equal(text.includes(leak), false, leak);
+  assert.equal(trail.conversation.shown.some((turn) => turn.personSaid.includes('outside part')), true);
+  assert.equal(JSON.stringify(trail.episodes).includes('outside part'), false);
   assert.match(trail.episodes[0].personSaid, /^No, that is wrong again, inside/);
   assert.ok(trail.episodes[0].personSaid.length <= 203);
 });

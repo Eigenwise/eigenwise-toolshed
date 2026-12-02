@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The trails of a project's recent sessions: for each session where the agent struggled, a short account of where, with what
-// and how it went, read from the session's own transcript and its sub-agents'. Counts say how often a command failed; a trail
+// The trails of a project's recent sessions: for each session where the agent struggled or the person steered, a short account
+// of where, with what and how it went, read from the session's own transcript and its sub-agents'. Counts say how often a command failed; a trail
 // says what the work was fighting, so a reader can name a struggle no command count shows (a framework's new syntax, a guard
 // that keeps refusing). It reads only the project it is given, makes no network call and writes nothing.
 // Usage: node session-trails.mjs [project path] [--days 30] [--sessions 40] [--time-budget 45]
@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { sessionsWithCopies } from './mine-copies.mjs';
 import { boundByOf, configDirectory, parseArguments, parseRecord, projectSlug, selectTranscripts, transcriptDirectories, windowOf } from './mine.mjs';
 import { boundOutput, boundTrail } from './trail-bound.mjs';
+import { conversationOf } from './trail-conversation.mjs';
 import { episodesOf, minuteOf } from './trail-episodes.mjs';
 import { linesWithin } from './trail-lines.mjs';
 import { privateNamesOf, trailClip } from './trail-masking.mjs';
@@ -126,6 +127,7 @@ function minutesBetween(firstMs, lastMs) {
 }
 
 function trailOf(session, privateNames) {
+  const conversation = conversationOf(session, privateNames);
   const clip = (limit) => (text) => trailClip(text ?? '', limit, privateNames);
   return boundTrail({
     session: session.sessionId.slice(0, 8),
@@ -135,6 +137,7 @@ function trailOf(session, privateNames) {
     ...(session.subAgentsSkipped > 0 ? { subAgentsSkipped: session.subAgentsSkipped } : {}),
     stack: stackSummary(session.stack, clip(NAME_LIMIT)),
     episodes: episodesOf(session, privateNames),
+    ...(conversation ? { conversation } : {}),
   });
 }
 
@@ -177,9 +180,10 @@ export async function sessionTrails(projectPath, environment, nowMs, options = {
     ...(budget.ranOut ? { partial: `the time budget of ${options.timeBudgetSeconds ?? DEFAULT_TIME_BUDGET_SECONDS} seconds ran out; what was read is here` } : {}),
     sessionsLookedAt: trails.length,
     sessionsWithoutEpisodes: trails.filter((trail) => trail.episodes.length === 0).length,
+    sessionsWithConversation: trails.filter((trail) => trail.conversation).length,
     unreadableTranscripts: totalOf(readings, 'unreadableTranscripts'),
     skipped: { subAgents: totalOf(readings, 'subAgentsSkipped'), longLines: totalOf(readings, 'longLinesSkipped') },
-    trails: trails.filter((trail) => trail.episodes.length > 0),
+    trails: trails.filter((trail) => trail.episodes.length > 0 || trail.conversation),
   });
 }
 

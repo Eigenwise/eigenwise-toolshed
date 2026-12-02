@@ -1,12 +1,13 @@
 import type { EngineInterface } from 'claude-code'
 
+import { readObservations } from './observations'
 import { configDirectoryOfSession } from './older-toolshed-session'
 import { keepPrivateFolderOutOfGit, readIfPresent } from './store'
 import type { FileSystem } from './store'
 import { parseStruggleCache, serializeStruggleCache, struggleCachePath } from './struggle-cache'
 import type { StruggleCache } from './struggle-cache'
 import { READING_MODEL } from './struggle-words'
-import { MOST_SESSIONS_READ, parseTrailsOutput, readStruggles, struggleAnswerText, struggleReadingSkipped } from './struggles'
+import { MOST_SESSIONS_READ, observationsOfTheLastDays, parseTrailsOutput, readStruggles, struggleAnswerText, struggleReadingSkipped } from './struggles'
 import type { ProjectTrails, StruggleReader } from './struggles'
 
 const TRAIL_SCRIPT_TIMEOUT_MS = 120_000
@@ -59,6 +60,7 @@ function readerOf($: EngineInterface, request: StruggleRequest): StruggleReader 
     complete: (system, prompt) =>
       $.model.complete({ model: READING_MODEL, system, prompt, maxTokens: REPLY_TOKEN_CAP, timeoutMs: READING_TIMEOUT_MS }, { signal: request.signal }),
     ...cacheReaderOf(request),
+    recentObservations: async () => observationsOfTheLastDays((await readObservations(request.files, request.cwd)).observations, await $.clock.now()),
   }
 }
 

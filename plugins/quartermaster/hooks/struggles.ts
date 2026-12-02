@@ -1,6 +1,7 @@
 import type { ModelCompleteResult, ModelUsage } from 'claude-code'
 
-import { joiningPrompt, numberedStruggles, parseJoinAnswer, parseTrailAnswer, themeAsPrinted, themesOf } from './struggle-answers'
+import type { Observation } from './observations'
+import { joiningPrompt, numberedStruggles, parseJoinAnswer, parseTrailAnswer, themeAsPrinted, themesOf, withObservedStruggles } from './struggle-answers'
 import type { NumberedStruggle, SessionStruggles, Struggle, Theme, ThemeGroup } from './struggle-answers'
 import { groupingHash, isRememberedAsUnreadable, readingsToKeep, rememberedStruggles, trailHash } from './struggle-cache'
 import type { StruggleCache } from './struggle-cache'
@@ -9,6 +10,10 @@ import { isJsonObject } from './tool-input'
 import { quotableTrail, withQuoteFromTheTrail } from './trail-quotes'
 
 export const MOST_SESSIONS_READ = 40
+export const OBSERVATION_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
+// The side reading can see the same thing at every prompt of a session; a few of its sentences say it as well as all of them.
+const MOST_OBSERVED_PER_SESSION = 3
 // A few at a time: one by one keeps a round waiting, all at once can hit the rate limit with forty calls.
 const READINGS_AT_ONCE = 4
 
@@ -23,6 +28,7 @@ export type StruggleReader = {
   complete: (system: string, prompt: string) => Promise<ModelCompleteResult>
   readCache: () => Promise<StruggleCache>
   writeCache: (cache: StruggleCache) => Promise<void>
+  recentObservations: () => Promise<readonly Observation[]>
 }
 
 export type Spent = { modelCalls: number; inputTokens: number; outputTokens: number }
@@ -30,7 +36,8 @@ export type Spent = { modelCalls: number; inputTokens: number; outputTokens: num
 export type StruggleReading = {
   model: string
   sessionsInWindow: number
-  sessionsWithRepeatedFailures: number
+  sessionsWithTrail: number
+  observationsAdded: number
   readNow: number
   remembered: number
   hadNothing: number
@@ -58,6 +65,31 @@ export const parseTrailsOutput = (stdout: string): ProjectTrails | undefined => 
 
   return { sessionsLookedAt: value.sessionsLookedAt, trails }
 }
+
+/** What the side reading saw in the last 30 days, oldest first as the file keeps them. */
+export const observationsOfTheLastDays = (observations: readonly Observation[], now: number): Observation[] =>
+  observations.filter(observation => now - Date.parse(observation.at) <= OBSERVATION_DAYS * DAY_MS)
+
+const newestDistinct = (struggles: readonly Struggle[]): Struggle[] => {
+  const newestFirst = [...struggles].reverse()
+  const distinct = newestFirst.filter((struggle, index) => newestFirst.findIndex(other => other.about === struggle.about) === index)
+
+  return distinct.slice(0, MOST_OBSERVED_PER_SESSION).reverse()
+}
+
+/**
+ * Each observation as a struggle of its session. Its quote was checked against the conversation it was seen in when it
+ * was kept, so no trail is asked to hold it.
+ */
+export const observedStrugglesOf = (observations: readonly Observation[]): Record<string, Struggle[]> => {
+  const bySession = new Map<string, Struggle[]>()
+  for (const { session, about, kind, evidence } of observations) bySession.set(session, [...(bySession.get(session) ?? []), { about, kind, evidence }])
+
+  return Object.fromEntries([...bySession].map(([session, struggles]) => [session, newestDistinct(struggles)]))
+}
+
+const observedCount = (observed: Readonly<Record<string, readonly Struggle[]>>): number =>
+  Object.values(observed).reduce((total, struggles) => total + struggles.length, 0)
 
 const nothingSpent = (): Spent => ({ modelCalls: 0, inputTokens: 0, outputTokens: 0 })
 
@@ -183,8 +215,10 @@ const groupStruggles = async (reader: StruggleReader, numbered: readonly Numbere
 const unreadableToKeep = (readings: Readings): Pick<StruggleCache, 'unreadable'> =>
   readings.unreadable.length === 0 ? {} : { unreadable: Object.fromEntries(readings.unreadable.map(trail => [trail.trail.session, trail.hash])) }
 
-const keptCache = (readings: Readings, grouping: Grouping | undefined): StruggleCache => {
-  const kept = { readings: readingsToKeep(readings.answered), ...unreadableToKeep(readings) }
+const observedToKeep = (observed: Record<string, Struggle[]>): Pick<StruggleCache, 'observed'> => (observedCount(observed) === 0 ? {} : { observed })
+
+const keptCache = (readings: Readings, observed: Record<string, Struggle[]>, grouping: Grouping | undefined): StruggleCache => {
+  const kept = { readings: readingsToKeep(readings.answered), ...unreadableToKeep(readings), ...observedToKeep(observed) }
 
   return grouping?.kept === undefined ? kept : { ...kept, grouping: grouping.kept }
 }
@@ -194,10 +228,11 @@ const keep = async (reader: StruggleReader, cache: StruggleCache): Promise<void>
   await reader.writeCache(cache).catch(() => undefined)
 }
 
-const readingOf = (trails: ProjectTrails, readings: Readings, themes: Theme[], spent: Spent): StruggleReading => ({
+const readingOf = (trails: ProjectTrails, readings: Readings, observed: Record<string, Struggle[]>, themes: Theme[], spent: Spent): StruggleReading => ({
   model: READING_MODEL,
   sessionsInWindow: trails.sessionsLookedAt,
-  sessionsWithRepeatedFailures: trails.trails.length,
+  sessionsWithTrail: trails.trails.length,
+  observationsAdded: observedCount(observed),
   readNow: readings.replies.length,
   remembered: readings.remembered,
   hadNothing: readings.answered.filter(reading => reading.struggles.length === 0).length,
@@ -213,29 +248,31 @@ const everyReadingFailed = (readings: Readings): string | undefined => {
   return nothingAnswered ? `no session got an answer: ${failure ?? 'no reply'}` : undefined
 }
 
-const readTrails = async (reader: StruggleReader, trails: ProjectTrails): Promise<StruggleAnswer> => {
+// What the side reading saw is enough for themes of its own, so only a round with none of it stops on failed readings.
+const readTrails = async (reader: StruggleReader, trails: ProjectTrails, observed: Record<string, Struggle[]>): Promise<StruggleAnswer> => {
   const spent = nothingSpent()
   const cache = await reader.readCache().catch((): StruggleCache => ({ readings: {} }))
   const readings = await readOrRecall(reader, trails.trails, cache, spent)
-  const failed = everyReadingFailed(readings)
+  const failed = observedCount(observed) === 0 ? everyReadingFailed(readings) : undefined
   if (failed !== undefined) {
-    await keep(reader, keptCache(readings, undefined))
+    await keep(reader, keptCache(readings, observed, undefined))
 
     return { skipped: failed, spent }
   }
-  const numbered = numberedStruggles(readings.answered)
+  const numbered = numberedStruggles(withObservedStruggles(readings.answered, observed))
   const grouping = await groupStruggles(reader, numbered, cache, spent)
-  await keep(reader, keptCache(readings, grouping))
+  await keep(reader, keptCache(readings, observed, grouping))
 
-  return { reading: readingOf(trails, readings, themesOf(numbered, grouping.groups), spent) }
+  return { reading: readingOf(trails, readings, observed, themesOf(numbered, grouping.groups), spent) }
 }
 
-/** The struggles of the folders' recent sessions, joined into themes; anything that stops the reading says why instead. */
+/** The struggles of the folders' recent sessions with what the side reading saw live, joined into themes; anything that stops the reading says why instead. */
 export const readStruggles = async (reader: StruggleReader, projectFolders: readonly string[]): Promise<StruggleAnswer> => {
   const trails = await collectTrails(reader, projectFolders)
-  if (trails.sessionsLookedAt === 0) return { skipped: 'no session of this project in the last 30 days' }
+  const observed = observedStrugglesOf(await reader.recentObservations().catch((): Observation[] => []))
+  if (trails.sessionsLookedAt === 0 && observedCount(observed) === 0) return { skipped: 'no session of this project in the last 30 days' }
 
-  return readTrails(reader, trails)
+  return readTrails(reader, trails, observed)
 }
 
 const spentWords = (spent: Spent | undefined): string =>
