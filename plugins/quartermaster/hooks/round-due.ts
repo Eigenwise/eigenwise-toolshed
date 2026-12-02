@@ -2,6 +2,7 @@ import type { Candidate } from './detectors'
 import type { SensedEvent } from './events'
 import { isSetAsideForNow } from './impressions'
 import type { Impression } from './impressions'
+import type { TrailFinding } from './struggle-words'
 import { isJsonObject, numberField, stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
 
@@ -52,10 +53,15 @@ export type RoundEvidence = {
   hasRoundOnRecord: boolean
   /** Whether a proposal was created since the last round: an empty round makes the next one wait longer. */
   draftedSinceLastRound?: boolean
+  /** What the small model's read of the session trails since the last round found worth a round, in checked fields only. */
+  seen?: TrailFinding
 }
 
-/** What the counters hold for a project that a round could turn into a proposal. `proposalDates` are the days of the proposals a round drafted. */
-export type RoundSources = { thingsToWorkOn: readonly ThingToWorkOn[]; proposalDates: readonly string[] }
+/**
+ * What the counters hold for a project that a round could turn into a proposal. `proposalDates` are the days of the
+ * proposals a round drafted; `seen` is the trail reading's finding, when it said yes since the last round.
+ */
+export type RoundSources = { thingsToWorkOn: readonly ThingToWorkOn[]; proposalDates: readonly string[]; seen?: TrailFinding }
 
 /** An applied change that came from a candidate, with when its change record was made. */
 export type AppliedChange = { id: string; title: string; landedAt: string }
@@ -142,6 +148,8 @@ export const settledForARound = (
     ...candidates.map(candidate => candidate.fingerprint).filter(fingerprint => isSetAsideForNow(fingerprint, impressions, now)),
   ])
 
+const seenOf = (sources: RoundSources): Pick<RoundEvidence, 'seen'> => (sources.seen === undefined ? {} : { seen: sources.seen })
+
 export const roundEvidence = (events: readonly SensedEvent[], turns: SessionTurns, record: RoundRecord, sources: RoundSources): RoundEvidence => ({
   sessions: sessionsWorkedInSince(turns, record.lastRoundAt),
   friction: frictionSince(events, record.lastRoundAt),
@@ -149,19 +157,38 @@ export const roundEvidence = (events: readonly SensedEvent[], turns: SessionTurn
   thingsToWorkOn: sources.thingsToWorkOn,
   hasRoundOnRecord: record.lastRoundAt !== undefined,
   draftedSinceLastRound: wasDraftedSince(sources.proposalDates, record.lastRoundAt),
+  ...seenOf(sources),
 })
 
 const hasSomethingToWorkOn = (evidence: RoundEvidence): boolean =>
-  evidence.friction >= FRICTION_FOR_A_ROUND || (evidence.thingsToWorkOn ?? []).length > 0
+  evidence.friction >= FRICTION_FOR_A_ROUND || (evidence.thingsToWorkOn ?? []).length > 0 || evidence.seen !== undefined
 
 const roundRestHours = (evidence: RoundEvidence): number => (evidence.draftedSinceLastRound === false ? EMPTY_ROUND_REST_HOURS : ROUND_REST_HOURS)
 
+/** The parts of a due round that cost nothing to know: offers not stopped, enough sessions, the rest after the last round over. */
+const mayBeDueSoon = (evidence: RoundEvidence, record: RoundRecord, now: number): boolean =>
+  record.offersStopped !== true && evidence.sessions >= SESSIONS_FOR_A_ROUND && hoursSince(record.lastRoundAt, now) >= roundRestHours(evidence)
+
 /** Sessions are only a floor, so there is enough to read: a round is due when something is worth working on, never because days went by. */
 export const isRoundDue = (evidence: RoundEvidence, record: RoundRecord, now: number): boolean =>
-  record.offersStopped !== true &&
-  evidence.sessions >= SESSIONS_FOR_A_ROUND &&
-  hasSomethingToWorkOn(evidence) &&
-  hoursSince(record.lastRoundAt, now) >= roundRestHours(evidence)
+  mayBeDueSoon(evidence, record, now) && hasSomethingToWorkOn(evidence)
+
+/** When the trails were last read between rounds, and whether the trail script failed that time. */
+export type LastTrailRead = { readAt: string; trailsFailed?: boolean }
+
+// A script that timed out or failed found nothing either way, so it is tried again a day later, not after the full rest.
+const restAfterARead = (lastRead: LastTrailRead | undefined): number => (lastRead?.trailsFailed === true ? DAY_HOURS : ROUND_REST_HOURS)
+
+/**
+ * Whether the session trails are worth reading for a round now: every other part of a due round holds, no Later is in
+ * force, and something to work on is the one thing missing, so a read never runs while a round is due or a finding
+ * stands. A reading costs a process and a model call, so it is kept to one per rest period, or one a day after a failed script.
+ */
+export const mayReadTrailsForARound = (evidence: RoundEvidence, record: RoundRecord, lastRead: LastTrailRead | undefined, now: number): boolean =>
+  mayBeDueSoon(evidence, record, now) &&
+  !isSilencedByLater(record, now) &&
+  !hasSomethingToWorkOn(evidence) &&
+  hoursSince(lastRead?.readAt, now) >= restAfterARead(lastRead)
 
 const doubledWaitHours = (baseHours: number, times: number): number => Math.min(LONGEST_WAIT_HOURS, baseHours * 2 ** Math.max(0, times - 1))
 
@@ -207,21 +234,24 @@ export type OfferSources = {
   roundSources: RoundSources
 }
 
-const dueRound = (sources: OfferSources): RoundEvidence | undefined => {
-  const record = notInTheFuture(sources.record, sources.now)
-  const evidence = roundEvidence(sources.events, sources.turns, record, sources.roundSources)
+/** The offer, and what a round would rest on whether it is due or not, so a pause can tell if reading the trails is worth it. */
+export type RoundInSight = { offer: Offer; evidence: RoundEvidence }
 
-  return isRoundDue(evidence, record, sources.now) ? evidence : undefined
+const offerOf = (sources: OfferSources, evidence: RoundEvidence): Offer => {
+  if (isSilencedByLater(sources.record, sources.now) || sources.record.offersStopped === true) return NOTHING_TO_OFFER
+  const reviews = changesToReview(sources.changes, sources.turns, sources.events)
+
+  return isRoundDue(evidence, notInTheFuture(sources.record, sources.now), sources.now) ? { round: evidence, reviews } : { reviews }
+}
+
+export const roundInSight = (sources: OfferSources): RoundInSight => {
+  const evidence = roundEvidence(sources.events, sources.turns, notInTheFuture(sources.record, sources.now), sources.roundSources)
+
+  return { offer: offerOf(sources, evidence), evidence }
 }
 
 /** What is due and not silenced by a Later: what the pane shows. */
-export const offerInSight = (sources: OfferSources): Offer => {
-  if (isSilencedByLater(sources.record, sources.now) || sources.record.offersStopped === true) return NOTHING_TO_OFFER
-  const round = dueRound(sources)
-  const reviews = changesToReview(sources.changes, sources.turns, sources.events)
-
-  return round === undefined ? { reviews } : { round, reviews }
-}
+export const offerInSight = (sources: OfferSources): Offer => roundInSight(sources).offer
 
 export const hasSomethingToOffer = (offer: Offer): boolean => offer.round !== undefined || offer.reviews.length > 0
 

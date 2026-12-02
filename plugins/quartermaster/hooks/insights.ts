@@ -38,6 +38,8 @@ export type Insights = {
     toolErrors: number
   }
   use: { plugins: NamedCount[]; skills: NamedCount[]; carriedPlugins: string[]; carriedSkills: string[]; listsAreWhole: boolean }
+  /** When each session of the window started, in milliseconds, by the short id the struggles reading names it by. */
+  sessionStarts: Record<string, number>
 }
 
 const EMPTY: ToolInput = {}
@@ -139,6 +141,18 @@ const windowOf = (window: ToolInput): Insights['window'] => ({
   workedIn: countAt(window, 'workedIn'),
 })
 
+const MOST_SESSION_STARTS = 400
+const SHORT_SESSION_ID = /^[\w-]{1,40}$/
+
+const startOf = ([session, started]: [string, unknown]): [string, number][] => {
+  const milliseconds = typeof started === 'string' ? Date.parse(started) : Number.NaN
+
+  return SHORT_SESSION_ID.test(session) && Number.isFinite(milliseconds) ? [[session, milliseconds]] : []
+}
+
+const sessionStartsOf = (starts: ToolInput): Record<string, number> =>
+  Object.fromEntries(Object.entries(starts).slice(0, MOST_SESSION_STARTS).flatMap(startOf))
+
 const parsedJson = (text: string): unknown => {
   try {
     return JSON.parse(text)
@@ -160,6 +174,7 @@ export const parseInsights = (text: string | undefined): Insights | undefined =>
     areas: listAt(value, 'areas', MOST_BARS, namedCount),
     cost: costOf(objectAt(value, 'cost')),
     use: useOf(objectAt(value, 'use')),
+    sessionStarts: sessionStartsOf(objectAt(value, 'sessionStarts')),
   }
 }
 

@@ -22,12 +22,12 @@ function joinTranscripts(tally, joinedTo, readOrder) {
   }
 }
 
-function earlierOf(first, second) {
+export function earlierOf(first, second) {
   if (first === null) return second;
   return second === null ? first : Math.min(first, second);
 }
 
-function laterOf(first, second) {
+export function laterOf(first, second) {
   if (first === null) return second;
   return second === null ? first : Math.max(first, second);
 }
@@ -71,13 +71,21 @@ function mergeCopy(session, copy) {
   mergeCorrectionSamples(session, copy);
 }
 
+/**
+ * The transcripts grouped into sessions, given each transcript's reading in the order they were read (each with the
+ * `copiedFrom` set the record owners filled): `sessions` newest first, and every other reading as a copy of its session.
+ */
+export function sessionsWithCopies(readings) {
+  const readOrder = new Map(readings.map((reading, index) => [reading, index]));
+  const joinedTo = new Map();
+  for (const reading of readings) joinTranscripts(reading, joinedTo, readOrder);
+  const copies = readings.filter((reading) => joinedTo.has(reading)).map((copy) => ({ session: sessionOf(copy, joinedTo), copy }));
+  return { sessions: readings.filter((reading) => !joinedTo.has(reading)), copies };
+}
+
 /** One tally per session, newest first, given the tallies of the transcripts in the order they were read. */
 export function oneTallyPerSession(tallies) {
-  const readOrder = new Map(tallies.map((tally, index) => [tally, index]));
-  const joinedTo = new Map();
-  for (const tally of tallies) joinTranscripts(tally, joinedTo, readOrder);
-  for (const tally of tallies) {
-    if (joinedTo.has(tally)) mergeCopy(sessionOf(tally, joinedTo), tally);
-  }
-  return tallies.filter((tally) => !joinedTo.has(tally));
+  const { sessions, copies } = sessionsWithCopies(tallies);
+  for (const { session, copy } of copies) mergeCopy(session, copy);
+  return sessions;
 }

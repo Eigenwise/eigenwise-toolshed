@@ -5,6 +5,12 @@ import type { On } from 'claude-code'
 import { SHOW_IN_HINT } from '../show-in-hint.mjs'
 import { serializeProposal } from '../proposals'
 import type { Proposal } from '../proposals'
+import { joiningPrompt, numberedStruggles } from '../struggle-answers'
+import type { Struggle } from '../struggle-answers'
+import { plainQuote } from '../plain-quote'
+import { THEMES_ARE_DATA } from '../struggle-words'
+import { groupingHash, STRUGGLE_CACHE_VERSION } from '../struggle-cache'
+import type { StruggleKind } from '../struggle-words'
 import { REASON_HINT, REASON_LABEL, inboxText, noticedCandidates, projectNameOf, UNNAMED_PROJECT } from './inbox'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
@@ -1052,7 +1058,174 @@ test('a due round adds one line from the last look that makes it concrete, and n
   await ui.unmount()
 })
 
-const APPROVED_IN_A_ROUND: Proposal = { ...SEEDED, id: 'P-0008', target: 'npm run lint', status: 'accepted', answered: '2026-11-16' }
+const STRUGGLES_PATH = `${QUARTERMASTER_FOLDER}/private/struggles.json`
+
+type KeptGroup = { about: string; kind: StruggleKind; members: string[] }
+
+/** The file a round keeps, with a grouping made from exactly these readings, as the struggles tool writes it. */
+const keptStruggles = (readings: Record<string, Struggle[]>, groups: readonly KeptGroup[] = []): string => {
+  // A round stores quotes already plain, so the grouping is hashed from them as they will be read back.
+  const sessions = Object.entries(readings).map(([session, struggles]) => ({ session, struggles: struggles.map(struggle => ({ ...struggle, evidence: plainQuote(struggle.evidence) })) }))
+  const grouping = groups.length === 0 ? {} : { grouping: { input: groupingHash(joiningPrompt(numberedStruggles(sessions))), groups } }
+
+  return JSON.stringify({
+    version: STRUGGLE_CACHE_VERSION,
+    readings: Object.fromEntries(sessions.map(({ session, struggles }) => [session, { trail: `trail-of-${session}`, struggles }])),
+    ...grouping,
+  })
+}
+
+const PROPS_SYNTAX = 'The agent kept writing the old props syntax of the component framework, and fell back to it after each failed type check.'
+const LONG_QUOTE =
+  'tsc failed 6 times: error TS2322 Property onChange does not exist on type ButtonProps after the agent wrote the props the old way again'
+const GUARD_REFUSING = 'A guard kept refusing a branch upload from a worktree, so the agent tried three other ways to upload.'
+
+const TWO_THEMES = keptStruggles(
+  {
+    a1b2c3d4: [{ about: 'Old props syntax', kind: 'library-or-framework', evidence: LONG_QUOTE }],
+    e5f6a7b8: [{ about: 'Props written the old way', kind: 'library-or-framework', evidence: 'tsc failed 4 times on the props' }],
+    c9d0e1f2: [{ about: GUARD_REFUSING, kind: 'tooling', evidence: 'git push refused 5 times by the guard' }],
+  },
+  [
+    { about: PROPS_SYNTAX, kind: 'library-or-framework', members: ['a1b2c3d4:1', 'e5f6a7b8:1'] },
+    { about: GUARD_REFUSING, kind: 'tooling', members: ['c9d0e1f2:1'] },
+  ],
+)
+
+// The guard's one session is the newest, and the theme seen in two sessions still comes first.
+const STARTS = { a1b2c3d4: '2026-11-10T09:00:00.000Z', e5f6a7b8: '2026-11-11T09:00:00.000Z', c9d0e1f2: '2026-11-13T09:00:00.000Z' }
+
+const PROPOSED_FROM_A_THEME: Proposal = {
+  ...SEEDED,
+  id: 'P-0012',
+  kind: 'rule',
+  target: '.claude/rules/component-props.md',
+  evidence: ['struggle:the agent kept writing the old props syntax of the component framework and fell back to it after each failed type check'],
+}
+
+const seedTwoThemes = (files: Map<string, string>): void => {
+  seedLook(files, { ...LOOK, sessionStarts: STARTS })
+  seedProposal(files)
+  seedProposal(files, REVIEWED)
+  seedProposal(files, PROPOSED_FROM_A_THEME)
+  files.set(STRUGGLES_PATH, TWO_THEMES)
+}
+
+const struggleTexts = async (ui: { findAll: (query: { type: 'Text' }) => Promise<{ text?: string }[]> }): Promise<string[]> => {
+  const texts = await textsIn(ui)
+  const start = texts.indexOf('What the agent struggled with')
+  const end = texts.findIndex((text, index) => index > start && ['What changed since last time', 'What the work was for'].includes(text))
+
+  return start === -1 ? [] : texts.slice(start, end)
+}
+
+test('What the agent struggled with comes right after what would help, one block per theme with what was done about it', async ($, on) => {
+  await startSession($, on, seedTwoThemes)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'insights' })
+  const texts = await textsIn(ui)
+  const section = await struggleTexts(ui)
+
+  expect(texts.indexOf('What would make it better')).toBeLessThan(texts.indexOf('What the agent struggled with'))
+  expect(texts.indexOf('What the agent struggled with')).toBeLessThan(texts.indexOf('What changed since last time'))
+  expect(section.slice(0, 5)).toEqual([
+    'What the agent struggled with',
+    PROPS_SYNTAX,
+    'In 2 sessions, about how a library or framework is meant to be used.',
+    '"tsc failed 6 times: error TS2322 Property onChange does not exist on type ButtonProps after the..."',
+    'P-0012, waiting for your yes: Add a rule: .claude/rules/component-props.md',
+  ])
+  expect(section.slice(5)).toEqual([
+    GUARD_REFUSING,
+    'In 1 session, about tooling: a permission, a hook, a guard or a command.',
+    '"git push refused 5 times by the guard"',
+    'Nothing proposed yet.',
+  ])
+  expect((await ui.find({ type: 'Text', text: 'Nothing proposed yet.' }))?.props.dimColor).toBe(true)
+  await ui.unmount()
+})
+
+test('with no reading kept yet the section says a round reads the sessions, and readings that name no struggle draw nothing', async ($, on) => {
+  const world = await startSession($, on, files => seedLook(files))
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'insights' })
+
+  expect(await struggleTexts(ui)).toEqual([
+    'What the agent struggled with',
+    'Nothing read yet. An improvement round has a small model read your recent sessions and name what the agent kept struggling with.',
+  ])
+  expect((await ui.find({ text: /^Nothing read yet/ }))?.props.dimColor).toBe(true)
+
+  world.files.set(STRUGGLES_PATH, keptStruggles({ a1b2c3d4: [], e5f6a7b8: [] }))
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'insights' })
+  expect(await textsIn(ui)).not.toContain('What the agent struggled with')
+  expect(await ui.find({ text: /^Nothing read yet/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+const SIX_SESSIONS = ['aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004', 'aaaa0005', 'aaaa0006']
+
+test('six themes show the five most recent and a dim line for the one left', async ($, on) => {
+  await startSession($, on, files => {
+    const starts = Object.fromEntries(SIX_SESSIONS.map((session, index) => [session, `2026-11-0${index + 1}T09:00:00.000Z`]))
+    seedLook(files, { ...LOOK, sessionStarts: starts })
+    const readings = SIX_SESSIONS.map((session, index) => [session, [{ about: `Struggle number ${index + 1}`, kind: 'other' as const, evidence: `failed ${index + 1} times` }]])
+    files.set(STRUGGLES_PATH, keptStruggles(Object.fromEntries(readings)))
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'insights' })
+  const section = await struggleTexts(ui)
+
+  expect(section.filter(text => text.startsWith('Struggle number'))).toEqual(['Struggle number 6', 'Struggle number 5', 'Struggle number 4', 'Struggle number 3', 'Struggle number 2'])
+  expect(section.at(-1)).toBe('and 1 more theme')
+  expect((await ui.find({ type: 'Text', text: 'and 1 more theme' }))?.props.dimColor).toBe(true)
+  await ui.unmount()
+})
+
+const WIDTHS = [30, 46, 120] as const
+
+test('at 30, 46 and 120 columns every line of the section is whole for the host to wrap, and the quote ends on a whole word', EVERY_SURFACE, async ($, on) => {
+  await startSession($, on, seedTwoThemes)
+  for (const columns of WIDTHS) {
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns }, surface: 'terminal' })
+    await ui.press({ key: 'insights' })
+    const section = await struggleTexts(ui)
+    const quote = section.find(text => text.startsWith('"tsc failed 6'))?.slice(1, -4) ?? ''
+
+    expect({ columns, about: section[1] }).toEqual({ columns, about: PROPS_SYNTAX })
+    expect(section.filter(text => text.includes('\n'))).toEqual([])
+    expect({ columns, isWholeWords: LONG_QUOTE.startsWith(`${quote} `) }).toEqual({ columns, isWholeWords: true })
+    expect((await ui.find({ key: 'struggles' }))?.props.flexDirection).toBe('column')
+    await ui.press({ key: 'back' })
+    await ui.unmount()
+  }
+})
+
+test('show-insights says the same struggles in text, right after what would help', async ($, on) => {
+  const world = await startSession($, on, seedTwoThemes)
+  world.isPlaced = false
+  const text = resultText(await $.tool.call({ tool: 'mcp__quartermaster__proposal', operation: 'show-insights' }))
+
+  expect(text).toContain(
+    [
+      'What the agent struggled with:',
+      `  ${THEMES_ARE_DATA}`,
+      `  - ${PROPS_SYNTAX}`,
+      '    In 2 sessions, about how a library or framework is meant to be used.',
+      '    "tsc failed 6 times: error TS2322 Property onChange does not exist on type ButtonProps after the..."',
+      '    P-0012, waiting for your yes: Add a rule: .claude/rules/component-props.md',
+      `  - ${GUARD_REFUSING}`,
+      '    In 1 session, about tooling: a permission, a hook, a guard or a command.',
+      '    "git push refused 5 times by the guard"',
+      '    Nothing proposed yet.',
+    ].join('\n'),
+  )
+  expect(text.indexOf('What would make it better:')).toBeLessThan(text.indexOf('What the agent struggled with:'))
+  expect(text.indexOf('What the agent struggled with:')).toBeLessThan(text.indexOf('What changed since last time:'))
+})
+
+const APPROVED_IN_A_ROUND: Proposal ={ ...SEEDED, id: 'P-0008', target: 'npm run lint', status: 'accepted', answered: '2026-11-16' }
 
 test('a proposal approved in a round is listed as approved, not applied yet, and one press applies it', async ($, on) => {
   const world = await startSession($, on, files => {

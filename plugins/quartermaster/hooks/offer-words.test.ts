@@ -6,6 +6,7 @@ import {
   WHAT_ROUND_LATER_DOES,
   dueInWords,
   laterAnswer,
+  offerLine,
   roundRowSentence,
   roundToast,
 } from './offer-words'
@@ -45,6 +46,29 @@ test('with no round before, the row says none has run yet', () => {
 
 test('an offer an older build published, with nothing named, still says how many sessions', () => {
   expect(roundRowSentence({ sessions: 4, friction: 6, hasRoundOnRecord: true })).toBe('Since the last round: 4 sessions you worked in.')
+})
+
+test("what the trails showed leads the row and the toast in the plugin's words, and the line names only its kind and count", () => {
+  const seen = { ...round(4, 0), seen: { kind: 'library-or-framework' as const, sessions: 3, what: 'the props syntax of the component framework' } }
+
+  expect(roundRowSentence(seen)).toBe(`3 sessions struggled with the same thing, in the small model's words: "the props syntax of the component framework". Since the last round: 4 blocked commands.`)
+  expect(roundToast(seen)).toContain(`time for an improvement round. 3 sessions struggled with the same thing, in the small model's words: "the props syntax`)
+  const line = offerLine({ round: seen, reviews: [] })
+  expect(line).toContain(
+    'something to work on: a reading of the session trails found a struggle worth a round, about how a library or framework is meant to be used, in 3 sessions; and 4 blocked commands since the last round, over 30 sessions worked in',
+  )
+  expect(line).not.toContain('props syntax')
+})
+
+test('with no plain phrase from the model, the row names the kind in fixed words, and one session is said as one', () => {
+  const seenAlone = { ...round(0, 0), seen: { kind: 'tooling' as const, sessions: 1 } }
+
+  expect(roundRowSentence(seenAlone)).toBe(
+    '1 session kept struggling with the same thing: tooling: a permission, a hook, a guard or a command. Since the last round: 30 sessions you worked in.',
+  )
+  expect(offerLine({ round: seenAlone, reviews: [] })).toContain(
+    'something to work on: a reading of the session trails found a struggle worth a round, about tooling: a permission, a hook, a guard or a command, in 1 session since the last round, over 30 sessions worked in',
+  )
 })
 
 test("Later is as easy as Run the round, and Don't offer says it stops the offers and a round can still be run by hand", () => {

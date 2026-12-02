@@ -2,12 +2,14 @@ import type { CommandRunResult, EngineInterface, Hook, On } from 'claude-code'
 
 import { runProposalOperation } from '../proposal-tool'
 import type { Workspace } from '../proposal-tool'
-import { addRejections, changeRoundRecord, forgetStoredProposals, readImpressions, readInsights, readProposals, readRejections, recordImpression } from '../store'
+import { addRejections, changeRoundRecord, forgetStoredProposals, readIfPresent, readImpressions, readInsights, readProposals, readRejections, recordImpression } from '../store'
 import type { Insights } from '../insights'
+import { parseStruggleCache, struggleCachePath } from '../struggle-cache'
+import type { StruggleCache } from '../struggle-cache'
 import { insightsText, offerHint } from './insights-words'
 import { NOTHING_TO_OFFER, laterSilenceEndsOn, withLater, withOffersStopped, withRoundStarted } from '../round-due'
 import type { Offer, RoundEvidence } from '../round-due'
-import { REVIEW_SKILL, ROUND_SKILL, OFFERS_STOPPED_ANSWER, ROUND_STARTED_ANSWER, dueInWords, laterAnswer, roundToast } from '../offer-words'
+import { REVIEW_SKILL, ROUND_SKILL, OFFERS_STOPPED_ANSWER, ROUND_STARTED_ANSWER, dataNoteForOffer, dueInWords, laterAnswer, roundToast } from '../offer-words'
 import type { FileSystem } from '../store'
 import { isSetAsideForNow, waitEndsOn } from '../impressions'
 import type { Impression } from '../impressions'
@@ -75,9 +77,16 @@ export function showWholeCommandsInPane(commands: ReadonlyMap<string, string>): 
 
 // The last look at how the work went, read from its file when the pane opens or the view is asked for, never per tool call.
 let lastLook: Insights | undefined
+let keptStruggles: StruggleCache = { readings: {} }
+
+async function readKeptStruggles(files: FileSystem, cwd: string): Promise<StruggleCache> {
+  return parseStruggleCache(await readIfPresent(files, struggleCachePath(cwd)).catch(() => undefined))
+}
 
 async function readLastLook($: EngineInterface): Promise<Insights | undefined> {
-  lastLook = await readInsights(filesOf($), await $.session.cwd()).catch(() => undefined)
+  const cwd = await $.session.cwd()
+  lastLook = await readInsights(filesOf($), cwd).catch(() => undefined)
+  keptStruggles = await readKeptStruggles(filesOf($), cwd)
 
   return lastLook
 }
@@ -381,7 +390,10 @@ async function openInbox($: EngineInterface): Promise<CommandRunResult> {
 
   const candidates = await currentCandidates($)
 
-  return opened?.isPlaced === true ? {} : { text: inboxText(records, candidates, projectNameOf(await $.session.cwd()), dueInWords(await currentOffer($))) }
+  if (opened?.isPlaced === true) return {}
+  const offer = await currentOffer($)
+
+  return { text: `${inboxText(records, candidates, projectNameOf(await $.session.cwd()), dueInWords(offer))}${dataNoteForOffer(offer)}` }
 }
 
 const NO_LOOK_YET =
@@ -393,7 +405,7 @@ export async function showInsights($: EngineInterface): Promise<string> {
   if (insights === undefined) return NO_LOOK_YET
   const records = await refreshRecords($)
   await $.state.set(viewRef, { insights: true })
-  const text = insightsText(insights, records, await currentCandidates($), await $.clock.now())
+  const text = insightsText(insights, records, await currentCandidates($), await $.clock.now(), keptStruggles)
   const opened = await $.ui.open({ id: PANE, title: 'Quartermaster' }).catch(() => undefined)
 
   return opened?.isPlaced === true ? `Opened How the work went in the /quartermaster pane. It shows:\n\n${text}` : `No pane could be placed here, so show the person this:\n\n${text}`
@@ -415,6 +427,7 @@ export const registerViews = (on: On): void => {
       reason: await reasonInTheField($),
       wholeCommands,
       insights: lastLook,
+      struggles: keptStruggles,
       now: await $.clock.now(),
     }
 
