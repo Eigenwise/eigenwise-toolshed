@@ -1,5 +1,5 @@
 import type { PathStep } from '../../types'
-import { boxRows, stepTitle } from './path-box-text'
+import { boxRows, plainBoxWords } from './path-box-text'
 import { numberedBoxWords, pathLayoutOf } from './path-layout'
 import type { LaidOutFork, LaidOutPart, LaidOutStop } from './path-layout'
 
@@ -23,7 +23,7 @@ const sequenceRows = (path: readonly PathStep[], parts: readonly LaidOutPart[]):
 
 // Every stop after the first has a row above it, an arrow or the empty row that stands in for one.
 const chainRows = (path: readonly PathStep[], textWidth: number | undefined): number =>
-  total(path.map(step => boxRows({ step, title: stepTitle(step), tag: '' }, textWidth))) + Math.max(0, path.length - 1)
+  total(path.map(step => boxRows(plainBoxWords(step), textWidth))) + Math.max(0, path.length - 1)
 
 const taggedChainRows = (path: readonly PathStep[], stops: readonly LaidOutStop[]): number =>
   total(stops.map(stop => numberedStopRows(path, stop))) + Math.max(0, stops.length - 1)

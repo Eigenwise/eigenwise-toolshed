@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { PathStep } from '../../types'
-import { fileLinesWithin, numberedStepTitle } from './path-box-text'
-import { pathLayoutOf, smallestColumnsWidth } from './path-layout'
+import { fileLinesWithin, numberedStepTitle, plainBoxWords } from './path-box-text'
+import { numberedBoxWords, pathLayoutOf, smallestColumnsWidth } from './path-layout'
 import type { LaidOutPart, LaidOutStop, PathLayout } from './path-layout'
 
 const WIDE = 120
@@ -195,4 +195,27 @@ test('a fork of two with folders in its paths still draws side by side at 46 col
 
 test('at 46 columns the chain with tags says where every stop comes from', () => {
   expect(layoutWords(pathLayoutOf(TWO_BRANCHES, 46))).toBe('tagged: 1 ↓2 3(from 1) ↓4(from 2, 3)')
+})
+
+const withOutcome = (step: PathStep, when: string): PathStep => ({ ...step, when })
+
+const REFUSED_OR_ACCEPTED = [longStop(1), withOutcome(longStop(2), 'refused'), withOutcome(longStop(3, [1], true), 'accepted'), longStop(4)]
+
+const tagsOf = (path: readonly PathStep[], columns: number | undefined): string[] =>
+  laidOutStops(pathLayoutOf(path, columns)).flatMap(laidOut => numberedBoxWords(path, laidOut).map(words => words.tag))
+
+test('a stop reached under an outcome says it in its box, beside where it comes from, wide or narrow, and no word is cut', () => {
+  expect(shapeAt(REFUSED_OR_ACCEPTED, WIDE)).toBe('columns')
+  expect(tagsOf(REFUSED_OR_ACCEPTED, WIDE)).toEqual(['', 'when refused', 'when accepted', ''])
+  expect(shapeAt(REFUSED_OR_ACCEPTED, 46)).toBe('tagged chain')
+  expect(tagsOf(REFUSED_OR_ACCEPTED, 46)).toEqual(['', 'when refused', 'from 1 when accepted', ''])
+  expect(laidOutStops(pathLayoutOf(REFUSED_OR_ACCEPTED, 46)).flatMap(laidOut => brokenInBox(REFUSED_OR_ACCEPTED, laidOut))).toEqual([])
+})
+
+test('a chain whose arrows carry outcome words stays the plain chain, its words in the boxes', () => {
+  const path = [stop(1), withOutcome(stop(2), 'yes')]
+
+  expect(drawnWide(path)).toBe('chain')
+  expect(drawnWide([withOutcome(stop(1), 'yes')])).toBe('chain')
+  expect(plainBoxWords(withOutcome(stop(2), 'yes')).tag).toBe('when yes')
 })

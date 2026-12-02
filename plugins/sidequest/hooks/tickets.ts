@@ -90,6 +90,9 @@ export type Story = ReadingNotes & {
   questions: OpenQuestion[]
   // Set while the playback waits for the person's yes on the plan and its tickets, so the pane shows that wait.
   awaitsYes?: true
+  // The minute the person said yes to the playback. Only that yes writes it: a stop also clears awaitsYes, and a
+  // destination can be written while questions are still open, so neither tells a plan they agreed to.
+  agreedOn?: string
   // What the person sent from the board on the plan's decisions (per decision the letter picked or `none`, their words
   // on each, and their words on the plan as a whole), and on its playback (the yes or a correction). Each holds until
   // the session writes the questions, or the mark, again: until then that part no longer waits on them.
@@ -122,7 +125,8 @@ const WORDS_PER_DECISION_SENT = 'wordsPerDecisionSent'
 const DECISION_WORDS_SENT = 'decisionWordsSent'
 const DECISION_DAY_SENT = 'decisionDaySent'
 const PLAYBACK_ANSWER_SENT = 'playbackAnswerSent'
-const STORY_FIELD_NAMES = ['id', 'title', 'created', 'updated', AWAITS_YES, DECISION_PICKS_SENT, WORDS_PER_DECISION_SENT, DECISION_WORDS_SENT, DECISION_DAY_SENT, PLAYBACK_ANSWER_SENT]
+const AGREED_ON = 'agreedOn'
+const STORY_FIELD_NAMES = ['id', 'title', 'created', 'updated', AWAITS_YES, AGREED_ON, DECISION_PICKS_SENT, WORDS_PER_DECISION_SENT, DECISION_WORDS_SENT, DECISION_DAY_SENT, PLAYBACK_ANSWER_SENT]
 const TICKET_SECTION_NAMES = ['For you', 'What', 'Done when', 'Log']
 export const IN_SHORT = 'In short'
 const STORY_SECTION_NAMES = ['Destination', IN_SHORT, 'Analysis', PATH_HEADING, EXCERPTS_HEADING, DECISIONS_FOR_YOU, 'Decisions', 'Out of scope', 'Hand-over']
@@ -425,6 +429,22 @@ export const validateTicket = (ticket: Ticket, ids: IdsOnBoard): string[] =>
 
 const awaitsYesOf = (awaitsYes: boolean | undefined): Pick<Story, 'awaitsYes'> => (awaitsYes ? { awaitsYes: true } : {})
 
+const agreedOnOf = (minute: string | undefined): Pick<Story, 'agreedOn'> => (minute === undefined || minute === '' ? {} : { agreedOn: minute })
+
+// A write that ends the wait for the yes is the yes; a playback asked again waits for a new one.
+export const withAgreementOf = (before: Story, after: Story, patch: StoryPatch, stamp: string): Story => {
+  if (before.awaitsYes === true && patch.awaitsYes === false) return { ...after, agreedOn: stamp }
+
+  return patch.awaitsYes === true ? withoutAgreement(after) : after
+}
+
+export const withoutAgreement = (story: Story): Story => {
+  const kept = { ...story }
+  delete kept.agreedOn
+
+  return kept
+}
+
 type DecisionsSent = Pick<Story, 'decisionPicksSent' | 'wordsPerDecisionSent' | 'decisionWordsSent' | 'decisionDaySent'>
 type SentFromTheBoard = DecisionsSent & Pick<Story, 'playbackAnswerSent'>
 
@@ -480,6 +500,7 @@ export const parseStory = (text: string, fallbackId = ''): Story => {
     excerpts: excerptsFrom(sectionText(sections, EXCERPTS_HEADING)),
     questions: openQuestionsFrom(sectionText(sections, DECISIONS_FOR_YOU)),
     ...awaitsYesOf(textField(fields, AWAITS_YES) === 'true'),
+    ...agreedOnOf(textField(fields, AGREED_ON)),
     ...sentFromTheBoard(fields),
     otherFields: fieldsOutside(fields, STORY_FIELD_NAMES),
     otherSections: sectionsOutside(sections, STORY_SECTION_NAMES),
@@ -494,6 +515,7 @@ export const serializeStory = (story: Story): string => {
     created: story.created,
     updated: story.updated,
     ...(story.awaitsYes ? { [AWAITS_YES]: 'true' } : {}),
+    ...(story.agreedOn === undefined ? {} : { [AGREED_ON]: story.agreedOn }),
     ...sentFromTheBoardFields(story),
   }
   const sections = [

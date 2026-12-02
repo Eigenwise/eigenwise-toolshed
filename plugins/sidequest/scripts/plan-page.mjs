@@ -85,11 +85,13 @@ const PATH_STOP = /^\d+\.\s+(.*?)\s+\(((?:[^()]|\([^()]*\))+):(\d+)\)\s*(\[chang
 
 const pathStopOf = (match) => ({ what: match[1], file: match[2], line: Number(match[3]), isChanged: match[4] !== undefined, note: match[5] });
 
-// A line under a stop says where it comes from (`from 1`, `another start`).
+// A line under a stop says where it comes from (`from 1`, `another start`) or the outcome it is reached under (`when refused`).
+const linkKeyOf = (line) => (line.startsWith("when ") ? "when" : "from");
+
 function readPathLine(stops, line) {
   const stop = PATH_STOP.exec(line);
   if (stop) stops.push(pathStopOf(stop));
-  else if (stops.length > 0 && line !== "") stops.at(-1).from = line;
+  else if (stops.length > 0 && line !== "") stops.at(-1)[linkKeyOf(line)] = line;
 }
 
 export function pathStopsIn(sectionText) {
@@ -236,7 +238,7 @@ function ticketSection(ticket, index) {
 
 const section = (heading, inner) => (inner.trim() === "" ? "" : `<section><h2>${escapeHtml(heading)}</h2>${inner}</section>`);
 
-const pathStopText = (stop) => [stop.what, `${stop.file}:${stop.line}`, stop.isChanged ? "changes here" : "", stop.note, stop.from ?? ""].filter((part) => part !== "").join(", ");
+const pathStopText = (stop) => [stop.what, `${stop.file}:${stop.line}`, stop.isChanged ? "changes here" : "", stop.note, stop.from ?? "", stop.when ?? ""].filter((part) => part !== "").join(", ");
 
 const pathList = (path) => (path.length === 0 ? "" : `<ol class="path">${path.map((stop) => `<li>${escapeHtml(pathStopText(stop))}</li>`).join("")}</ol>`);
 
@@ -404,7 +406,7 @@ button{font:inherit;font-weight:600;color:var(--paper);background:var(--accent);
 // Pages opened from files share one storage in common browsers, so the key names the project folder as well as the story.
 export const storageKeyFor = (projectFolder, storyId) => `sidequest-plan-page:${shortHash(resolve(projectFolder))}:${storyId}`;
 
-function pageHtml(data, isOptionsLeftOut, shownAs, storageKey) {
+function pageHtml(data, isOptionsLeftOut, shownAs, storageKey, canDrawPane) {
   const script = `${PAGE_FUNCTIONS.map((pageFunction) => pageFunction.toString()).join("\n")}\nstartPage(${JSON.stringify(storageKey)});`;
   return `<!doctype html>
 <html lang="en">
@@ -418,7 +420,7 @@ function pageHtml(data, isOptionsLeftOut, shownAs, storageKey) {
 <main>
 <h1>${escapeHtml(data.title)}</h1>
 <p class="lead">Pick and type what you like, then copy the block at the bottom and paste it into the chat. What you type stays on this page if you reload it.</p>
-<p class="where-shown">${inlineMarkup(escapeHtml(whereShownLine(shownAs)))}</p>
+<p class="where-shown">${inlineMarkup(escapeHtml(whereShownLine(shownAs, canDrawPane)))}</p>
 <form id="plan" onsubmit="return false">
 ${mainOf(data, isOptionsLeftOut)}
 </form>
@@ -437,11 +439,12 @@ ${mainOf(data, isOptionsLeftOut)}
 const byteSize = (text) => Buffer.byteLength(text, "utf8");
 
 // `shownAs` is page for a file on this machine and artifact for the same file the session publishes with its own tool.
-export function renderPlanPage(data, shownAs = "page", projectFolder = process.cwd()) {
+// `canDrawPane` is false only when the session said so; a script run by hand does not know, and offers the pane as before.
+export function renderPlanPage(data, shownAs = "page", projectFolder = process.cwd(), canDrawPane = true) {
   const storageKey = storageKeyFor(projectFolder, data.storyId);
-  const whole = pageHtml(data, false, shownAs, storageKey);
+  const whole = pageHtml(data, false, shownAs, storageKey, canDrawPane);
   if (byteSize(whole) <= LARGEST_PAGE_BYTES) return whole;
-  const withoutOptions = pageHtml(data, true, shownAs, storageKey);
+  const withoutOptions = pageHtml(data, true, shownAs, storageKey, canDrawPane);
   if (byteSize(withoutOptions) <= LARGEST_PAGE_BYTES) return withoutOptions;
   throw new Error(`The page would be ${Math.ceil(byteSize(withoutOptions) / 1024)} KB, past the ${LARGEST_PAGE_BYTES / 1024} KB a page may take, so nothing was written.`);
 }
@@ -464,23 +467,25 @@ function writePage(boardFolder, storyId, html) {
   return path;
 }
 
-export function writePlanPage(projectFolder, storyId, shownAs = "page") {
+export function writePlanPage(projectFolder, storyId, shownAs = "page", canDrawPane = true) {
   const boardFolder = join(resolve(projectFolder), BOARD_FOLDER);
   const storyPath = join(boardFolder, "stories", `${storyId}.md`);
   if (!/^[A-Za-z]+-S?\d+$/.test(storyId) || !existsSync(storyPath)) throw new Error(`No story ${storyId} at ${storyPath}.`);
-  const html = renderPlanPage(planPageData(readFileSync(storyPath, "utf8"), ticketTextsIn(boardFolder)), shownAs, projectFolder);
+  const html = renderPlanPage(planPageData(readFileSync(storyPath, "utf8"), ticketTextsIn(boardFolder)), shownAs, projectFolder, canDrawPane);
   return writePage(boardFolder, storyId, html);
 }
 
-const USAGE = "Usage: node plan-page.mjs <story id> [project folder] [--artifact]";
+const USAGE = "Usage: node plan-page.mjs <story id> [project folder] [--artifact] [--no-pane]";
 const ARTIFACT_OPTION = "--artifact";
+const NO_PANE_OPTION = "--no-pane";
+const OPTIONS = [ARTIFACT_OPTION, NO_PANE_OPTION];
 
 export function runFromCommandLine(commandLineArguments) {
-  const [storyId, projectFolder = process.cwd()] = commandLineArguments.filter((argument) => argument !== ARTIFACT_OPTION);
+  const [storyId, projectFolder = process.cwd()] = commandLineArguments.filter((argument) => !OPTIONS.includes(argument));
   const shownAs = commandLineArguments.includes(ARTIFACT_OPTION) ? "artifact" : "page";
   if (storyId === undefined) return { text: USAGE, exitCode: 2 };
   try {
-    return { text: writePlanPage(projectFolder, storyId, shownAs), exitCode: 0 };
+    return { text: writePlanPage(projectFolder, storyId, shownAs, !commandLineArguments.includes(NO_PANE_OPTION)), exitCode: 0 };
   } catch (error) {
     return { text: error.message, exitCode: 1 };
   }

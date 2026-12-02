@@ -8,6 +8,8 @@ import { choosePrefix, prefixChoiceNote, withMoreTrackerKeys } from './board-pre
 import type { PrefixFacts } from './board-prefix'
 import { trackerKeyAtTitleStart, trackerKeyFor, trackerKeysInBranch, withBranchAndIssue } from './branch-and-issue'
 import type { BranchWork } from './branch-and-issue'
+import { buildWithoutAgreedPlanNote } from './build-without-agreed-plan'
+import type { CreatedTicket } from './build-without-agreed-plan'
 import { optionOf, withForYouInput } from './for-you'
 import { awaitsHumanAnswer, ticketsThatCameDue } from './human-answers'
 import { NO_PAIRS_SAID, noticeOnItsOwnLine, sameKeyNotice } from './leftover-conflicts'
@@ -29,6 +31,8 @@ import {
   newTicket,
   oneLine,
   validateTicket,
+  withAgreementOf,
+  withoutAgreement,
   withoutEmptyOptionalFields,
   withoutPlaybackAnswer,
 } from './tickets'
@@ -224,20 +228,40 @@ const numberOr = (record: JsonRecord, key: string): number => {
   return typeof value === 'number' ? value : 0
 }
 
+const outcomeOfStepRecord = (when: unknown): Pick<PathStep, 'when'> => {
+  const words = typeof when === 'string' ? oneLine(when) : ''
+
+  return words === '' ? {} : { when: words }
+}
+
 const pathStepFrom = (value: unknown, index: number): PathStep => {
   const record = isRecord(value) ? value : {}
 
   const step = { what: oneLine(textOr(record, 'what', '')), file: textOr(record, 'file', ''), line: numberOr(record, 'line'), note: oneLine(textOr(record, 'note', '')) }
 
-  return { ...step, ...(record.changed === true ? { changed: true } : {}), ...fromOfStepRecord(record.from, index) }
+  return { ...step, ...(record.changed === true ? { changed: true } : {}), ...fromOfStepRecord(record.from, index), ...outcomeOfStepRecord(record.when) }
 }
 
-const readBackProblem = (step: PathStep, index: number): string[] =>
-  readsBackAsWritten(step)
+// Only a newline is joined into one line on the way in; these other line ends would split a stop in the story file.
+const OTHER_LINE_END = /[\r\u2028\u2029]/
+
+const STOP_TEXT_FIELDS = ['what', 'note', 'when'] as const
+
+const lineEndProblems = (step: PathStep, index: number): string[] =>
+  STOP_TEXT_FIELDS.filter(field => OTHER_LINE_END.test(step[field] ?? '')).map(
+    field => `path: stop ${index + 1}: "${field}" holds a carriage return or a line separator, and a stop is kept on one line in the story file. Write ${field} on one line`,
+  )
+
+const readBackProblem = (step: PathStep, index: number): string[] => {
+  const lineEnds = lineEndProblems(step, index)
+  if (lineEnds.length > 0) return lineEnds
+
+  return readsBackAsWritten(step)
     ? []
     : [
         `path: stop ${index + 1} (file "${step.file}") would not read back from the story file as written, and every "from" below it would then count one stop off. A stop needs a file name on one line with at most one level of balanced parentheses, and a whole line number; keep "(name:number)" out of the end of what`,
       ]
+}
 
 const pathReadBackProblems = (path: unknown): string[] =>
   Array.isArray(path) ? path.flatMap((value, index) => readBackProblem(pathStepFrom(value, index), index)) : []
@@ -489,7 +513,7 @@ const createStory = (working: Working, operation: JsonRecord): void => {
 
 const putWrittenStory = (working: Working, story: Story, operation: JsonRecord, done: string): void => {
   const patch = storyPatchFrom(operation)
-  const written = applyStoryPatch(story, patch, working.stamp)
+  const written = withAgreementOf(story, applyStoryPatch(story, patch, working.stamp), patch, working.stamp)
   putStory(working, written, done)
   if (patch.inShort) working.notes.push(...longShortVersionNote(written))
   if (patch.analysis) working.notes.push(...numberedQuestionsInAnalysisNote(written))
@@ -595,10 +619,12 @@ const stopPlan = (working: Working, operation: JsonRecord): void => {
   if (storyId !== undefined) clearYesWaitAfterStop(working, storyId)
 }
 
-// The proposed tickets are parked with their story, so nothing waits for a yes on that plan any more.
+// The proposed tickets are parked with their story, so nothing waits for a yes on that plan any more, and a parked
+// plan is not one the person agreed to build.
 const clearYesWaitAfterStop = (working: Working, storyId: string): void => {
   const story = working.stories.get(storyId)
-  if (story?.awaitsYes === true) putStory(working, applyStoryPatch(story, { awaitsYes: false }, working.stamp), `patched ${storyId}`)
+  if (story === undefined || (story.awaitsYes !== true && story.agreedOn === undefined)) return
+  putStory(working, withoutAgreement(applyStoryPatch(story, { awaitsYes: false }, working.stamp)), `patched ${storyId}`)
 }
 
 const OPERATION_APPLIERS: Record<OperationName, (working: Working, operation: JsonRecord) => void> = {
@@ -765,11 +791,19 @@ const whereTheAnalysisIsRead = (working: Working, files: BoardFiles): string[] =
   return id === undefined ? [] : [`The person reads the analysis of ${id} beside the conversation: its row in the board pane, or ${storyFilePath(files, id)}.`]
 }
 
+const createdTicketsOf = (working: Working, notWritten: ReadonlySet<string>): CreatedTicket[] =>
+  pickChanged(working.tickets, new Set(working.createdTickets.filter(id => !notWritten.has(id)))).map(ticket => ({
+    ticket,
+    isBuildWork: branchWorkOf(working, ticket).isBuildWork,
+    story: ticket.story === undefined ? undefined : working.stories.get(ticket.story),
+  }))
+
 const replyText = (working: Working, files: BoardFiles, notWritten: ReadonlySet<string>): string => {
   const notes = [
     doneLine(working, notWritten),
     ...whereTheAnalysisIsRead(working, files),
     ...working.notes,
+    ...buildWithoutAgreedPlanNote(createdTicketsOf(working, notWritten)),
     ...working.repairs,
     ...missingBlockerNotes(working),
     ...unroutedCategoryNotes(working),

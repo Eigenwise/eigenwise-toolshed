@@ -168,8 +168,9 @@ export type ProposedTicketAnswer = { ticket: string; isDropped: boolean; words: 
 export type PlanForm = { id: string; answers: DecisionAnswer[]; ticketAnswers: ProposedTicketAnswer[]; typed: string; remarkSent: string }
 
 // One stop on the path a change runs through. `note` may be empty; `changed` marks a stop the change touches. `from`
-// is the numbers of the stops that lead to it, 1 being the first: absent, the stop above; empty, another start.
-export type PathStep = { what: string; file: string; line: number; note: string; changed?: true; from?: number[] }
+// is the numbers of the stops that lead to it, 1 being the first: absent, the stop above; empty, another start. `when`
+// is the outcome of the stop that leads here under which this one is reached, the words on that arrow; absent, none.
+export type PathStep = { what: string; file: string; line: number; note: string; changed?: true; from?: number[]; when?: string }
 
 // Lines of one file as they read today, `firstLine` the number of the first of them.
 export type Excerpt = { file: string; firstLine: number; lines: string }

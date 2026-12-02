@@ -22,6 +22,7 @@ export const isSameStops = (left: readonly number[], right: readonly number[]): 
 const followsTheStopAbove = (path: readonly PathStep[], index: number): boolean =>
   isSameStops(stopsLeadingTo(path, index), index === 0 ? [] : [index - 1])
 
+// Outcome words on a chain change nothing: whether a path branches is its links alone.
 export const isPlainChain = (path: readonly PathStep[]): boolean => path.every((_, index) => followsTheStopAbove(path, index))
 
 export const linksOf = (path: readonly PathStep[]): number[][] => path.map((_, index) => stopsLeadingTo(path, index))

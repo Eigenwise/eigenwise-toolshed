@@ -11,13 +11,19 @@ const CHANGED = '[changed]'
 const stepLine = (step: PathStep, index: number): string =>
   [`${index + 1}. ${step.what} (${step.file}:${step.line})`, step.changed ? CHANGED : '', step.note].filter(part => part !== '').join(' ')
 
-// Where a stop comes from is a line of its own under the stop, indented, so a stop's words read back the same whatever
-// they hold, a file written before it reads as it did, and the line stays part of its list item.
-const FROM_INDENT = '   '
+// Where a stop comes from, and the outcome it is reached under, are lines of their own under the stop, indented, so a
+// stop's words read back the same whatever they hold, a file written before them reads as it did, and the lines stay
+// part of their list item.
+const UNDER_STOP_INDENT = '   '
 
-const fromLines = (step: PathStep): string[] => (step.from === undefined ? [] : [`${FROM_INDENT}${fromWords(step.from)}`])
+const fromLines = (step: PathStep): string[] => (step.from === undefined ? [] : [`${UNDER_STOP_INDENT}${fromWords(step.from)}`])
 
-export const pathSection = (path: readonly PathStep[]): string => path.flatMap((step, index) => [stepLine(step, index), ...fromLines(step)]).join('\n')
+const WHEN = 'when'
+
+const whenLines = (step: PathStep): string[] => (step.when === undefined ? [] : [`${UNDER_STOP_INDENT}${WHEN} ${step.when}`])
+
+export const pathSection = (path: readonly PathStep[]): string =>
+  path.flatMap((step, index) => [stepLine(step, index), ...fromLines(step), ...whenLines(step)]).join('\n')
 
 // The file may hold one level of parentheses, as a route group folder like app/(auth)/login does.
 const STEP_LINE = /^\d+\.\s+(.*?)\s+\(((?:[^()]|\([^()]*\))+):(\d+)\)\s*(\[changed\])?\s*(.*)$/
@@ -43,17 +49,27 @@ const fromOfLine = (line: string): number[] | undefined => {
   return match[1] === undefined ? [] : match[1].split(', ').map(Number)
 }
 
-const withFromOfLine = (steps: PathStep[], line: string): PathStep[] => {
+const WHEN_LINE = new RegExp(`^\\s+${WHEN} (.*\\S)\\s*$`)
+
+const linkOfLine = (line: string): Pick<PathStep, 'from' | 'when'> | undefined => {
   const from = fromOfLine(line)
+  if (from !== undefined) return { from }
+  const when = WHEN_LINE.exec(line)?.[1]
+
+  return when === undefined ? undefined : { when }
+}
+
+const withLinkOfLine = (steps: PathStep[], line: string): PathStep[] => {
+  const link = linkOfLine(line)
   const last = steps[steps.length - 1]
 
-  return from === undefined || last === undefined ? steps : [...steps.slice(0, -1), { ...last, from }]
+  return link === undefined || last === undefined ? steps : [...steps.slice(0, -1), { ...last, ...link }]
 }
 
 const withLine = (steps: PathStep[], line: string): PathStep[] => {
   const step = stepOfLine(line)
 
-  return step === undefined ? withFromOfLine(steps, line) : [...steps, step]
+  return step === undefined ? withLinkOfLine(steps, line) : [...steps, step]
 }
 
 export const pathFrom = (sectionText: string): PathStep[] => sectionText.split('\n').reduce<PathStep[]>(withLine, [])

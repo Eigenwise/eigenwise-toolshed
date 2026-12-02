@@ -40,6 +40,7 @@ Nothing.
 1. The upload is sent (src/upload.ts:12)
 2. A failure is caught (src/upload.ts:40) [changed] the retry starts here
    from 1
+   when the upload fails
 
 ## Decisions for you
 1. How many retries <script>alert(1)</script>?
@@ -102,6 +103,10 @@ describe("the plan page from a story", () => {
     assert.ok(!html.includes("Other work"), "a ticket of another story stays off");
   });
 
+  test("a stop keeps where it comes from and the outcome it is reached under, each in its own words", () => {
+    assert.ok(page().includes("the retry starts here, from 1, when the upload fails"));
+  });
+
   test("shows the proposed tickets in id order and the plan's own yes", () => {
     const html = page();
     assert.ok(html.indexOf("Retry in uploadFile") < html.indexOf("Show the retry count"));
@@ -131,6 +136,14 @@ describe("the plan page from a story", () => {
     assert.equal(html.split(escapeHtml(whereShownLine("page"))).length - 1, 1);
     const artifact = renderPlanPage(planPageData(STORY, TICKETS), "artifact");
     assert.equal(artifact.split(escapeHtml(whereShownLine("artifact"))).length - 1, 1);
+  });
+
+  test("leaves the pane out of the line only when told the session draws none", () => {
+    const withoutPane = renderPlanPage(planPageData(STORY, TICKETS), "page", process.cwd(), false);
+    assert.ok(!withoutPane.includes("use the pane"));
+    assert.equal(withoutPane.split(escapeHtml(whereShownLine("page", false))).length - 1, 1);
+    assert.ok(renderPlanPage(planPageData(STORY, TICKETS), "page", process.cwd(), true).includes("use the pane"));
+    assert.ok(page().includes("use the pane"));
   });
 
   test("reaches nothing outside itself", () => {
@@ -216,6 +229,13 @@ describe("the command line", () => {
     assert.equal(readFileSync(join(project, ".sidequest", "pages", ".gitignore"), "utf8"), "*\n");
   });
 
+  test("--no-pane writes the page without the pane in its line, with the option in any place", () => {
+    const printed = runFromCommandLine(["--no-pane", "REPO-S3", project]).text;
+    assert.ok(!readFileSync(printed, "utf8").includes("use the pane"));
+    runFromCommandLine(["REPO-S3", project, "--artifact"]);
+    assert.ok(readFileSync(printed, "utf8").includes("use the pane"));
+  });
+
   test("names the story it could not find and writes nothing", () => {
     const outcome = runFromCommandLine(["REPO-S8", project]);
     assert.equal(outcome.exitCode, 1);
@@ -224,7 +244,7 @@ describe("the command line", () => {
   });
 
   test("says how it is used when no story is given", () => {
-    assert.deepEqual(runFromCommandLine([]), { text: "Usage: node plan-page.mjs <story id> [project folder] [--artifact]", exitCode: 2 });
+    assert.deepEqual(runFromCommandLine([]), { text: "Usage: node plan-page.mjs <story id> [project folder] [--artifact] [--no-pane]", exitCode: 2 });
   });
 });
 

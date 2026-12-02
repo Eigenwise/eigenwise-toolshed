@@ -10,7 +10,7 @@ import { nothingStartsWords, readyWaits, waitLines } from './blocked-work'
 import { droppedBlockerIds } from './drop'
 import { inboxLines } from './inbox-age'
 import { proposedTicketsAmong, withoutProposedTickets } from './proposed-tickets'
-import { pathAsMermaid } from './pull-request-diagram'
+import { diagramViewText } from './pull-request-diagram'
 import { withoutSettledWork } from './settled-work'
 import { frontierOf } from './frontier'
 import { ticketsWaitingOnThePerson } from './human-answers'
@@ -263,7 +263,7 @@ const diagramAnswer = (files: BoardFiles, id: string | undefined): ToolAnswer =>
   const story = files.stories.find(candidate => candidate.id === id)
   if (story === undefined) return { refusal: `No story ${id ?? ''} on this board. The list view with of stories shows every story id.` }
 
-  return story.path.length === 0 ? { text: `${story.id} has no path, so there is no diagram to draw.` } : { text: pathAsMermaid(story.path) }
+  return { text: diagramViewText(story.id, story.path) }
 }
 
 const routingText = (files: BoardFiles): string => {

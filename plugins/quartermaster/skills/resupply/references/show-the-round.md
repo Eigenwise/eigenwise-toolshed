@@ -19,7 +19,7 @@ The same findings as plain numbered text: title, why, the evidence in a line, at
 
 A page is a file on the person's machine. Plugin code writes it and nothing in this skill sends it anywhere: never publish, upload or share it.
 
-1. Write the round as JSON to `${CLAUDE_PROJECT_DIR}/.claude/quartermaster/private/round-data.json`: `{ "kind": "round", "title"?, "intro"?, "items": [...] }`. Each item has `title` and, where you have them, `why`, `evidence` (a list of short lines), `lands` (where the change lands), `text` (the exact text or command), `basis` (`attested` or `inferred`), `research` (`researched` or `unresearched`) and `recommended` (`yes`, `no` or `never this kind`). Numbers are given by position. The page says where it is shown itself.
+1. Write the round as JSON to `${CLAUDE_PROJECT_DIR}/.claude/quartermaster/private/round-data.json`: `{ "kind": "round", "title"?, "intro"?, "items": [...] }`. Each item has `title` and, where you have them, `why`, `evidence` (a list of short lines), `lands` (where the change lands), `text` (the exact text or command), `basis` (`attested` or `inferred`), `research` (`researched` or `unresearched`) and `recommended` (`yes`, `no` or `never this kind`). Add `"canDrawPane": false` when the `show-in` answer says no pane can be drawn in this session, so the page does not offer one; leave it out otherwise. Numbers are given by position. The page says where it is shown itself.
 2. Run it.
 
 ```sh

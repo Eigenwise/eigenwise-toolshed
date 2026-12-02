@@ -5,7 +5,7 @@ import { boardConfigProblems, mergeBoardConfig } from './board-config'
 import { chatAfterPlan, chatAfterPlayback } from './plan-in-the-chat'
 import { newTicket } from './tickets'
 import type { Story } from './tickets'
-import { canDrawPaneOn, canPublishWith, chosenPlaceFor, firstTimeQuestion, opensPlanInPane, PLAN_PLACES, placeInForce, planPlaceLine, planPlaceOf, whereShownLine } from './where-plans-show'
+import { artifactWords, canDrawPaneOn, canPublishWith, chosenPlaceFor, endingForPlace, firstTimeQuestion, opensPlanInPane, pageWords, PLAN_PLACES, placeInForce, planPlaceLine, planPlaceOf, whereShownLine } from './where-plans-show'
 import type { PlanPlace, SessionCan } from './where-plans-show'
 
 const PROJECT = '/repo'
@@ -116,10 +116,20 @@ test('the stored key and the published key take four values', () => {
 })
 
 test('the question is asked once: the line asks while nothing is stored and only names the answer after', () => {
-  expect(lineFor(undefined)).toContain('showPlansIn: not asked yet. Ask once')
-  expect(lineFor(undefined)).toContain(firstTimeQuestion(true))
+  expect(lineFor(undefined, NO_PANE)).toContain('showPlansIn: not asked yet. Ask once, in your first message of a plan')
+  expect(lineFor(undefined, NO_PANE)).toContain(firstTimeQuestion(false))
   expect(lineFor('page')).toMatch(/^showPlansIn: page\. When the person asks for another place in words/)
   expect(lineFor('page')).not.toContain('Where should plans show')
+})
+
+// Seen in a review: a place question on the story was lost when the next write replaced the questions, and an answer
+// to it reached the build agent's brief as a decision of the plan.
+test('where a pane draws and nobody asked, plans show in the pane, nothing asks the place, and nothing is written until they name one', () => {
+  const line = lineFor(undefined)
+
+  expect(line).toContain('show plans in the side pane, put no place question on the story, and say once in your first message of a plan: Shown in the side pane.')
+  expect(line).toContain('Write nothing to board.json until the person names a place in words')
+  expect(line).not.toContain('Where should plans show')
 })
 
 test('a pane chosen where none draws is shown in the chat', () => {
@@ -224,12 +234,13 @@ test('the routing view asks where plans show once, without the pane in a session
   expect(routing).toContain(firstTimeQuestion(false))
 })
 
-test('the routing view offers the pane where one draws, and names the stored answer once there is one', async ($, on) => {
+test('the routing view shows plans in the pane where one draws without asking, and names the stored answer once there is one', async ($, on) => {
   const files = boardWith({})
   standInForEngine(on, files, ['terminal'])
   await startIn($)
 
-  expect(await routingView($)).toContain(firstTimeQuestion(true))
+  expect(await routingView($)).toContain('show plans in the side pane, put no place question on the story')
+  expect(await routingView($)).not.toContain('Where should plans show')
 
   files.set(BOARD_JSON, JSON.stringify({ version: 1, prefix: 'REPO', settings: { showPlansIn: 'chat' } }))
 
@@ -293,6 +304,27 @@ const writePlanWithQuestion = async ($: Engine): Promise<string> =>
 
 const planViewShown = (standIn: StandIn): boolean => JSON.stringify(standIn.stateWrites.get('sidequest.openStory') ?? null).includes('REPO-S1')
 
+test('the page and artifact words tell the session to add --no-pane, and to end without the pane, only where none can be drawn', () => {
+  expect(pageWords('REPO-S1')).not.toContain('--no-pane')
+  expect(pageWords('REPO-S1')).toContain('"use the pane"')
+  expect(pageWords('REPO-S1', false)).toContain('add --no-pane to that command')
+  expect(pageWords('REPO-S1', false)).not.toContain('use the pane')
+  expect(artifactWords('REPO-S1', false)).toContain('add --no-pane to that command')
+  expect(artifactWords('REPO-S1', false)).not.toContain('use the pane')
+  expect(artifactWords('REPO-S1')).toContain('"use the pane"')
+})
+
+test('a plan write that ends on a page carries the no-pane option through, also when an artifact fell back to a page', () => {
+  const endings = { forThePane: { withBoardPlaced: 'pane', withNoBoard: 'pane' }, inTheChat: 'whole text', notes: 'notes', storyId: 'REPO-S1' }
+  const noPane: SessionCan = { drawPane: false, publish: false }
+  const withPane: SessionCan = { drawPane: true, publish: false }
+
+  expect(endingForPlace(endings, 'page', noPane).withNoBoard).toContain('add --no-pane to that command')
+  expect(endingForPlace(endings, 'page', noPane).withNoBoard).not.toContain('use the pane')
+  expect(endingForPlace(endings, 'artifact', noPane).withNoBoard).toContain('add --no-pane to that command')
+  expect(endingForPlace(endings, 'page', withPane).withNoBoard).toContain('"use the pane"')
+})
+
 test('with a page chosen a plan write leaves the plan view closed and its reply points at the page', async ($, on) => {
   const standIn = standInForEngine(on, boardWith({ showPlansIn: 'page' }), ['terminal'])
   await startIn($)
@@ -348,12 +380,11 @@ test('the first-time question says the answer counts for plans and rounds alike,
 })
 
 test('the place question never stops a plan on its own', () => {
-  const line = lineFor(undefined)
+  const line = lineFor(undefined, NO_PANE)
 
   expect(line).toContain('It rides with the first questions of the plan and is never a stop of its own')
-  expect(line).toContain('When the plan has no other question for the person, take pane for now')
-  expect(line).toContain(whereShownLine('pane'))
-  expect(lineFor(undefined, NO_PANE)).toContain('take chat for now')
+  expect(line).toContain('When the plan has no other question for the person, take chat for now')
+  expect(lineFor(undefined)).toContain(whereShownLine('pane'))
 })
 
 test('a place only the other plugin published is followed in a plan write: a page or chat there never opens the pane', async ($, on) => {

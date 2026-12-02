@@ -7,9 +7,19 @@ import { pathToFileURL } from "node:url";
 const SAFE = "safe";
 const KEEP = "keep";
 
+// Node's own limit is 1 MiB. Past it git is stopped and its answer read as a refusal: reported with ls-files --stage
+// in a repository of about 17,000 files, where every worktree was kept as unreadable (GH-912).
+const GIT_OUTPUT_LIMIT_BYTES = 1024 * 1024 * 512;
+
+const noAnswerWords = (args, result) => `git ${args[0]} gave no answer: ${result.error?.code ?? result.signal}`;
+
+// A git that did not run to its end has no exit code, so it never reads as a git that answered no, and the person is
+// told why on stderr: the keep reasons themselves only say git could not read something.
 export function runGit(cwd, args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
-  return { exitCode: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES });
+  if (result.status !== null) return { exitCode: result.status, stdout: result.stdout, stderr: result.stderr };
+  console.error(noAnswerWords(args, result));
+  return { exitCode: null, stdout: "", stderr: noAnswerWords(args, result) };
 }
 
 const firstLineOf = (text) => text.trim().split(/\r?\n/)[0];
@@ -382,7 +392,7 @@ function walkFolder(folder, found) {
 }
 
 function runGitWithInput(cwd, args, input) {
-  const result = spawnSync("git", args, { cwd, input, encoding: "utf8", maxBuffer: 1024 * 1024 * 512 });
+  const result = spawnSync("git", args, { cwd, input, encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES });
   return { exitCode: result.status ?? 1, stdout: result.stdout ?? "" };
 }
 

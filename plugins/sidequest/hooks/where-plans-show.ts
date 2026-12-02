@@ -59,8 +59,16 @@ const defaultPlace = (canDrawPane: boolean): PlanPlace => (canDrawPane ? 'pane' 
 const NEVER_A_STOP = (canDrawPane: boolean): string =>
   `It rides with the first questions of the plan and is never a stop of its own. When the plan has no other question for the person, take ${defaultPlace(canDrawPane)} for now, say: ${whereShownLine(defaultPlace(canDrawPane), canDrawPane)} Write nothing and go on without waiting.`
 
-const notAskedLine = (canDrawPane: boolean): string =>
-  `${SHOW_PLANS_IN}: not asked yet. Ask once, in your first message of a plan, in these words: ${firstTimeQuestion(canDrawPane)} ${NEVER_A_STOP(canDrawPane)} Once they answer, ${WRITE_THE_ANSWER}.`
+const askInTheChatLine = (): string =>
+  `${SHOW_PLANS_IN}: not asked yet. Ask once, in your first message of a plan, in these words: ${firstTimeQuestion(false)} ${NEVER_A_STOP(false)} Once they answer, ${WRITE_THE_ANSWER}.`
+
+// Seen on 2026-12-02: asked in the chat, the first stop of a plan was typed there whole while the pane beside it stayed
+// empty; asked on the story, the place question was lost when the next write replaced the questions. Where a pane
+// draws, the plan shows there and nothing about the place is asked.
+const paneUntilToldLine = (): string =>
+  `${SHOW_PLANS_IN}: not asked yet, and not to be asked: show plans in the side pane, put no place question on the story, and say once in your first message of a plan: ${whereShownLine('pane', true)} Write nothing to board.json until the person names a place in words; then ${WRITE_THE_ANSWER}.`
+
+const notAskedLine = (canDrawPane: boolean): string => (canDrawPane ? paneUntilToldLine() : askInTheChatLine())
 
 const FALLBACK_WORDS: Partial<Record<PlanPlace, string>> = {
   chat: 'no pane draws in this session, so show it in the chat',
@@ -99,11 +107,15 @@ export const READ_IN_THE_CHAT = 'The person reads plans in the chat'
 
 const HINT_LAST = 'and end with this line as it is:'
 
-export const pageWords = (storyId: string): string =>
-  `The person reads plans on a page on this machine. Write it with the plan page script for ${storyId}, as the plan skill says, give them the path it prints as a link, say in one line that their picks and words come back by pasting the block at its bottom, ${HINT_LAST} ${whereShownLine('page')} Never publish the page or upload it anywhere.`
+const NO_PANE_OPTION = ' This session draws no pane, so add --no-pane to that command.'
 
-export const artifactWords = (storyId: string): string =>
-  `The person reads plans as an artifact. Write the page with the plan page script for ${storyId} and --artifact, as the plan skill says, hand that file to your own publishing tool, give them its link, say in one line that their picks and words come back by pasting the block at its bottom, ${HINT_LAST} ${whereShownLine('artifact')} Nothing of the plugin publishes it: only that tool of yours, on their pick.`
+const noPaneNote = (canDrawPane: boolean): string => (canDrawPane ? '' : NO_PANE_OPTION)
+
+export const pageWords = (storyId: string, canDrawPane = true): string =>
+  `The person reads plans on a page on this machine. Write it with the plan page script for ${storyId}, as the plan skill says,${noPaneNote(canDrawPane)} give them the path it prints as a link, say in one line that their picks and words come back by pasting the block at its bottom, ${HINT_LAST} ${whereShownLine('page', canDrawPane)} Never publish the page or upload it anywhere.`
+
+export const artifactWords = (storyId: string, canDrawPane = true): string =>
+  `The person reads plans as an artifact. Write the page with the plan page script for ${storyId} and --artifact, as the plan skill says,${noPaneNote(canDrawPane)} hand that file to your own publishing tool, give them its link, say in one line that their picks and words come back by pasting the block at its bottom, ${HINT_LAST} ${whereShownLine('artifact', canDrawPane)} Nothing of the plugin publishes it: only that tool of yours, on their pick.`
 
 const NO_PUBLISHING_TOOL = 'This session has no tool to publish with, so the artifact they chose stays a page on this machine: say so in one line.'
 
@@ -112,14 +124,14 @@ const sameEitherWay = (text: string): ChatEnding => ({ withBoardPlaced: text, wi
 // What a plan write's reply can end with: the ending for the pane, and the whole text for the chat.
 export type PlanEndings = { forThePane: ChatEnding; inTheChat: string; notes: string; storyId: string }
 
-const pageEnding = (endings: PlanEndings, chosen: PlanPlace | undefined): ChatEnding =>
-  sameEitherWay(`${endings.notes}\n\n${chosen === 'artifact' ? `${NO_PUBLISHING_TOOL} ` : ''}${pageWords(endings.storyId)}`)
+const pageEnding = (endings: PlanEndings, chosen: PlanPlace | undefined, canDrawPane: boolean): ChatEnding =>
+  sameEitherWay(`${endings.notes}\n\n${chosen === 'artifact' ? `${NO_PUBLISHING_TOOL} ` : ''}${pageWords(endings.storyId, canDrawPane)}`)
 
 // Away from the pane the reply carries the whole text, or the page's instructions, whether or not a pane was placed.
 export const endingForPlace = (endings: PlanEndings, chosen: PlanPlace | undefined, sessionCan: SessionCan): ChatEnding => {
   const inForce = placeInForce(chosen, sessionCan)
-  if (inForce === 'artifact') return sameEitherWay(`${endings.notes}\n\n${artifactWords(endings.storyId)}`)
-  if (inForce === 'page') return pageEnding(endings, chosen)
+  if (inForce === 'artifact') return sameEitherWay(`${endings.notes}\n\n${artifactWords(endings.storyId, sessionCan.drawPane)}`)
+  if (inForce === 'page') return pageEnding(endings, chosen, sessionCan.drawPane)
   if (inForce === 'chat') return sameEitherWay(`${endings.notes}\n\n${endings.inTheChat}\n\n${whereShownLine('chat', sessionCan.drawPane)}`)
 
   return endings.forThePane

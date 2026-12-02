@@ -5,7 +5,9 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { environmentEntryOf, inspectLineOf, switchEntriesOf } from "./agent-teams-switch.mjs";
 import { configDirectoryOf } from "./config-directory.mjs";
+import { isTrackedByGit } from "./git-tracking.mjs";
 import { routingFacts } from "./routing-facts.mjs";
 import { EARLIER_NAME, OLDER, OLDER_ONLY_PLUGINS, THIS_VERSION, installStateOf, splitPluginId } from "./toolshed-installs.mjs";
 import { hostProjectSlug, isSamePath } from "./upgrade-scan.mjs";
@@ -138,13 +140,24 @@ function valueAfter(commandLineArguments, flag) {
   return index === -1 ? undefined : commandLineArguments[index + 1];
 }
 
+export function agentTeamsReport(configDirectory, project, environment = {}, isTracked = (path) => isTrackedByGit(project, path)) {
+  const userSettingsFile = configDirectory === undefined ? undefined : join(configDirectory, "settings.json");
+  return [inspectLineOf([environmentEntryOf(environment), ...switchEntriesOf({ project, userSettingsFile, isTracked })])];
+}
+
+const configDirectoryOfThisMachine = (environment) => configDirectoryOf(environment, homedir());
+
+const TOPIC_REPORTS = new Map([
+  ["plugins", ({ project, listPlugins }) => pluginReport(listPlugins(project), project)],
+  ["hooks", ({ project, environment }) => hookReport(configDirectoryOfThisMachine(environment), project)],
+  ["agent-teams", ({ project, environment }) => agentTeamsReport(configDirectoryOfThisMachine(environment), project, environment)],
+  ["routing", ({ project, environment }) => [JSON.stringify(routingFacts({ environment, configDirectory: configDirectoryOfThisMachine(environment), project }), null, 2)]],
+]);
+
 export async function runInspectFacts(commandLineArguments, environment, cwd, listPlugins = listPluginsIn) {
   const project = resolve(valueAfter(commandLineArguments, "--project") ?? cwd);
-  const topic = commandLineArguments[0];
-  if (topic === "plugins") return pluginReport(listPlugins(project), project);
-  if (topic === "hooks") return hookReport(configDirectoryOf(environment, homedir()), project);
-  if (topic === "routing") return [JSON.stringify(routingFacts({ environment, configDirectory: configDirectoryOf(environment, homedir()), project }), null, 2)];
-  return ["usage: inspect-facts.mjs plugins|hooks|routing [--project <path>]"];
+  const report = TOPIC_REPORTS.get(commandLineArguments[0]);
+  return report === undefined ? ["usage: inspect-facts.mjs plugins|hooks|routing|agent-teams [--project <path>]"] : report({ project, environment, listPlugins });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

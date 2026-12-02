@@ -75,9 +75,13 @@ export function parseCard(text) {
   return { paths: readPaths(lines), verifiedAt: readVerifiedAt(lines) };
 }
 
+// Node's own limit is 1 MiB, and past it git's answer reads as no answer: a card over a large area named its paths
+// as matching no file and its commits as uncountable (GH-912).
+const GIT_OUTPUT_LIMIT_BYTES = 1024 * 1024 * 512;
+
 function runGit(root, args) {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES, stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }

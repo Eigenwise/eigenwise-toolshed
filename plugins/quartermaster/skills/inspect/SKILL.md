@@ -41,7 +41,17 @@ It prints JSON with only what is set, each value under the file it came from. Re
 
 Name the file or the environment as the source. Only report what is set. An empty `processEnvironment` and no `settingsFiles` means none of the three is set.
 
-## 3. Hook failures
+## 3. Agent teams switch
+
+One line: whether `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is on in this session's environment, `.claude/settings.json`, `.claude/settings.local.json` or the user settings (in `CLAUDE_CONFIG_DIR` when it is set, else `~/.claude`), and whether git tracks the file it is on in:
+
+```sh
+node "${CLAUDE_PLUGIN_ROOT}/scripts/inspect-facts.mjs" agent-teams --project "${CLAUDE_PROJECT_DIR}"
+```
+
+On means a routed agent's return arrives as a teammate message that the host cuts at about 4,000 characters and that does not start a turn. This version does not need it; keep it only for agent teams used on purpose. A file it could not read is named as unread. Report the line as it prints. `/quartermaster:upgrade` offers to take it out of the project files; the home settings and the environment are the person's to change. Never edit from here.
+
+## 4. Hook failures
 
 Count the cancelled and timed-out hooks in the newest transcript of this project, by hook name:
 
@@ -51,7 +61,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/inspect-facts.mjs" hooks --project "${CLAUDE
 
 It reads the newest `<config dir>/projects/<slug>/*.jsonl` (`CLAUDE_CONFIG_DIR` or `~/.claude`) and prints one line per hook with its count. A hook that died is invisible to the model otherwise, so this is the only place it shows.
 
-## 4. Boards
+## 5. Boards
 
 Only when Sidequest is installed. Boards made by accident (a session started in a temp folder or a home folder) stay on disk, so list them:
 
@@ -61,15 +71,16 @@ node "<Sidequest install path>/scripts/boards.mjs"
 
 The install path is the `installPath` of the Sidequest row from step 1. It is read-only: it lists the boards in the project folders the installed-plugins record names for Sidequest and in the folders sessions ran in, with ticket counts, the last change and whether each is in a git repository, marked rows first and a count line last. Report the marked ones with their folders. Never remove one from here: it only goes with the person's yes, as `--remove=<project folder>`.
 
-## 5. Report
+## 6. Report
 
-One line per finding, grouped by plugin, then routing, then hooks, then boards. Each line names the fact and the move:
+One line per finding, grouped by plugin, then routing, then the agent teams switch, then hooks, then boards. Each line names the fact and the move:
 
 - "sidequest 0.1.0: installed at project scope, not loaded in this session. Run `/reload-plugins`."
 - "`CLAUDE_CODE_EFFORT_LEVEL=high` set in `.claude/settings.json` env: routed effort is ignored. Remove it or accept one effort for every agent."
 - "sidequest is enabled twice: ours at local scope and one from another marketplace at local scope. Both load. If the other one is `toolshed-next`, `/quartermaster:upgrade` moves it; for any other marketplace `/quartermaster:outfit` offers to disable one."
 - "sidequest 6.10.3 at user scope is the older Toolshed. `/quartermaster:upgrade` gives the two commands that update it."
 - "live-rules: loaded, never exercised in 23 sessions. Worth a `retire` proposal from `/quartermaster:resupply`."
+- "agent teams switch is on in `.claude/settings.local.json`: a routed agent's return is cut at about 4,000 characters and does not start a turn. `/quartermaster:upgrade` offers to take it out."
 - "3 cancelled hooks in the newest transcript: 2 `PreToolUse:Bash`, 1 `Stop`. Check those hooks' timeouts."
 
 End with what is healthy in one line. When a fix is a change to the setup, point at `/quartermaster:resupply` or `/quartermaster`. Never make the change from here.
