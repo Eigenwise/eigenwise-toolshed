@@ -106,7 +106,7 @@ const standInForEngine = (on: On, files: Map<string, string>, project: Project):
 
 const repository = (): Map<string, string> =>
   new Map([
-    [`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, prefix: 'PA', nextTicket: 1, nextStory: 1 })],
+    [`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, prefix: 'PA', nextTicket: 1, nextStory: 1, settings: { worktrees: true } })],
     [`${ROOT}/.git/HEAD`, 'ref: refs/heads/main'],
     [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n'],
   ])

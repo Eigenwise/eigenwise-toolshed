@@ -9,6 +9,9 @@ import { newStory, newTicket, withChangedTickets } from './tickets'
 import type { Story, Ticket } from './tickets'
 import type { ToolAnswer } from './tool-input'
 
+// Written when a board with no setting ran its builds in worktrees; such a board now says so.
+const BOARD_WITH_WORKTREES = { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_BOARD_CONFIG.settings, worktrees: true } }
+
 const STAMP = '2026-11-23T10:00Z'
 
 const ticketOf = (id: string, fields: Parameters<typeof newTicket>[1]): Ticket => newTicket(id, fields, STAMP)
@@ -43,7 +46,7 @@ const THREE_PIECES: Ticket[] = [
 ]
 
 const filesOf = (tickets: Ticket[], stories: Story[]): BoardFiles => ({
-  config: DEFAULT_BOARD_CONFIG,
+  config: BOARD_WITH_WORKTREES,
   configText: undefined,
   tickets,
   stories,

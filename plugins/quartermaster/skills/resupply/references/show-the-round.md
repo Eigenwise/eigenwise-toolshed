@@ -9,7 +9,7 @@ When the person says later, in their own words, to show rounds somewhere else (p
 
 ## pane
 
-As a round has always gone: the findings in the chat, each with one yes, no or never this kind, then a proposal per yes that waits in `/quartermaster`. Say in one line that the proposals are there. The pane says where it is shown itself.
+The findings in the chat, each with one yes, no or never this kind, then an approved proposal per yes, as the pasted block's `N yes` below says. Say in one line that they are approved, not applied yet, and that each is applied from `/quartermaster` with one press, or by typing `/quartermaster:apply <id>`. The pane says where it is shown itself.
 
 ## chat
 
@@ -42,7 +42,7 @@ On finding 2: this runs weekly, leave it
 Also: look at the docs folder too
 ```
 
-- `N yes`: one `operation: create` as today. Words on that finding go into the proposal body as `Your words: ...`.
+- `N yes`: `operation: create`, then `decide` with `decision: approve` and their words on that finding as the `reason` (`yes` when there are none). The yes is the approval: the proposal is accepted there and then, and never waits for a second yes in `/quartermaster`.
 - `N no`: nothing is drafted when there are no words. With words, create the proposal and `decide` it with `decision: reject` and their words as the `reason`, so it is not brought again.
 - `N never this kind`: create the proposal, then `decide` with `decision: never-this-kind` and their words as the `reason`.
 - `N not answered`: nothing. Do not treat it as a no.

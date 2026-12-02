@@ -66,7 +66,9 @@ There are two shapes.
 
 These pictures follow one made-up task, `PAY-41` in a project called `photo-library`. The [walk-through](/start/walk-through/) has all of them in order.
 
-Each ticket runs on its own agent, in its own git worktree, on the model its category maps to. A **category** is a kind of work, like `build` or `review`. A **worktree** is a second working folder on its own branch, so agents don't disturb your files or each other.
+Each ticket runs on its own agent, on the model its category maps to. A **category** is a kind of work, like `build` or `review`.
+
+Where builds run is asked once per project, before the first build. The recommended answer is in your checkout, one at a time: each build is a branch in your checkout, on top of the last one, and what your local app sees is what is being built. The other answer is each in its own git worktree, several at once. A **worktree** is a second working folder on its own branch, so agents don't disturb your files or each other, and each branch is merged when it lands. Your answer is kept as `worktrees` in `.sidequest/board.json`. Say "use worktrees" or "stop using worktrees" to change it. Until you answer, and in a run with nobody there to ask, builds run in your checkout. A project whose builds already ran in worktrees, or whose folder has no git, isn't asked and keeps worktrees.
 
 For every ticket the same four things happen. The agent never writes the board. It hands back one result, and the main session writes it down.
 
@@ -224,10 +226,10 @@ With a step named, the playback has one more line: whether Claude would do it fo
 
 ## When checks can't run in a worktree
 
-A fresh worktree has none of your ignored files, like a local `.env`. If your checks need one, or a database that exists once, two settings in `.sidequest/board.json` cover it.
+This is only for a project that builds in worktrees. A fresh worktree has none of your ignored files, like a local `.env`. If your checks need one, or a database that exists once, two settings in `.sidequest/board.json` cover it.
 
 - **`checks`** is a few lines of plain text: what the checks need, where they can run, the command that works. Every agent gets it in its brief, so no agent has to find it out again.
-- **`worktrees: false`** makes agents work in your main checkout, one writer at a time. A ticket can then start as soon as the one it waits for has passed review. The review only reads and runs nothing there, because the next agent already holds the checkout. The agent's own check and the one check at landing are the tests.
+- **`worktrees: false`** makes agents work in your main checkout, one writer at a time, as the recommended answer does. A ticket can then start as soon as the one it waits for has passed review. The review only reads and runs nothing there, because the next agent already holds the checkout. The agent's own check and the one check at landing are the tests.
 
 `/sidequest:setup` writes these when it finds the reason. A run adds to `checks` what an agent had to find out.
 
@@ -239,7 +241,7 @@ Paths 2 and 3 end the same way.
 
 1. **Run.**
 
-   Every ticket that can start, starts. In parallel, each on its routed agent. A ticket blocked by another waits until that one has landed.
+   Every ticket that can start, starts, each on its routed agent. With worktrees they run in parallel, and a ticket blocked by another waits until that one has landed. In your checkout one build runs at a time, and a blocked ticket starts once its blocker passed review.
 
 2. **Review.**
 

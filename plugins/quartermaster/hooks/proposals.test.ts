@@ -10,6 +10,7 @@ import {
   proposalProblems,
   serializeProposal,
   settledFingerprints,
+  wasDraftedByARound,
 } from './proposals'
 import type { Proposal } from './proposals'
 import { parseRejections, serializeRejections, withRejections } from './rejections'
@@ -97,4 +98,11 @@ test('rejections round trip and a fingerprint is listed once', async () => {
 
   expect(merged).toEqual(first)
   expect(parseRejections(serializeRejections(merged))).toEqual(first)
+})
+
+test('only a proposal a round drafted counts as the round having drafted something', () => {
+  expect(wasDraftedByARound({ evidence: ['script:npm run'] })).toBe(true)
+  expect(wasDraftedByARound({ evidence: ['retire:deploy-notes'] })).toBe(false)
+  expect(wasDraftedByARound({ evidence: ['found-installed:live-rules'] })).toBe(false)
+  expect(wasDraftedByARound({ evidence: [] })).toBe(false)
 })

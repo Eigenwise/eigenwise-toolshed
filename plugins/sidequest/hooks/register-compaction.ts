@@ -5,17 +5,17 @@ import { boardLocation } from './board-session'
 import { afterCompactionLine } from './compaction-line'
 import { firstPromptLine } from './first-prompt-line'
 import { noteTurnPrompt } from './register-whose-words'
+import { afterCompaction, afterOneMoreReminder, isFrontDoorSkill, NOTHING_OWED, reminderStillOwed } from './reload-reminder'
 import { readBoard } from './store'
 import { nobodyTypedLine } from './whose-words'
 
 const firstPromptSession = atom({ plugin: 'sidequest', key: 'firstPromptSession' } as const, '')
 
-// Kept in the module, not in state. A reload between the compaction and the next prompt loses it, and then the
-// line never fires and nothing else breaks. A prompt costs two in-process calls (the stored session id and the
-// current one) and no model tokens.
-let compactedSinceLastPrompt = false
+// In state, not in the module, from the compaction itself on: after a reload the reminders go on where they were, and a
+// session that did load the skill stays quiet. A session id that is not this one counts as nothing owed.
+const skillReloadOwed = atom({ plugin: 'sidequest', key: 'skillReloadOwed' } as const, NOTHING_OWED)
 
-// Same trade as above: lost on a reload, and then the model simply is not told.
+// Kept in the module, not in state: lost on a reload, and then the model simply is not told.
 let rerouteLineForNextPrompt: string | undefined
 
 export const rememberRerouteLine = (line: string): void => {
@@ -52,27 +52,46 @@ const rememberFirstPrompt = async ($: EngineInterface): Promise<void> => {
   await update($, firstPromptSession, () => sessionId)
 }
 
-async function lineForThisBoard($: EngineInterface, compacted: boolean, firstPromptWasSeen: boolean): Promise<string | undefined> {
+// A reminder owed on a project with no ticket on its board is let go, so a board filled later does not start one.
+async function lineForThisBoard($: EngineInterface, reminderOwed: boolean, remindersGivenBefore: number, firstPromptWasSeen: boolean): Promise<string | undefined> {
   const files = await readBoard($, await boardLocation($))
-  const afterCompaction = compacted ? afterCompactionLine(files.tickets, files.stories, ticketsThisSessionTouched) : undefined
+  const afterCompaction = reminderOwed ? afterCompactionLine(files.tickets, files.stories, ticketsThisSessionTouched) : undefined
+  const sessionId = await $.session.id()
+  if (afterCompaction !== undefined) {
+    await update($, skillReloadOwed, () => afterOneMoreReminder(sessionId, remindersGivenBefore))
 
-  return afterCompaction ?? (firstPromptWasSeen ? undefined : firstPromptLine(files.tickets, files.stories, await $.clock.now()))
+    return afterCompaction
+  }
+  if (reminderOwed) await update($, skillReloadOwed, () => NOTHING_OWED)
+
+  return firstPromptWasSeen ? undefined : firstPromptLine(files.tickets, files.stories, await $.clock.now())
 }
 
 const withContextLine = (e: Frozen<PromptSubmitInput>, line: string | undefined): Frozen<PromptSubmitInput> =>
   line === undefined ? e : { ...e, context: [...(e.context ?? []), line] }
 
+async function reloadReminderOwed($: EngineInterface): Promise<{ reminderOwed: boolean; remindersGivenBefore: number }> {
+  const owed = await read($, skillReloadOwed)
+
+  return { reminderOwed: reminderStillOwed(owed, await $.session.id()), remindersGivenBefore: owed.remindersGiven }
+}
+
 // A slash command's own prompt is left alone, so the line rides the first prompt the model answers in words. A
-// compaction that finds the board empty still leaves room for the session's first-prompt line.
+// compaction that finds the board empty still leaves room for the session's first-prompt line. The reminder to load the
+// front door again comes back at every later prompt until the skill is loaded, up to a cap.
 async function withBoardLine($: EngineInterface, e: Frozen<PromptSubmitInput>): Promise<Frozen<PromptSubmitInput>> {
   if (e.command !== undefined) return e
   const firstPromptWasSeen = await firstPromptSeen($)
-  if (firstPromptWasSeen && !compactedSinceLastPrompt) return e
-  const compacted = compactedSinceLastPrompt
-  compactedSinceLastPrompt = false
+  const { reminderOwed, remindersGivenBefore } = await reloadReminderOwed($)
+  if (firstPromptWasSeen && !reminderOwed) return e
   await rememberFirstPrompt($)
 
-  return withContextLine(e, await lineForThisBoard($, compacted, firstPromptWasSeen))
+  return withContextLine(e, await lineForThisBoard($, reminderOwed, remindersGivenBefore, firstPromptWasSeen))
+}
+
+const rememberCompaction = async ($: EngineInterface): Promise<void> => {
+  const sessionId = await $.session.id()
+  await update($, skillReloadOwed, () => afterCompaction(sessionId))
 }
 
 export const registerCompactionLine = (on: On): void => {
@@ -80,9 +99,17 @@ export const registerCompactionLine = (on: On): void => {
   // that would run a second one.
   on('session.compact', async ($, e, next) => {
     const compacted = await next(e)
-    compactedSinceLastPrompt ||= replacedMainConversation(e, compacted)
+    if (replacedMainConversation(e, compacted)) await rememberCompaction($).catch(() => undefined)
 
     return compacted
+  }).catch(($, e, next) => next(e))
+
+  // `skill.prompt` names no agent and nothing on `$` says which loop loads it, so a subagent loading the front door
+  // clears the main session's reminder too.
+  on('skill.prompt', async ($, e, next) => {
+    if (isFrontDoorSkill(e)) await update($, skillReloadOwed, () => NOTHING_OWED)
+
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {

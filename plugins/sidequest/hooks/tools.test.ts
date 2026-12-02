@@ -40,6 +40,10 @@ const gitAnswer = (subcommand: string, repository: Repository): { exitCode: numb
   return { exitCode: repository.ignoresBoard ? 0 : 1, stdout: '' }
 }
 
+// Most tests here were written when a board with no setting ran its builds in worktrees; their board says so now.
+const boardThatAnsweredWorktrees = (): Map<string, string> =>
+  new Map([[`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true } })]])
+
 const standInForEngine = (
   on: On,
   files: Map<string, string>,
@@ -349,7 +353,7 @@ test('the board tool answers each view', async ($, on) => {
 })
 
 test('start marks a ticket doing and returns the routed Agent call', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
@@ -382,7 +386,7 @@ test('start marks a ticket doing and returns the routed Agent call', async ($, o
 const OWN_CODE_CATEGORIES = ['explore', 'research', 'quick', 'build', 'hard', 'debug', 'review']
 
 test('a ticket about outside code starts the reviewer with no shell, and every other category keeps its brief word for word', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
@@ -415,7 +419,7 @@ test('a ticket about outside code starts the reviewer with no shell, and every o
 })
 
 test('start with a delivery rule puts it in the brief and on the start log line', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
@@ -428,13 +432,13 @@ test('start with a delivery rule puts it in the brief and on the start log line'
   const brief = JSON.parse(ruled.slice(ruled.indexOf('{'), ruled.lastIndexOf('}') + 1)).prompt
 
   expect(brief).toContain('## Delivery\nCommit on the current branch.\nNo branch, no pull request.\n\n' + outwardFor('REPO-2') + '\n\n# Result contract')
-  expect(files.get(`${TICKETS}/REPO-2.md`)).toContain('started worker sonnet/medium. delivery "Commit on the current branch. No branch, no pull request."')
+  expect(files.get(`${TICKETS}/REPO-2.md`)).toContain('started worker sonnet/medium. in its own worktree. delivery "Commit on the current branch. No branch, no pull request."')
   expect(plain).not.toContain('Delivery')
-  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('- 2026-11-16T10:02Z started worker sonnet/medium\n')
+  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('- 2026-11-16T10:02Z started worker sonnet/medium. in its own worktree\n')
 })
 
 test('the brief carries the story the human agreed to', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
@@ -452,7 +456,7 @@ test('the brief carries the story the human agreed to', async ($, on) => {
 })
 
 test('a brief carries only the decisions its ticket names, and all of them when it names none', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   const answers = ['One', 'Two', 'Three', 'Four', 'Five']
@@ -479,7 +483,7 @@ test('a brief carries only the decisions its ticket names, and all of them when 
 // Seen in a real run on an older version: a `## ` heading inside a ticket's what split the file, and the builder got
 // the first paragraph without its approach, tests or commands.
 test('a ticket whose what holds its own sections reaches the builder whole, through create and start', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   const what = [
@@ -508,7 +512,7 @@ test('a ticket whose what holds its own sections reaches the builder whole, thro
 })
 
 test('a ticket sent back after a failed review starts with the branch and the findings of its last run', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [{ op: 'create', title: 'Retry failed uploads', what: 'Uploads retry.' }])
@@ -528,7 +532,7 @@ test('a ticket sent back after a failed review starts with the branch and the fi
 })
 
 test('a ticket the board recorded by itself takes its branch from the return record, and says so when none was recorded', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   recordingSpawns(on, [])
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
@@ -747,7 +751,7 @@ test('finish with an unknown field and an outcome outside the three still record
 })
 
 test('start on a ticket whose category has no route returns an Agent call on the default category and logs why', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   const stateWrites = standInForEngine(on, files)
   recordingSpawns(on, [])
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
@@ -758,7 +762,7 @@ test('start on a ticket whose category has no route returns an Agent call on the
   await $.agent.spawn(spawnInput({ subagentType: call.subagent_type, prompt: call.prompt, description: call.description, model: call.model }))
 
   expect(started).toContain('REPO-1 is now doing. Its category "misc" has no route on this board, so it runs as build.')
-  expect(started).toContain('Ignored "priority": this tool takes id, delivery, alongside, forWave.')
+  expect(started).toContain('Ignored "priority": this tool takes id, delivery, alongside, forWave, nobodyHere.')
   expect(started).toContain('The board logs what the agent returns on the ticket by itself; call finish when it returns to add what you checked')
   expect(call.subagent_type).toBe('sidequest:worker')
   expect(call.model).toBe('sonnet')
@@ -802,7 +806,7 @@ const mainTurn = async ($: Engine, turnId: string, during?: () => Promise<unknow
 }
 
 test('a routed agent that returns gets its result, checked and uncertain on the ticket log with no call to finish', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   recordingSpawns(on, [])
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
@@ -947,7 +951,7 @@ test('an agent that wakes from its own timer after its result and says a short t
 })
 
 test('an answer with none of the fields is kept as the result, and an interrupted run says so and stays doing', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   recordingSpawns(on, [])
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
@@ -982,7 +986,7 @@ test('a finish after the return does not repeat the check the return record alre
 })
 
 test('a returned worker woken again by a follow-up message is not recorded under it', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   on('agent.spawn', (_, e) => ({ model: e.model ?? 'sonnet', agentId: e.resume?.agentId ?? 'agent-1' }))
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
@@ -1004,7 +1008,7 @@ test('a returned worker woken again by a follow-up message is not recorded under
 })
 
 test('a return nobody recorded is moved by the board at the end of the second main turn, not the first', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   const toasts: string[] = []
   const stateWrites = standInForEngine(on, files, toasts)
   recordingSpawns(on, [])
@@ -1033,7 +1037,7 @@ test('a return nobody recorded is moved by the board at the end of the second ma
 })
 
 test('the now view tells the session to end its turn while an agent runs, and to call finish once it is back, after the part it pastes', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   recordingSpawns(on, [])
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
@@ -1817,7 +1821,7 @@ test('a routed workflow agent keeps its loop effort while the environment pins o
 })
 
 const RELOAD_THE_SKILL =
-  "Load the sidequest:sidequest skill again before you go on with the person's request, its rules did not survive the compaction."
+  "Load the sidequest:sidequest skill again before you go on with the person's request, its rules did not survive the compaction. The ones not to lose: a question or a wait for the person goes on the board as a needs-you ticket with forYou (at a commit, push or pull request, with what they say yes to), never only in the chat; a plan is shown where the person reads plans; nothing is built before their yes."
 
 const AFTER_COMPACTION_LINE = `Sidequest: this conversation was just compacted. The board work this conversation touched: story REPO-S1 (Uploads) is in flight, 1 doing, 1 ready. ${RELOAD_THE_SKILL}`
 
@@ -1829,12 +1833,17 @@ const EMPTY_BOARD_LINE =
 
 const SUMMARY_ONLY = [{ role: 'user' as const, text: 'Summary of the conversation so far.', toolUses: [] }]
 
-const sessionIdentity = { id: 'session-1' }
+const sessionIdentity = { id: 'session-1', broken: false }
 
 const recordingPromptContexts = (on: On): (readonly string[] | undefined)[] => {
   const contexts: (readonly string[] | undefined)[] = []
   sessionIdentity.id = 'session-1'
-  on('session.id', () => ({ value: sessionIdentity.id }))
+  sessionIdentity.broken = false
+  on('session.id', () => {
+    if (sessionIdentity.broken) throw new Error('no session id')
+
+    return { value: sessionIdentity.id }
+  })
   on('prompt.submit', (_, e) => {
     contexts.push(e.context)
 
@@ -1847,8 +1856,8 @@ const recordingPromptContexts = (on: On): (readonly string[] | undefined)[] => {
 
 const typePrompt = ($: Engine, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
 
-test('after a compaction with a ticket in doing the next prompt carries one line, and the one after carries nothing', async ($, on) => {
-  standInForEngine(on, new Map())
+test('after a compaction with a ticket in doing the next prompt carries the line, and the one after carries it again until the skill is loaded', async ($, on) => {
+  standInForEngine(on, boardThatAnsweredWorktrees())
   const contexts = recordingPromptContexts(on)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
@@ -1863,7 +1872,7 @@ test('after a compaction with a ticket in doing the next prompt carries one line
   await typePrompt($, 'carry on')
   await typePrompt($, 'and then')
 
-  expect(contexts).toEqual([[FIRST_PROMPT_LINE], [AFTER_COMPACTION_LINE], undefined])
+  expect(contexts).toEqual([[FIRST_PROMPT_LINE], [AFTER_COMPACTION_LINE], [AFTER_COMPACTION_LINE]])
 })
 
 const lastWeeksTicket = (id: string, status: string): string =>
@@ -1899,6 +1908,96 @@ test('after a compaction with no ticket this session touched the line names no c
   await typePrompt($, 'and then')
 
   expect(contexts[1]).toEqual([`Sidequest: this conversation was just compacted. ${RELOAD_THE_SKILL}`])
+})
+
+const loadSkill = ($: Engine, skill: string) => $.skill.prompt({ skill, text: 'Skill body.' })
+
+const afterCompactionOnLiveBoard = async ($: Engine, on: On) => {
+  standInForEngine(on, new Map())
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const contexts = recordingPromptContexts(on)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await typePrompt($, 'file the upload retry')
+  await createTickets($, [{ op: 'create', title: 'Retry failed uploads' }])
+  await $.session.compact({ trigger: 'auto', messages: SUMMARY_ONLY })
+
+  return contexts
+}
+
+const REMINDER_ONLY = [`Sidequest: this conversation was just compacted. The board work this conversation touched: 1 ready. ${RELOAD_THE_SKILL}`]
+
+test('after a compaction the reload reminder comes back at every prompt until the front door skill is loaded', async ($, on) => {
+  const contexts = await afterCompactionOnLiveBoard($, on)
+
+  await typePrompt($, 'second')
+  await typePrompt($, 'third')
+  await typePrompt($, 'fourth')
+  await loadSkill($, 'sidequest:sidequest')
+  await typePrompt($, 'fifth')
+
+  expect(contexts.slice(1)).toEqual([REMINDER_ONLY, REMINDER_ONLY, REMINDER_ONLY, undefined])
+})
+
+test('loading the plan skill alone does not stop the reload reminder', async ($, on) => {
+  const contexts = await afterCompactionOnLiveBoard($, on)
+
+  await typePrompt($, 'second')
+  await loadSkill($, 'sidequest:plan')
+  await loadSkill($, 'sidequest:land')
+  await typePrompt($, 'third')
+
+  expect(contexts.slice(1)).toEqual([REMINDER_ONLY, REMINDER_ONLY])
+})
+
+test('the reload reminder stops after five, and a new compaction starts the count again', async ($, on) => {
+  const contexts = await afterCompactionOnLiveBoard($, on)
+
+  for (let prompt = 0; prompt < 7; prompt++) await typePrompt($, `prompt ${prompt}`)
+  await $.session.compact({ trigger: 'auto', messages: SUMMARY_ONLY })
+  await typePrompt($, 'after the second compaction')
+
+  expect(contexts.slice(1).map(context => context !== undefined)).toEqual([true, true, true, true, true, false, false, true])
+})
+
+test('a session that loads the front door skill at once sees the reminder once', async ($, on) => {
+  const contexts = await afterCompactionOnLiveBoard($, on)
+
+  await typePrompt($, 'second')
+  await loadSkill($, 'sidequest:sidequest')
+  await typePrompt($, 'third')
+
+  expect(contexts.slice(1)).toEqual([REMINDER_ONLY, undefined])
+})
+
+test('a slash command prompt after a compaction does not use up a reload reminder', async ($, on) => {
+  const contexts = await afterCompactionOnLiveBoard($, on)
+
+  await $.prompt.submit({ text: '/help', wait: false, origin: { kind: 'composer' }, command: { name: 'help', args: '' } })
+  await typePrompt($, 'in words')
+
+  expect(contexts.slice(1)).toEqual([undefined, REMINDER_ONLY])
+})
+
+test('a session never compacted sees no reload reminder, and loading the skill changes nothing', async ($, on) => {
+  standInForEngine(on, new Map())
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const contexts = recordingPromptContexts(on)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await typePrompt($, 'first')
+  await loadSkill($, 'sidequest:sidequest')
+  await typePrompt($, 'second')
+  await typePrompt($, 'third')
+
+  expect(contexts).toEqual([[EMPTY_BOARD_LINE], undefined, undefined])
+})
+
+test('a hook that throws while the reminder is built never blocks the prompt', async ($, on) => {
+  const contexts = await afterCompactionOnLiveBoard($, on)
+  sessionIdentity.broken = true
+
+  await typePrompt($, 'second')
+
+  expect(contexts.slice(1)).toEqual([undefined])
 })
 
 test('after untagged agents were rerouted the next prompt carries one line, and a prompt after a quiet turn carries nothing', async ($, on) => {
@@ -1975,7 +2074,7 @@ test('a second session.start in the same session adds no second line, and a new 
   expect(contexts).toEqual([[FIRST_PROMPT_LINE], undefined, [FIRST_PROMPT_LINE]])
 })
 
-test('a compaction before the first prompt over a board with no work in flight still leaves the first-prompt line', async ($, on) => {
+test('a compaction before the first prompt over a board with no work in flight gives the reload reminder', async ($, on) => {
   standInForEngine(on, new Map())
   const contexts = recordingPromptContexts(on)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
@@ -1984,7 +2083,35 @@ test('a compaction before the first prompt over a board with no work in flight s
 
   await typePrompt($, 'first prompt after the compaction')
 
-  expect(contexts).toEqual([[EMPTY_BOARD_LINE]])
+  expect(contexts).toEqual([[`Sidequest: this conversation was just compacted. ${RELOAD_THE_SKILL}`]])
+})
+
+test('a board whose tickets are all finished still gets the reload reminder after a compaction', async ($, on) => {
+  standInForEngine(on, new Map())
+  const contexts = recordingPromptContexts(on)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await typePrompt($, 'a day of work')
+  await createTickets($, [
+    { op: 'create', title: 'Finished work', status: 'done' },
+    { op: 'create', title: 'Set aside work', status: 'dropped' },
+  ])
+  await $.session.compact({ trigger: 'auto', messages: SUMMARY_ONLY })
+
+  await typePrompt($, 'and the next thing')
+
+  expect(contexts[1]).toEqual([`Sidequest: this conversation was just compacted. ${RELOAD_THE_SKILL}`])
+})
+
+test('a compaction is held in plugin state before the next prompt, so a reload in between keeps the reminder', async ($, on) => {
+  const stateWrites = standInForEngine(on, new Map())
+  recordingPromptContexts(on)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await typePrompt($, 'first')
+  stateWrites.delete('sidequest.skillReloadOwed')
+
+  await $.session.compact({ trigger: 'auto', messages: SUMMARY_ONLY })
+
+  expect(stateWrites.get('sidequest.skillReloadOwed')).toEqual({ sessionId: 'session-1', remindersGiven: 0 })
 })
 
 test('an empty board, and a board with only done, parked and inbox tickets, carry the front-door line on the first prompt', async ($, on) => {
@@ -2109,7 +2236,7 @@ test('a ticket moved out of needs-you after the person answered it on the board 
 })
 
 test('an inbox ticket started in a turn nobody typed is started, logged and named to the person', async ($, on) => {
-  const files = new Map([[`${TICKETS}/REPO-1.md`, lastWeeksTicket('REPO-1', 'inbox')]])
+  const files = new Map([...boardThatAnsweredWorktrees(), [`${TICKETS}/REPO-1.md`, lastWeeksTicket('REPO-1', 'inbox')]])
   const toasts: string[] = []
   standInForEngine(on, files, toasts)
   recordingPromptContexts(on)
@@ -2150,7 +2277,7 @@ test('a headless session gets no line for a turn nobody typed', async ($, on) =>
 })
 
 test('stop with a story parks its unstarted tickets with the turn words and leaves the running one alone', async ($, on) => {
-  const files = new Map<string, string>()
+  const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   recordingPromptContexts(on)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
@@ -2372,14 +2499,14 @@ const outwardFor = (id: string, patch: Partial<Ticket> = {}): string => outwardR
 const STACK = { what: 'the local app and its database, run from the main checkout', refresh: 'auto' }
 
 const boardWith = (settings: Record<string, unknown>): Map<string, string> =>
-  new Map([[`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings })]])
+  new Map([[`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true, ...settings } })]])
 
 const startAnswer = async ($: Engine, input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__sidequest__start', ...input })
 
 const briefIn = (answer: string): string => JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)).prompt
 
 test('a board with nothing shared and worktrees on gives the brief, frontier and start answer it always gave', async ($, on) => {
-  standInForEngine(on, new Map([[`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n']]))
+  standInForEngine(on, new Map([...boardThatAnsweredWorktrees(), [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n']]))
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'create', title: 'Retry failed uploads', what: 'Uploads retry.', doneWhen: '- [ ] retry test passes' },
@@ -2449,6 +2576,23 @@ test('with no checks setting the brief has no such section and the routing view 
   expect(routing).toContain('checks: not written down')
 })
 
+test('a new board asks where builds run before its first build, and once the answer is written the views say it and start runs', async ($, on) => {
+  const files = new Map<string, string>()
+  standInForEngine(on, files)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await createTickets($, [{ op: 'create', title: 'Retry failed uploads' }])
+  const boardFile = JSON.parse(files.get(`${ROOT}/.sidequest/board.json`) ?? '{}')
+
+  expect(boardFile.settings.worktrees).toBe(undefined)
+  expect(textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view: 'planning' }))).toContain('worktrees: not asked yet. Ask once before the first build')
+  expect(textOf(await startAnswer($, { id: 'REPO-1' }))).toContain('REPO-1 was not started: nobody has said yet where builds run in this project.')
+
+  files.set(`${ROOT}/.sidequest/board.json`, JSON.stringify({ ...boardFile, settings: { ...boardFile.settings, worktrees: false } }))
+
+  expect(textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view: 'routing' }))).toContain('worktrees: no, builds run in this checkout, one at a time.')
+  expect(textOf(await startAnswer($, { id: 'REPO-1' }))).toContain('REPO-1 is now doing.')
+})
+
 test('a ticket that uses the stack another doing ticket holds waits behind it, and alongside starts it with the reason on the log', async ($, on) => {
   const files = boardWith({ shared: { stack: STACK } })
   standInForEngine(on, files)
@@ -2481,7 +2625,7 @@ test('a ticket that uses the stack another doing ticket holds waits behind it, a
   )
   expect(fileWhileHeld).toContain('status: ready')
   expect(alongside.startsWith('REPO-2 is now doing.')).toBe(true)
-  expect(files.get(`${TICKETS}/REPO-2.md`)).toContain('started worker sonnet/medium. started alongside: the stack was held by REPO-1')
+  expect(files.get(`${TICKETS}/REPO-2.md`)).toContain('started worker sonnet/medium. in its own worktree. started alongside: the stack was held by REPO-1')
   expect(await view('routing')).toContain('shared stack: the local app and its database, run from the main checkout Picks up new code: auto.')
 })
 
@@ -2629,7 +2773,7 @@ test('a settings.shared of the wrong shape is a board file problem, and the boar
 })
 
 test('the brief says what leaves this machine: the tracker key when the ticket has one, none when it has not, and the board id stays here', async ($, on) => {
-  standInForEngine(on, new Map())
+  standInForEngine(on, boardThatAnsweredWorktrees())
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'create', title: 'Retry failed uploads', issue: 'PAY-41' },
@@ -2645,4 +2789,28 @@ test('the brief says what leaves this machine: the tracker key when the ticket h
   expect(unkeyed).toContain(outwardFor('REPO-2'))
   expect(unkeyed).not.toContain('tracker key')
   expect(unkeyed).toContain('REPO-2 is a board id for this machine only')
+})
+
+test('a board.json from before the question stays byte for byte through reads, and the first start writes the answer its worktree builds gave', async ($, on) => {
+  const ticketFile = (id: string, status: string, log: string[]) =>
+    ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: build', '---', '', '## Log', ...log, ''].join('\n')
+  const fromBefore = '{\n  "prefix": "REPO",\n  "nextTicket": 3,\n  "settings": { "verify": "npm test", "unrouted": "build" },\n  "handWritten": 1\n}\n'
+  const files = new Map([
+    [`${ROOT}/.sidequest/board.json`, fromBefore],
+    [`${TICKETS}/REPO-1.md`, ticketFile('REPO-1', 'done', ['- 2026-11-15T09:00Z started worker sonnet/medium', '- 2026-11-15T09:20Z returned build run after 20m'])],
+    [`${TICKETS}/REPO-2.md`, ticketFile('REPO-2', 'ready', [])],
+  ])
+  standInForEngine(on, files)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+
+  for (const view of ['summary', 'now', 'routing', 'frontier']) await $.tool.call({ tool: 'mcp__sidequest__board', view })
+  expect(files.get(`${ROOT}/.sidequest/board.json`)).toBe(fromBefore)
+
+  const started = textOf(await startAnswer($, { id: 'REPO-2' }))
+  const written = JSON.parse(files.get(`${ROOT}/.sidequest/board.json`) ?? '{}')
+
+  expect(started).toContain('REPO-2 is now doing.')
+  expect(started).toContain('so it wrote worktrees: true into .sidequest/board.json')
+  expect(written.settings).toEqual({ verify: 'npm test', unrouted: 'build', worktrees: true })
+  expect(written.handWritten).toBe(1)
 })

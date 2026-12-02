@@ -9,6 +9,9 @@ import { bandLine, boardCards, piecesWaitingOnYou } from './board-view'
 import { boardPaneLines, paneLinesAsText } from './pane-sections'
 import type { PaneContent, PaneLine } from './pane-sections'
 
+// Written when a board with no setting ran its builds in worktrees; such a board now says so.
+const BOARD_WITH_WORKTREES = { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_BOARD_CONFIG.settings, worktrees: true } }
+
 const STAMP = '2026-11-16T09:56Z'
 const NOW = Date.parse('2026-11-16T10:02:00Z')
 
@@ -48,7 +51,7 @@ const THREE_PIECES: Ticket[] = [
 const TOUCHED = new Set(['LA-6', 'LA-8'])
 
 const cardsOf = (tickets: readonly Ticket[], stories: readonly Story[], touched: ReadonlySet<string> = TOUCHED): BoardCard[] =>
-  boardCards(tickets, DEFAULT_BOARD_CONFIG, NO_INTERRUPTED_WORK, { stories, checkedOutBranch: 'main', touched })
+  boardCards(tickets, BOARD_WITH_WORKTREES, NO_INTERRUPTED_WORK, { stories, checkedOutBranch: 'main', touched })
 
 const contentOf = (cards: readonly BoardCard[], touched: ReadonlySet<string> = TOUCHED): PaneContent => ({
   cards,
@@ -105,7 +108,7 @@ const ONE_STORY_TOUCHED = new Set(['LA-1'])
 
 test('a board with one story draws its pane and its band as before, with the tracker key leading each handle', () => {
   const cards = cardsOf(ONE_STORY, STORIES.slice(0, 1), ONE_STORY_TOUCHED)
-  const cardsAsBefore = boardCards(ONE_STORY, DEFAULT_BOARD_CONFIG)
+  const cardsAsBefore = boardCards(ONE_STORY, BOARD_WITH_WORKTREES)
   const pane = paneLinesAsText(boardPaneLines({ ...contentOf(cards, ONE_STORY_TOUCHED), running: [] }))
 
   // Only the story's progress bar is new: with no story behind the tickets there is no plan to measure.

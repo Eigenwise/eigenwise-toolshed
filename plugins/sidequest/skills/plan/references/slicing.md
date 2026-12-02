@@ -11,7 +11,7 @@ Work that comes from an issue tracker carries the issue key at the start of the 
 For every ticket:
 
 - `title`, and a `What` in behaviour from the user's side, then the approach the human agreed to, as the playback showed it: the signatures or shapes that change, the files or areas, the tests by name. The agent that builds it sees only this ticket and its story's destination and decisions. Never line numbers: they go stale before the ticket runs.
-- `uses`: only when the whole run needs something that exists once (a reproduction against the running app, a migration, a load test), the names from `settings.shared`. A build ticket usually has none: it edits in its worktree and is proven after landing, so building runs in parallel and only the proof takes turns.
+- `uses`: only when the whole run needs something that exists once (a reproduction against the running app, a migration, a load test), the names from `settings.shared`. A build ticket usually has none: it edits and is proven after landing, so only the proof takes turns.
 - `blockedBy`: only the tickets that truly gate it.
 - `kind`: `build`, `decision`, `research` or `review`.
 - `mode`: `afk` when an agent can finish it alone, `hitl` when it needs the human (a judgement, an account, a look and feel).
@@ -21,11 +21,11 @@ For every ticket:
 
 ## Checks and shared things
 
-Read `settings.checks` first (`mcp__sidequest__board` view `routing`). A ticket whose `Done when` runs in a shared thing lists it under `uses`. When it says `not written down` and the checks need something a worktree lacks, say so in the plan and offer `settings.worktrees` false there, not after workers fail. A worktree you add by hand to find that out goes with `node "${CLAUDE_PLUGIN_ROOT}/scripts/worktrees.mjs" --remove-safe --worktree=<folder>`, never a plain `git worktree remove`: on Windows that deletes the main checkout's files behind a link.
+Read `settings.checks` first (`mcp__sidequest__board` view `routing`). A ticket whose `Done when` runs in a shared thing lists it under `uses`. Only on a board that builds in worktrees, when it says `not written down` and the checks need something a worktree lacks, say so in the plan and offer `worktrees` false there; a worktree you add there by hand to find that out goes with `node "${CLAUDE_PLUGIN_ROOT}/scripts/worktrees.mjs" --remove-safe --worktree=<folder>`, never a plain `git worktree remove`: on Windows that deletes the main checkout's files behind a link.
 
 ## How it gets delivered
 
-Asked once per story, in the last round of questions; when an earlier story file recorded an answer, recommend that one. Record the answer as a decision.
+Asked once per story, in the last round of questions; when an earlier story file recorded an answer, recommend that one. Record the answer as a decision. When the `planning` view's `worktrees` line says not asked yet, ask it in the same round, in its words.
 
 - **In checkpoints**: thin slices they look at as each one lands. Propose the slices that fit this work, for example the screens and the flow on dummy data first, the real logic once they approve that.
 - **All at once**: build the whole thing, they look at the finished result.
@@ -33,7 +33,7 @@ Asked once per story, in the last round of questions; when an earlier story file
 
 ## Checkpoints
 
-When the human chose delivery in checkpoints, each checkpoint is a ticket of its own: `kind: review`, `mode: hitl`, titled for what they will look at ("Look at the upload flow on dummy data"). It is blocked by the tickets of its slice, and the first tickets of the next slice are blocked by it. So the work stops there by itself, and nothing after it starts until they have looked.
+When the human chose delivery in checkpoints, each checkpoint is a ticket of its own: `kind: review`, `mode: hitl`, titled for what they will look at ("Look at the upload flow on dummy data"). It is blocked by the tickets of its slice, and the first tickets of the next slice are blocked by it.
 
 Its `What` says what they will see and how to see it. Its `Done when` is their yes.
 
@@ -43,7 +43,7 @@ Slice so that what comes before a checkpoint is worth looking at alone. For work
 
 An empty project has no code to read: scouts research how this kind of thing is usually built and which stacks are realistic for it. Its first ticket is a **walking skeleton**: the thinnest thing that builds, starts and passes one real check from end to end, in the stack the human chose. No features. Its `Done when` is that check. Everything else is blocked by it.
 
-- If the repository has no commit yet, commit what exists first (`git commit --allow-empty` when nothing does), so agents have a commit to branch from. A folder that only became a repository in this session cannot run worktree agents until the session restarts.
+- If the repository has no commit yet, commit what exists first (`git commit --allow-empty` when nothing does), so agents have a commit to branch from. On a board that builds in worktrees, a folder that only became a repository in this session cannot run their agents until the session restarts.
 - Say in the playback that the skeleton's check becomes the board's verify command. Once it passes, write it into `settings.verify` in `.sidequest/board.json` yourself: the plan's yes covers it.
 
 ## Play them back

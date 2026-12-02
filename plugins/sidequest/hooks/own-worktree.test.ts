@@ -62,7 +62,7 @@ const standInForEngine = (on: On, files: Map<string, string>, isRepository: bool
 
 const folderWithTwoRepositories = (): Map<string, string> =>
   new Map([
-    [`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, prefix: 'PL', nextTicket: 1, nextStory: 1 })],
+    [`${ROOT}/.sidequest/board.json`, JSON.stringify({ version: 1, prefix: 'PL', nextTicket: 1, nextStory: 1, settings: { worktrees: true } })],
     [`${ROOT}/photo-app/.git/HEAD`, 'ref: refs/heads/main'],
     [`${ROOT}/photo-api/.git`, 'gitdir: elsewhere'],
     [`${ROOT}/notes/todo.md`, 'nothing'],

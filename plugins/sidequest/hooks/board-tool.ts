@@ -18,6 +18,7 @@ import { interruptedLabel, interruptedSummaryLines, NO_INTERRUPTED_WORK } from '
 import type { InterruptedWork } from './interrupted-work'
 import type { StoriesAndCheckout } from './pieces-of-work'
 import { heldThingsFor, waitsForWords } from './shared-things'
+import { boardForWhereBuildsRun, whereBuildsRunLine } from './where-builds-run'
 import type { BoardFiles } from './store'
 import { statusCountsInWords } from './status-words'
 import { countBeingChecked, summarize } from './summary'
@@ -224,26 +225,26 @@ const listAnswer = (files: BoardFiles, input: JsonRecord, interrupted: Interrupt
 }
 
 // The handle leads only when it says more than the id, so a plain ticket still reads as its file.
-const ticketViewText = (ticket: Ticket, boardFolder: string | undefined): string => {
+const ticketViewText = (ticket: Ticket, boardFolder: string | undefined, now: number): string => {
   const handle = ticketHandle(ticket)
 
-  const lead = [...(handle === ticket.id ? [] : [handle]), ...wholeReportLines(ticket, boardFolder)]
+  const lead = [...(handle === ticket.id ? [] : [handle]), ...wholeReportLines(ticket, boardFolder, now)]
 
   return [...lead, serializeTicket(ticket)].join('\n')
 }
 
-const fileTextOf = (files: BoardFiles, id: string | undefined): string | undefined => {
+const fileTextOf = (files: BoardFiles, id: string | undefined, now: number): string | undefined => {
   const ticket = files.tickets.find(candidate => candidate.id === id)
   const story = files.stories.find(candidate => candidate.id === id)
 
-  return ticket ? ticketViewText(ticket, files.folderRead) : story && serializeStory(story)
+  return ticket ? ticketViewText(ticket, files.folderRead, now) : story && serializeStory(story)
 }
 
 const NO_ID_NOTE = '\nNo id was given, so this is the ticket list.'
 
-const ticketAnswer = (files: BoardFiles, id: string | undefined, interrupted: InterruptedWork): ToolAnswer => {
+const ticketAnswer = (files: BoardFiles, id: string | undefined, interrupted: InterruptedWork, now: number): ToolAnswer => {
   if (id === undefined) return withNote(ticketListAnswer(files, undefined, interrupted), NO_ID_NOTE)
-  const text = fileTextOf(files, id)
+  const text = fileTextOf(files, id, now)
 
   if (text !== undefined) return { text }
 
@@ -268,7 +269,7 @@ const diagramAnswer = (files: BoardFiles, id: string | undefined): ToolAnswer =>
 
 const routingText = (files: BoardFiles): string => {
   const { categories, tiers, settings } = files.config
-  const { shared, checks, beforeBuilding, pullRequestDiagram, showPlansIn, ...plainSettings } = settings
+  const { shared, checks, beforeBuilding, pullRequestDiagram, showPlansIn, worktrees, ...plainSettings } = settings
   const lines = Object.entries(categories).map(([name, category]) => {
     const tier = tiers[category.tier]
     const route = tier ? `${tier.model}/${tier.effort}` : 'no such tier'
@@ -276,7 +277,7 @@ const routingText = (files: BoardFiles): string => {
     return `${name}: ${category.role}, tier ${category.tier}, ${route}. ${category.description}`
   })
 
-  return withProblems(files, [...lines, `settings: ${JSON.stringify(plainSettings)}`, `checks: ${checks === undefined ? 'not written down' : oneLine(checks)}`, ...beforeBuildingLines(beforeBuilding), pullRequestDiagramLine(pullRequestDiagram), planPlaceLine(files), ...sharedLines(shared)].join('\n'))
+  return withProblems(files, [...lines, `settings: ${JSON.stringify(plainSettings)}`, whereBuildsRunLine(boardForWhereBuildsRun(files)), `checks: ${checks === undefined ? 'not written down' : oneLine(checks)}`, ...beforeBuildingLines(beforeBuilding), pullRequestDiagramLine(pullRequestDiagram), planPlaceLine(files), ...sharedLines(shared)].join('\n'))
 }
 
 const textOfAnswer = (answer: ToolAnswer): string => ('text' in answer ? answer.text : answer.refusal)
@@ -331,7 +332,7 @@ const VIEW_ANSWERS: Record<BoardView, ViewAnswer> = {
   closing: (files, input, stamp, interrupted, team, changes) => ({ text: closingReportText(files.tickets, changes, interrupted, storiesAndCheckoutOf(files)) }),
   frontier: files => ({ text: frontierText(openWorkOf(files)) }),
   list: (files, input, stamp, interrupted, team, changes, noAgentHere) => listAnswer(files, input, noAgentHere),
-  ticket: (files, input, stamp, interrupted, team, changes, noAgentHere) => ticketAnswer(files, textOf(input, 'id'), noAgentHere),
+  ticket: (files, input, stamp, interrupted, team, changes, noAgentHere) => ticketAnswer(files, textOf(input, 'id'), noAgentHere, Date.parse(stamp)),
   routing: files => ({ text: routingText(files) }),
   planning: (files, input, stamp, interrupted, team, changes, noAgentHere) => ({ text: planningText(files, noAgentHere) }),
   diagram: (files, input) => diagramAnswer(files, textOf(input, 'id')),

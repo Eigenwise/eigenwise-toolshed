@@ -181,6 +181,10 @@
         "what": "Moves a local branch to a landing's verified result, only as a fast-forward and only while the branch is still at the head the landing started from. `--branch=<branch> --seen=<sha> --result=<sha>`, both as full commit ids. When the branch moved, it changes nothing, prints both heads and the commits that arrived, and exits 1. When git or a checkout stops it with the branch where it was (a held lock, a merge or rebase in progress, a folder that is gone), it changes nothing, says why and exits 3. The last line is JSON with the outcome."
       },
       {
+        "file": "scripts/board-files.mjs",
+        "what": "Two jobs in a board's `.sidequest/` folder. `remove-working <path>...` takes away briefs and stored reports of finished tickets, and nothing else; the session start calls it. `others [<board folder>] [--remove]` prints one line naming what is there that the board did not write, with count and size, and removes it only with `--remove`."
+      },
+      {
         "file": "scripts/boards.mjs",
         "what": "Lists the boards on this machine with counts and last change. Removes one only with `--remove=<project folder>`."
       },

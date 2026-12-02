@@ -171,7 +171,7 @@ const dueRoundOf = async (persons: readonly boolean[]) => {
   const memory = new SessionMemory(files, '/repo', HOME_EVENTS, [], 'now')
   await memory.load(NOW)
 
-  return (await memory.offerInSight(NOW, { latersInARow: 0 })).round
+  return (await memory.offerInSight(NOW, { latersInARow: 0 }, `${HOME_EVENTS}/impressions.jsonl`)).round
 }
 
 test('sessions nobody typed in make no round due, however many turns and denials they had', async () => {
@@ -183,15 +183,16 @@ test('sessions the person typed in make a round due, and a quiet one among them 
 })
 
 test('the friction of a session counts from the turn the person first typed in, the earlier friction with it', async () => {
-  const memory = new SessionMemory(listingDisk({}).files, '/repo', HOME_EVENTS, [], 'now')
+  const memory = new SessionMemory(listingDisk(sessionsOnDisk([true, true, true])).files, '/repo', HOME_EVENTS, [], 'now')
+  await memory.load(NOW)
   const denial = (): SensedEvent => ({ kind: 'denial', at: '2026-11-16T09:00:00.000Z', tool: 'Bash', target: 'gh pr' })
   const turn = (person: boolean): SensedEvent => ({ kind: 'turn', at: '2026-11-16T09:01:00.000Z', durationMs: 1, toolCount: 0, person })
-  const dueRound = async () => (await memory.offerInSight(NOW, { latersInARow: 0 })).round
+  const dueRound = async () => (await memory.offerInSight(NOW, { latersInARow: 0 }, `${HOME_EVENTS}/impressions.jsonl`)).round
 
   await memory.flush([...Array.from({ length: 6 }, denial), turn(false)], NOW)
   const beforePerson = await dueRound()
   await memory.flush([turn(true)], NOW)
 
   expect(beforePerson).toBeUndefined()
-  expect((await dueRound())?.friction).toBe(6)
+  expect((await dueRound())?.friction).toBe(12)
 })

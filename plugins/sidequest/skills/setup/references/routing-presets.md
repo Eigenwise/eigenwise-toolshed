@@ -46,7 +46,7 @@ With a board file, change only the tiers the preset names and keep every other k
     "review":   { "tier": "deep",     "role": "scout",  "description": "Independent review of finished work." },
     "outside-code": { "tier": "deep", "role": "outside-code-reviewer", "description": "Security pass before code runs that comes from outside the team, or touches dependencies, build, install or CI." }
   },
-  "settings": { "verify": "", "planReviewPasses": 1, "worktrees": true, "unrouted": "build" }
+  "settings": { "verify": "", "planReviewPasses": 1, "unrouted": "build" }
 }
 ```
 

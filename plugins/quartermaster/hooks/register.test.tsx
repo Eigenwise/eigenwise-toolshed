@@ -34,6 +34,9 @@ let testClock: MockClock | undefined
 
 let sessionEnvironment: Record<string, string> = { HOME: '/home' }
 
+// What the host answers for the conversation's id, set here so the machine's own session id never reaches a test.
+let conversationId = 'conversation-1'
+
 /** An in-memory disk beneath the plugin, standing in for the engine's `$.fs`. */
 const fakeDisk = (on: On): Map<string, string> => {
   const files = new Map<string, string>()
@@ -60,6 +63,7 @@ const startSession = async (
 ): Promise<Map<string, string>> => {
   refusedWritePrefix = undefined
   drawnSurfaces = ['terminal']
+  conversationId = 'conversation-1'
   statuses.length = 0
   publishedState.clear()
   publishedKeys.length = 0
@@ -78,6 +82,7 @@ const startSession = async (
     return next(e)
   })
   on('session.cwd', () => ({ value: '/repo' }))
+  on('session.id', () => ({ value: conversationId }))
   on('session.surfaces', () => ({ value: drawnSurfaces }))
   on('agent.list', () => ({ value: [] }))
   on('command.register', () => ({ value: { command: 'quartermaster' } }))
@@ -172,7 +177,7 @@ test('a skill nobody used is drafted at session start by code, as a skillOverrid
   expect(drafted).toContain('## Undo')
   expect(files.has('/repo/.claude/settings.local.json')).toBe(false)
   expect(ran).toEqual([])
-  expect(statuses[statuses.length - 1]).toBe('Quartermaster: 1 to review: Retire unused: deploy-notes (/quartermaster)')
+  expect(statuses[statuses.length - 1]).toBe('1 change waits for your yes (/quartermaster)')
 })
 
 test('a skill unused over fewer than ten sessions is not judged, so nothing is drafted', async ($, on) => {
@@ -346,6 +351,7 @@ test('the proposal tool creates, approves, records a change and rolls it back', 
   })
   expect(textOf(created)).toBe('P-0001 created, status draft.')
   expect(textOf(await call({ operation: 'decide', id: 'P-0001', decision: 'approve' }))).toBe('P-0001 approved, status accepted.')
+  expect(files.get('/repo/.claude/quartermaster/proposals/P-0001.md')).toContain('answered: 2026-11-16')
 
   const recorded = await call({ operation: 'record-change', id: 'P-0001', files: ['package.json', 'scripts/test.sh'] })
   expect(textOf(recorded)).toBe('C-0001 saved 2 files as they are now. Make the change, then update P-0001 to applied.')
@@ -572,7 +578,7 @@ test('a command the person types is written whole with its secret masked, where 
   await endTurn($)
 
   const typed = writtenEvents(files).filter(event => event.kind === 'shell-command')
-  expect(typed).toEqual([{ kind: 'shell-command', at: '2026-11-16T10:00:00.000Z', session: NOW.toString(36), source: 'typed', command: 'npm run build -- --watch --token=<masked>' }])
+  expect(typed).toEqual([{ kind: 'shell-command', at: '2026-11-16T10:00:00.000Z', session: 'conversation-1', source: 'typed', command: 'npm run build -- --watch --token=<masked>' }])
   expect((files.get(EVENTS_FILE) ?? '').includes('abc123secret')).toBe(false)
   const evidence = textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence' }))
   expect(evidence).toContain('Typed by hand: npm run 1')
@@ -690,6 +696,7 @@ test('every operation of both tools answers with a result the host accepts', asy
     await proposal({ operation: 'rollback', id: 'P-0001' }),
     await proposal({ operation: 'round-later' }),
     await proposal({ operation: 'round-started' }),
+    await proposal({ operation: 'round-offers', choice: 'off' }),
     await proposal({ operation: 'show-insights' }),
     await proposal({ operation: 'show-in' }),
   ]
@@ -990,15 +997,23 @@ const turnLines = (day: string, count: number): string =>
   Array.from({ length: count }, () => `${JSON.stringify({ kind: 'turn', at: `${day}T09:00:00.000Z`, durationMs: 1000, toolCount: 0 })}\n`).join('')
 
 /** `count` earlier sessions with two turns each: sessions a person worked in. */
-const seedWorkedSessions = (count: number) => (files: Map<string, string>): void => {
+const seedWorkedSessions = (count: number, blocked = 6) => (files: Map<string, string>): void => {
   for (let session = 0; session < count; session += 1) files.set(`${HOME_EVENTS}/2026-11-1${session % 6}.w${session}.jsonl`, turnLines(`2026-11-1${session % 6}`, 2))
+  const firstFile = `${HOME_EVENTS}/2026-11-10.w0.jsonl`
+  const blockedLines = Array.from({ length: blocked }, (_, index) => `${JSON.stringify({ kind: 'denial', at: '2026-11-10T09:01:00.000Z', tool: 'Bash', target: `gh ${index}` })}
+`).join('')
+  if (count > 0) files.set(firstFile, (files.get(firstFile) ?? '') + blockedLines)
 }
 
+const ON_A_NO =
+  "On a no, record it with the proposal tool's round-later, which backs the offer off. If they ask never to be offered anything in this project, record it with round-offers and choice off; if they ask for offers again, choice on. If they say nothing about it, record nothing."
+
 const DUE_LINE =
-  'Quartermaster: an improvement round is due in this project: 4 sessions worked in and 0 friction events in the last 30 days, with no round on record (friction is permission denials, corrections and interrupts), and nothing was analysed yet. ' +
+  'Quartermaster: an improvement round is due in this project because there is something to work on: 6 blocked commands in the last 30 days, with no round on record, over 4 sessions worked in, and nothing was analysed yet. ' +
   'The person is shown the round with Run the round and Later at the pause (a note pointing at /quartermaster where no row can be placed) and in /quartermaster, so do not ask about it in words. ' +
   'Act only when they answer in words or bring it up: on a yes, run /quartermaster:resupply for the round. ' +
-  "On a no, record it with the proposal tool's round-later, which backs the offer off. If they say nothing about it, record nothing."
+  ON_A_NO
+
 
 test('a round that is due is told beside the first prompt only, once per session, and records the offer in the project', async ($, on) => {
   const contexts: (readonly string[] | undefined)[] = []
@@ -1009,7 +1024,7 @@ test('a round that is due is told beside the first prompt only, once per session
   await typePrompt($, 'and then')
 
   expect(contexts).toEqual([undefined, [DUE_LINE], undefined])
-  expect(JSON.parse(files.get(ROUND_RECORD) ?? '{}')).toEqual({ latersInARow: 0, lastOfferAt: '2026-11-16T10:00:00.000Z', lastOfferSession: NOW.toString(36), unansweredOffers: 1 })
+  expect(JSON.parse(files.get(ROUND_RECORD) ?? '{}')).toEqual({ latersInARow: 0, lastOfferAt: '2026-11-16T10:00:00.000Z', unansweredOffers: 1 })
   expect(files.get('/repo/.claude/quartermaster/.gitignore')).toContain('*')
 })
 
@@ -1052,6 +1067,48 @@ test('a round told in one session is not told in another within a day, and is to
   await typePrompt($, 'a day later')
 
   expect(contexts).toEqual([[DUE_LINE], undefined, [DUE_LINE]])
+})
+
+test('a reload of the conversation that told the round does not tell it again that day', async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  const files = await startSession($, on, recordingContexts(contexts), seedWorkedSessions(4))
+  await typePrompt($, 'what is next')
+  await restartSession($)
+  await typePrompt($, 'after the reload')
+
+  expect(contexts).toEqual([[DUE_LINE], undefined])
+  expect(JSON.parse(files.get(ROUND_RECORD) ?? '{}').unansweredOffers).toBe(1)
+})
+
+const workedTurns = async ($: Engine, prompt: string) => {
+  await typePrompt($, prompt)
+  await endTurn($)
+  await endTurn($)
+}
+
+const roundOf = (offer: unknown): unknown => (typeof offer === 'object' && offer !== null && 'round' in offer ? offer.round : undefined)
+
+const sessionsOf = (round: unknown): unknown => (typeof round === 'object' && round !== null && 'sessions' in round ? round.sessions : undefined)
+
+const sessionsOfOfferedRound = (): unknown => sessionsOf(roundOf(publishedState.get('quartermaster.offer')))
+
+test('a conversation reloaded or resumed is one session, and another conversation is another', async ($, on) => {
+  const files = await startSession($, on, recordingContexts([]), seedWorkedSessions(2))
+  await workedTurns($, 'first load')
+  await testClock?.advance(HOUR)
+  await restartSession($)
+  await workedTurns($, 'after a reload')
+  await testClock?.advance(HOUR)
+  await restartSession($)
+
+  expect(sessionsOfOfferedRound()).toBe(undefined)
+  expect(writtenEvents(files).filter(event => event.kind === 'turn').map(event => event.session)).toEqual(['conversation-1', 'conversation-1'])
+
+  conversationId = 'conversation-2'
+  await restartSession($)
+  await workedTurns($, 'another conversation')
+
+  expect(sessionsOfOfferedRound()).toBe(4)
 })
 
 test('a Later recorded in the future is moved back to now, so the offer returns after a day', async ($, on) => {
@@ -1125,6 +1182,38 @@ test('a no from the model through round-later silences the offer, and a round st
   })
 })
 
+const OFFERS_STOPPED = '/repo/.claude/quartermaster/private/offers-stopped'
+
+test("Don't offer through round-offers stops every offer, a round started does not undo it, and offering again does", async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  const files = await startSession($, on, recordingContexts(contexts), seedWorkedSessions(4))
+  const call = (operation: string, choice?: string) => $.tool.call({ tool: 'mcp__quartermaster__proposal', operation, ...(choice === undefined ? {} : { choice }) })
+
+  expect(textOf(await call('round-offers', 'off'))).toContain('nothing is offered in this project any more')
+  expect(files.get(OFFERS_STOPPED)).toBe('stopped')
+  expect(files.get('/repo/.claude/quartermaster/private/.gitignore')).toContain('*')
+  expect(files.get(ROUND_RECORD) ?? '').not.toContain('offersStopped')
+  await typePrompt($, 'what is next')
+  expect(contexts).toEqual([undefined])
+
+  await call('round-started')
+  expect(files.get(OFFERS_STOPPED)).toBe('stopped')
+  expect((await call('round-offers')).deny).toContain('round-offers needs choice')
+})
+
+test("offering rounds again after Don't offer brings the due round back", async ($, on) => {
+  const contexts: (readonly string[] | undefined)[] = []
+  const files = await startSession($, on, recordingContexts(contexts), seedWorkedSessions(4))
+  const call = (choice: string) => $.tool.call({ tool: 'mcp__quartermaster__proposal', operation: 'round-offers', choice })
+
+  await call('off')
+  await call('on')
+  expect(files.get(OFFERS_STOPPED)).toBe('offered')
+  await restartSession($)
+  await typePrompt($, 'after offering again')
+  expect(contexts.at(-1)).toEqual([DUE_LINE])
+})
+
 test('an applied change three sessions old with no verdict is offered for a review the same way', async ($, on) => {
   const contexts: (readonly string[] | undefined)[] = []
   await startSession($, on, recordingContexts(contexts), seeded => {
@@ -1142,7 +1231,7 @@ test('an applied change three sessions old with no verdict is offered for a revi
       'Quartermaster: a change it applied is ready for a review: P-0007 "Add a script for: npm run build", 3 sessions since it landed and no verdict. ' +
         "Once the person's current ask is handled, offer the review to them in one line, and say it is also in /quartermaster. " +
         'Act only when they answer in words or bring it up: on a yes, run /quartermaster:review for the review. ' +
-        "On a no, record it with the proposal tool's round-later, which backs the offer off. If they say nothing about it, record nothing.",
+        ON_A_NO,
     ],
   ])
 })
@@ -1382,4 +1471,17 @@ test('the person changes it by one of the listed words, and a sentence that only
     expect(JSON.stringify(await showIn($, words))).toContain('exactly one of these words')
     expect(stored()).toBe('chat')
   }
+})
+
+test('a yes given in a round is the approval: accepted with their words, and nothing waits for a second yes', async ($, on) => {
+  const files = await startSession($, on)
+  const call = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__quartermaster__proposal', ...input })
+  await call({ operation: 'create', kind: 'script', target: 'npm run build', evidence: ['script:npm run build'], expect: 'hand runs per week', baseline: 4, body: 'Add it.' })
+
+  expect(textOf(await call({ operation: 'decide', id: 'P-0001', decision: 'approve', reason: 'yes to all' }))).toBe('P-0001 approved, status accepted.')
+  const written = files.get('/repo/.claude/quartermaster/proposals/P-0001.md') ?? ''
+  expect(written).toContain('status: accepted')
+  expect(written).toContain('answered: 2026-11-16')
+  expect(written).toContain('reason: yes to all')
+  expect(publishedState.get('quartermaster.inbox')).toEqual({ waiting: 0 })
 })

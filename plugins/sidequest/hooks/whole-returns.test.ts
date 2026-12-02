@@ -503,3 +503,29 @@ test('a story that names PROJ-12 does not give PROJ-1, and a research ticket pat
   expect(issueOf(files, 'REPO-1')).toBeUndefined()
   expect(issueOf(files, 'REPO-2')).toBe('PROJ-1')
 })
+
+const doneTicketNamingAReport = (id: string, finishedAt: string): string =>
+  serializeTicket({
+    ...newTicket(id, { title: 'Find why uploads stall', kind: 'research', category: 'research', status: 'done', what: 'Why it stalls.' }, finishedAt),
+    log: [
+      `${finishedAt} started scout opus/high`,
+      `${finishedAt} returned research run after 4m, longer than the log holds, the whole return is in ${RETURNS}/${id}-agent-1.md, agent agent-1`,
+      `${finishedAt} result The timer resets.`,
+      `${finishedAt} moved review to done`,
+    ],
+  })
+
+test('the ticket view of a ticket past the week its report was kept says it is gone, and a ticket inside the week still names the file', async ($, on) => {
+  const files = new Map<string, string>([
+    [`${TICKETS}/REPO-1.md`, doneTicketNamingAReport('REPO-1', '2026-11-01T10:00Z')],
+    [`${TICKETS}/REPO-2.md`, doneTicketNamingAReport('REPO-2', '2026-11-15T10:00Z')],
+  ])
+  standInForEngine(on, files)
+  await startSession($)
+
+  const gone = textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view: 'ticket', id: 'REPO-1' }))
+  const recent = textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view: 'ticket', id: 'REPO-2' }))
+
+  expect(gone.split('\n')[0]).toBe('REPO-1: the whole report was kept for a week after the ticket finished and is gone. The log holds the short fields of the answer.')
+  expect(recent.split('\n')[0]).toContain(`the whole report is at ${RETURNS}/REPO-2-agent-1.md`)
+})

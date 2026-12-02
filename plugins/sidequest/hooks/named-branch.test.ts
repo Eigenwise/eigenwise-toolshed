@@ -11,12 +11,15 @@ import type { BoardFiles } from './store'
 import { newTicket } from './tickets'
 import type { Ticket } from './tickets'
 
+// Written when a board with no setting ran its builds in worktrees; such a board now says so.
+const BOARD_WITH_WORKTREES = { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_BOARD_CONFIG.settings, worktrees: true } }
+
 const STAMP = '2026-11-22T10:02Z'
 const MERGE_HEADING = '## Start from the work this builds on'
 const ticketWith = (fields: Partial<Ticket>): Ticket => ({ ...newTicket('SQ-2', { title: 'Second slice' }, STAMP), ...fields })
 
 const filesFor = (tickets: Ticket[], checkedOutBranch: string | undefined, verify = ''): BoardFiles => ({
-  config: { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_BOARD_CONFIG.settings, verify } },
+  config: { ...BOARD_WITH_WORKTREES, settings: { ...BOARD_WITH_WORKTREES.settings, verify } },
   configText: undefined,
   tickets,
   stories: [],

@@ -5,9 +5,9 @@ import type { Workspace } from '../proposal-tool'
 import { addRejections, changeRoundRecord, forgetStoredProposals, readImpressions, readInsights, readProposals, readRejections, recordImpression } from '../store'
 import type { Insights } from '../insights'
 import { insightsText, offerHint } from './insights-words'
-import { NOTHING_TO_OFFER, laterSilenceEndsOn, withLater, withRoundStarted } from '../round-due'
+import { NOTHING_TO_OFFER, laterSilenceEndsOn, withLater, withOffersStopped, withRoundStarted } from '../round-due'
 import type { Offer, RoundEvidence } from '../round-due'
-import { REVIEW_SKILL, ROUND_SKILL, ROUND_STARTED_ANSWER, dueInWords, laterAnswer, offerStatus, roundToast } from '../offer-words'
+import { REVIEW_SKILL, ROUND_SKILL, OFFERS_STOPPED_ANSWER, ROUND_STARTED_ANSWER, dueInWords, laterAnswer, roundToast } from '../offer-words'
 import type { FileSystem } from '../store'
 import { isSetAsideForNow, waitEndsOn } from '../impressions'
 import type { Impression } from '../impressions'
@@ -106,7 +106,7 @@ async function refreshRecords($: EngineInterface): Promise<Records> {
     setAsideUntil: waitEndDays(setAsideForNow, impressions),
   }
   await $.state.set(recordsRef, records)
-  $.ui.status(statusLine(records, writeProblem, offerStatus(await currentOffer($))))
+  $.ui.status(statusLine(records, writeProblem))
 
   return records
 }
@@ -301,6 +301,12 @@ async function offerLater($: EngineInterface): Promise<void> {
   await answerOffer($, () => NOTHING_TO_OFFER, laterAnswer(laterSilenceEndsOn(record)))
 }
 
+async function stopOffers($: EngineInterface): Promise<void> {
+  const { files, cwd } = await workspaceOf($)
+  await changeRoundRecord(files, cwd, record => withOffersStopped(record, true))
+  await answerOffer($, offer => ({ reviews: offer.reviews }), OFFERS_STOPPED_ANSWER)
+}
+
 async function showInsightsView($: EngineInterface): Promise<void> {
   await readLastLook($)
   await $.state.set(pressProblemRef, '')
@@ -312,6 +318,7 @@ function roundOfferActionsFor($: EngineInterface): RoundOfferActions {
     runRound: () => void runRound($).catch(error => $.ui.toast(`Quartermaster could not start the round: ${errorText(error)}`)),
     runReview: () => void runReview($).catch(error => $.ui.toast(`Quartermaster could not start the review: ${errorText(error)}`)),
     later: () => void offerLater($).catch(error => $.ui.toast(`Your Later was not saved: ${errorText(error)}`)),
+    stopOffers: () => void stopOffers($).catch(error => $.ui.toast(`Your answer was not saved: ${errorText(error)}`)),
   }
 }
 
@@ -331,6 +338,7 @@ function actionsFor($: EngineInterface): InboxActions {
         .then(() => $.state.set(viewRef, { proposal: id })),
     showCandidate: fingerprint => void $.state.set(viewRef, { candidate: fingerprint }),
     approve: id => void approve($, id),
+    apply: id => void runSkill($, applySkillRun(id)),
     reject: id => void answerWithReason($, id, REJECT_ANSWER),
     neverThisKind: id => void answerWithReason($, id, NEVER_THIS_KIND_ANSWER),
     alreadyHandled: id => void answerWithReason($, id, HANDLED_ANSWER),

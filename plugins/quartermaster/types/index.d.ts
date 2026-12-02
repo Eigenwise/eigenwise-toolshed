@@ -60,19 +60,19 @@ export type QuartermasterShownIn = 'pane' | 'page' | 'artifact' | 'chat' | null
 
 /**
  * What piled up since the last improvement round: sessions a person worked in and friction events (permission
- * denials, corrections, interrupts). `hasRoundOnRecord` is false when no round was recorded in the project.
+ * denials and corrections; a turn the person interrupted is how they steer, and is not counted). `hasRoundOnRecord` is false when no round was recorded in the project.
  */
 export type QuartermasterRoundEvidence = {
   sessions: number
   friction: number
   /** The friction split by kind; absent in an offer an older build published. */
-  inTheWay?: { blocked: number; corrections: number; interrupts: number }
+  inTheWay?: { blocked: number; corrections: number }
   hasRoundOnRecord: boolean
 }
 
 /**
  * What is due and not silenced by a Later: `round` when an improvement round is due, `reviews` the applied changes
- * three sessions old with no verdict. Shown in the pane and the status entry.
+ * three sessions old with no verdict. Shown in the pane; never kept on the status line.
  */
 export type QuartermasterOffer = {
   round?: QuartermasterRoundEvidence

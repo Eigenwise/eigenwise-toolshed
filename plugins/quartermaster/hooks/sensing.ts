@@ -244,8 +244,9 @@ export class TurnBuffer {
     return drained
   }
 
-  closeTurn(durationMs: number, at: string): SensedEvent[] {
-    const closed: SensedEvent[] = [...this.events, { kind: 'turn', at, durationMs, toolCount: this.toolCount, person: this.personPrompted }]
+  closeTurn(durationMs: number, at: string, conversation: string): SensedEvent[] {
+    const turn: SensedEvent = { kind: 'turn', at, durationMs, toolCount: this.toolCount, person: this.personPrompted, session: conversation }
+    const closed: SensedEvent[] = [...this.events, turn]
     this.events = []
     this.personPrompted = false
     this.previousTurnToolCount = this.toolCount
