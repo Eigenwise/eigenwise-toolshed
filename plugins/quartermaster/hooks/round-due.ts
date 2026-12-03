@@ -171,9 +171,13 @@ const hasSomethingToWorkOn = (evidence: RoundEvidence): boolean =>
 
 const roundRestHours = (evidence: RoundEvidence): number => (evidence.draftedSinceLastRound === false ? EMPTY_ROUND_REST_HOURS : ROUND_REST_HOURS)
 
-/** The parts of a due round that cost nothing to know: offers not stopped, enough sessions, the rest after the last round over. */
+// The sessions are a floor so a round has enough to read. A conversation where the person had to step in is already
+// that: seen on 3 December 2026, three corrections in a project's first session and no offer came.
+const hasEnoughToRead = (evidence: RoundEvidence): boolean => evidence.sessions >= SESSIONS_FOR_A_ROUND || evidence.observed !== undefined
+
+/** The parts of a due round that cost nothing to know: offers not stopped, enough to read, the rest after the last round over. */
 const mayBeDueSoon = (evidence: RoundEvidence, record: RoundRecord, now: number): boolean =>
-  record.offersStopped !== true && evidence.sessions >= SESSIONS_FOR_A_ROUND && hoursSince(record.lastRoundAt, now) >= roundRestHours(evidence)
+  record.offersStopped !== true && hasEnoughToRead(evidence) && hoursSince(record.lastRoundAt, now) >= roundRestHours(evidence)
 
 /** Sessions are only a floor, so there is enough to read: a round is due when something is worth working on, never because days went by. */
 export const isRoundDue = (evidence: RoundEvidence, record: RoundRecord, now: number): boolean =>

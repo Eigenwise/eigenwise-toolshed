@@ -346,5 +346,5 @@ test('the cache keeps the ask mark and what was seen live, and a file of the old
   const cache: StruggleCache = { readings: { aaaa1111: { trail: 'h1', struggles: [ask] } }, observed: { dddd4444: [seen] } }
 
   expect(parseStruggleCache(serializeStruggleCache(cache))).toEqual(cache)
-  expect(parseStruggleCache(serializeStruggleCache(cache).replace('"version": 3', '"version": 2'))).toEqual({ readings: {} })
+  expect(parseStruggleCache(serializeStruggleCache(cache).replace('"version": 4', '"version": 3'))).toEqual({ readings: {} })
 })

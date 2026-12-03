@@ -92,7 +92,7 @@ const steppedIn = (observed: ObservedFinding): string =>
 export const observedForThePerson = (observed: ObservedFinding): string => {
   const about = plainSentenceOrNothing(observed.about)
 
-  return about === undefined ? asSentence(`${steppedIn(observed)}: ${STRUGGLE_KIND_WORDS[observed.kind]}`) : `${steppedIn(observed)}, in the small model's words: "${about}"`
+  return about === undefined ? asSentence(`${steppedIn(observed)}: ${STRUGGLE_KIND_WORDS[observed.kind]}`) : `${steppedIn(observed)}, in the small model's words: "${asSentence(about)}"`
 }
 
 const sentenceThen = (sentence: string | undefined): string => (sentence === undefined ? '' : `${sentence} `)
@@ -104,8 +104,11 @@ const seenFirst = (round: RoundEvidence): string =>
 /** The row leads with what there is to work on, so it never reads as a duty; sessions are only a floor and stay out of it. */
 export const roundRowSentence = (round: RoundEvidence): string => {
   const words = thingsToWorkOnWords(round)
+  const seen = seenFirst(round)
+  // What the conversation showed can bring the offer in a first session, where a count of sessions would read "0 sessions you worked in".
+  if (words === '' && round.observed !== undefined) return seen.trimEnd()
 
-  return `${seenFirst(round)}${sinceForThePerson(round)}: ${words === '' ? `${counted(round.sessions, 'session')} you worked in` : words}.`
+  return `${seen}${sinceForThePerson(round)}: ${words === '' ? `${counted(round.sessions, 'session')} you worked in` : words}.`
 }
 
 const whereSteppedIn = (observed: ObservedFinding): string =>
@@ -133,9 +136,12 @@ const countedForTheModel = (round: RoundEvidence): string[] => {
   return [words === '' ? 'something to work on' : words]
 }
 
+// What the conversation showed can make a round due before any session counts as worked in: "over 0 sessions" says nothing then.
+const overSessionsWorkedIn = (round: RoundEvidence): string => (round.sessions === 0 ? '' : `, over ${counted(round.sessions, 'session')} worked in`)
+
 // The model's words: what there is to work on, and that sessions were only the floor.
 const roundCountsForTheModel = (round: RoundEvidence): string =>
-  `${[...seenForTheModel(round), ...countedForTheModel(round)].join('; and ')} ${round.hasRoundOnRecord ? 'since the last round' : 'in the last 30 days, with no round on record'}, over ${counted(round.sessions, 'session')} worked in`
+  `${[...seenForTheModel(round), ...countedForTheModel(round)].join('; and ')} ${round.hasRoundOnRecord ? 'since the last round' : 'in the last 30 days, with no round on record'}${overSessionsWorkedIn(round)}`
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 

@@ -333,7 +333,7 @@ const roundStarted = async (_input: ToolInput, workspace: Workspace): Promise<To
   await changeRoundRecord(workspace.files, workspace.cwd, current => withRoundStarted(current, workspace.now))
 
   return answer(
-    `Recorded that a round started. The next offer needs ${SESSIONS_FOR_A_ROUND} sessions worked in and something to work on (${FRICTION_FOR_A_ROUND} blocked commands and corrections, or a command typed by hand again and again), and not within ${REST_DAYS_AFTER_A_ROUND} days.`,
+    `Recorded that a round started. The next offer needs ${SESSIONS_FOR_A_ROUND} sessions worked in and something to work on (${FRICTION_FOR_A_ROUND} blocked commands and corrections, or a command typed by hand again and again), and not within ${REST_DAYS_AFTER_A_ROUND} days. A conversation where the person has to step in more than once brings the offer without the ${SESSIONS_FOR_A_ROUND} sessions, also not within ${REST_DAYS_AFTER_A_ROUND} days.`,
   )
 }
 

@@ -25,7 +25,7 @@ const ENVIRONMENT_ASSIGNMENT = /^[A-Za-z_]\w*=/
 const BANNER_LINE = /^(?:>|TAP version\b|\w+=)/i
 
 const EXIT_ONE_IS_AN_ANSWER = new Set(['grep', 'rg', 'diff', 'test'])
-const EXIT_ONE_IS_AN_ANSWER_WITH_SUBCOMMAND = 'git diff'
+const EXIT_ONE_IS_AN_ANSWER_WITH_SUBCOMMAND = new Set(['git diff', 'git grep'])
 const CANNOT_FAIL_ON_ITS_OWN = new Set(['echo', 'printf', 'true', ':'])
 
 /**
@@ -126,7 +126,7 @@ const nameOf = (piece: string): string => {
 }
 
 const isExitOneAnAnswer = (name: string): boolean =>
-  EXIT_ONE_IS_AN_ANSWER.has(firstWordOf(name)) || name === EXIT_ONE_IS_AN_ANSWER_WITH_SUBCOMMAND
+  EXIT_ONE_IS_AN_ANSWER.has(firstWordOf(name)) || EXIT_ONE_IS_AN_ANSWER_WITH_SUBCOMMAND.has(name)
 
 const cannotFailOnItsOwn = (piece: string): boolean =>
   CANNOT_FAIL_ON_ITS_OWN.has(firstWordOf(nameOf(piece))) || piece === ':'
