@@ -62,7 +62,7 @@ Existing first, as in step 5. Only for a finding that could end in a plugin or a
 
 ## 8. Have the findings checked once
 
-Hand the findings and the aggregate, none of your reasoning, to ONE `Plan` agent that tries to knock each down, told to read only what it is handed: no web, no command, no write. Drop or downgrade what fails, one line on what and why. One pass only, never a second round. `references/blind-check.md` has the brief.
+Hand the findings and the aggregate, none of your reasoning, to ONE `Plan` agent that tries to knock each down, told to read only what it is handed: no web, no command, no write. Drop or downgrade what fails, one line on what and why. One pass only, never a second round. Run it in every round that has a finding, also when the findings look plain: skipping it is never your call. `references/blind-check.md` has the brief.
 
 ## 9. Present up to seven findings
 

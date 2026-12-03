@@ -63,6 +63,24 @@ test('a candidate with four sessions is due with nothing in the way', () => {
   expect(isDue(workedSessions(3), [], NO_ROUND_YET, TYPED_BY_HAND)).toBe(false)
 })
 
+const STEPPED_IN_TWICE: RoundSources = {
+  thingsToWorkOn: [],
+  proposalDates: [],
+  observed: { kind: 'project-conventions', inThisSession: 2, earlierSessions: 0, about: 'The agent writes a new file where the project keeps one module.' },
+}
+
+test('a conversation where the person had to step in is due in a first session, without waiting for four', () => {
+  expect(isDue(workedSessions(1), [], NO_ROUND_YET, STEPPED_IN_TWICE)).toBe(true)
+  expect(isDue(workedSessions(0), [], NO_ROUND_YET, STEPPED_IN_TWICE)).toBe(true)
+})
+
+test('what the conversation showed still waits out the rest after a round, and Don\'t offer', () => {
+  const yesterday = new Date(NOW - 24 * 60 * 60 * 1000).toISOString()
+
+  expect(isDue(workedSessions(1), [], { latersInARow: 0, lastRoundAt: yesterday }, STEPPED_IN_TWICE)).toBe(false)
+  expect(isDue(workedSessions(1), [], { latersInARow: 0, offersStopped: true }, STEPPED_IN_TWICE)).toBe(false)
+})
+
 test('a session with one turn is not a session someone worked in', () => {
   expect(isDue(workedSessions(6, 1), [])).toBe(false)
 })

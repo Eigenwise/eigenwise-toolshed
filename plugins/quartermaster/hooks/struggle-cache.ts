@@ -26,7 +26,7 @@ export type StruggleCache = {
  * Bumped when what a file may keep gets stricter: a file without this number was written under looser rules, so it is
  * read as absent and the next round reads those sessions again.
  */
-export const STRUGGLE_CACHE_VERSION = 3
+export const STRUGGLE_CACHE_VERSION = 4
 
 export const struggleCachePath = (cwd: string): string => `${quartermasterDirectory(cwd)}/private/struggles.json`
 
