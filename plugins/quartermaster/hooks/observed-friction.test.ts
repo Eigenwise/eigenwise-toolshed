@@ -91,7 +91,7 @@ test('the person reads fixed words with the model sentence in quotes, and the li
   if (round === undefined) throw new Error('no round')
 
   expect(roundRowSentence(round)).toBe(
-    'In this conversation you had to step in more than once, in the small model\'s words: "The agent starts building before it has shown the person a plan." No round has run here yet. In the last 30 days: 4 sessions you worked in.',
+    'In this conversation you had to step in more than once, in the small model\'s words: "The agent starts building before it has shown the person a plan."',
   )
   expect(offerLine({ round, reviews: [] })).toContain('a side reading of the conversation saw the person step in, about how the person wants the agent to work with them, more than once in this conversation')
   expect(offerLine({ round, reviews: [] })).not.toContain('shown the person a plan')

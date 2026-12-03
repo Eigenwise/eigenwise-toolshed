@@ -36,7 +36,7 @@ test('a heredoc body and a trailing separator never become the command', async (
 })
 
 test('exit 1 from a command that uses it as an answer is no failure', async () => {
-  for (const command of ['grep -r needle src', 'rg needle', 'diff a.txt b.txt', 'test -f missing.txt', 'git diff --exit-code']) {
+  for (const command of ['grep -r needle src', 'rg needle', 'diff a.txt b.txt', 'test -f missing.txt', 'git diff --exit-code', 'git grep needle']) {
     expect(failedCommandName(command, 'Exit code 1')).toBeUndefined()
   }
   expect(failedCommandName('cd /work/repo && rg needle src', 'Exit code 1')).toBeUndefined()
