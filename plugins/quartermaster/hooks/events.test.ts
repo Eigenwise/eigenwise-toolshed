@@ -105,6 +105,85 @@ test('a denial of Bash names the prefix, other tools name themselves', async () 
   expect(denialEvent('WebFetch', { url: 'https://example.com' }, 'now').target).toBe('WebFetch')
 })
 
+const withNobodyToAsk = (tool: string, command: string | undefined, errorText: string) =>
+  toolCallEvents({ tool, command, isError: true, errorText }, AT, 'nobody-to-ask')
+
+test('a command that ran with nobody to ask and exited non-zero is a failure, never a denial', async () => {
+  expect(withNobodyToAsk('Bash', 'cd /work/repo && npm test', 'Exit code 1\n\n\n(Bash returned no output)')).toEqual([
+    { kind: 'failure', at: AT, tool: 'Bash', signature: 'npm test', error: '' },
+  ])
+  expect(withNobodyToAsk('Bash', 'sed -i s/a/b file', 'Exit code 1\nsed: -e expression #1, char 5: unterminated `s\' command').map(event => event.kind)).toEqual(['failure'])
+  expect(withNobodyToAsk('Bash', 'grep -q needle file', 'Exit code 1')).toEqual([])
+})
+
+test('a tool that ran with nobody to ask and reported its own error is a failure, never a denial', async () => {
+  const notFound = '<tool_use_error>String to replace not found in file.\nString: zzz</tool_use_error>'
+
+  expect(withNobodyToAsk('Edit', undefined, notFound).map(event => event.kind)).toEqual(['failure'])
+})
+
+test('a command whose own output speaks of a permission ran, so it is a failure', async () => {
+  const refusedByTheServer = 'Exit code 255\ngit@example.com: Permission denied (publickey).'
+  const refusedByTheDatabase = 'Exit code 1\nERROR: permission denied for table orders'
+
+  expect(withNobodyToAsk('Bash', 'git push', refusedByTheServer).map(event => event.kind)).toEqual(['failure'])
+  expect(withNobodyToAsk('Bash', 'psql -c "select 1"', refusedByTheDatabase).map(event => event.kind)).toEqual(['failure'])
+})
+
+const DENIAL_OF_NODE = [{ kind: 'denial', at: AT, tool: 'Bash', target: 'node' }]
+
+test('a call the host refused because nobody could be asked is a denial: the words seen in real headless runs', async () => {
+  const dontAsk =
+    "Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools"
+  const write = "Claude requested permissions to write to C:\\work\\notes.txt, but you haven't granted it yet."
+
+  expect(withNobodyToAsk('Bash', 'node build.mjs', 'This command requires approval')).toEqual(DENIAL_OF_NODE)
+  expect(withNobodyToAsk('Bash', 'node build.mjs', dontAsk)).toEqual(DENIAL_OF_NODE)
+  expect(withNobodyToAsk('Write', undefined, write)).toEqual([{ kind: 'denial', at: AT, tool: 'Write', target: 'Write' }])
+})
+
+test('the other refusals the host words for a call nobody could approve are denials too', async () => {
+  const refusals = [
+    'Permission for this tool use was denied. It requires approval, and this session has no approval surface',
+    '<artifact-content-authored-by-others/>\nPermission for this tool use was denied. It requires approval, and this session has no approval surface',
+    'Permission for this tool use was denied: it requires interactive approval',
+    'Permission for this command was denied by a built-in Claude Code safety check',
+    'Permission for this action has been denied. Reason: it pushes to a shared branch',
+    'Permission to use Bash with command node build.mjs has been denied.',
+    'Permission to use Bash has been denied by your rule Bash(node:*).',
+    "Claude requested permissions to use WebFetch, but you haven't granted it yet.",
+    'Claude requested permissions to edit C:\\work\\.env which is a sensitive file.',
+    "Hook 'PreToolUse' blocked this action: no pushes from an agent",
+    "Hook 'PreToolUse' requires approval for this Bash command",
+    "Classifier 'auto' requires approval for this Bash command: it deletes files",
+    'Current permission mode (Plan Mode) requires approval for this Bash command',
+    'This Bash command contains multiple operations. The following 2 parts require approval: rm -rf out, git push',
+    'This Bash command contains multiple operations that require approval',
+    'This call was denied and did not run. It needs the user\'s answer',
+    'Action requires interactive approval and permission prompts are not available in this context',
+    'MCP tool call requires approval',
+    'The tracker connector requires approval for this call.',
+    'Your organization requires approval for this tool',
+  ]
+
+  for (const refusal of refusals) expect({ refusal, events: withNobodyToAsk('Bash', 'node build.mjs', refusal) }).toEqual({ refusal, events: DENIAL_OF_NODE })
+})
+
+test('a tool that ran and speaks of an approval or a permission of its own is a failure, never a denial', async () => {
+  const ownErrors = [
+    'Deployment to production requires approval from a release manager',
+    'Error: this action requires approval from your workspace admin',
+    'The user requested permissions to access the repository; error 403',
+    'Permission to use the microphone was denied by the user',
+    'Permission for this file to be shared was denied by the drive',
+    'Permission denied',
+  ]
+
+  for (const ownError of ownErrors) {
+    expect({ ownError, kinds: withNobodyToAsk('mcp__deploy__release', undefined, ownError).map(event => event.kind) }).toEqual({ ownError, kinds: ['failure'] })
+  }
+})
+
 test('events survive a round trip through JSON lines and a torn line is skipped', async () => {
   const events = toolCallEvents({ tool: 'Read', isError: true, errorText: 'File does not exist.' }, '2026-11-16T10:00:00.000Z')
 

@@ -37,6 +37,34 @@ export const wasRejectedByPerson = (errorText: string): boolean => REJECTED_BY_P
 
 const firstLineOf = (text: string): string => text.trim().split('\n')[0] ?? ''
 
+// How the host opens its own refusals, read in its build 2.1.335, the first, third and fourth also seen in headless
+// runs. Each is tied to the start: a tool that ran may well say "requires approval" about something of its own.
+// A wording the host adds later falls through to a failure, which is the cheaper mistake of the two.
+const HOST_REFUSAL_OPENINGS: readonly RegExp[] = [
+  /^this (?:\S+ )?command (?:requires approval|contains multiple operations)/i,
+  /^this (?:\S+ )?call was (?:denied|not run)/i,
+  /^claude requested permissions to /i,
+  /^permission to use \S+ (?:has been denied|with )/i,
+  /^permission for this (?:tool use|command|action) (?:was|has been) denied/i,
+  /^(?:hook|classifier|tool|permission rule) '[^']*' (?:blocked this action|requires approval)/i,
+  /^current permission mode \([^)]*\) requires approval/i,
+  /^(?:mcp tool call|the .+ connector|your organization) requires approval/i,
+  /^action requires interactive approval/i,
+]
+
+// The host puts a one-tag line in front of a refusal about content other people wrote.
+const MARKER_LINE_IN_FRONT = /^<[\w-]+\/>\s*/
+
+/**
+ * A result carries no field for a refusal either, so the host's opening words tell a call it refused for want of
+ * an approval from one that ran and failed.
+ */
+export const wasRefusedForWantOfApproval = (errorText: string): boolean => {
+  const opening = errorText.trim().replace(MARKER_LINE_IN_FRONT, '')
+
+  return HOST_REFUSAL_OPENINGS.some(refusal => refusal.test(opening))
+}
+
 /** A call cut short by an interrupt or the end of the session says nothing about the command. */
 export const wasCutShort = (errorText: string): boolean => CUT_SHORT.test(firstLineOf(errorText))
 

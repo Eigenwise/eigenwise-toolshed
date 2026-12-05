@@ -1,7 +1,7 @@
 import { commandPrefix, failureSignature, isShellTool } from './events'
 import type { CommandSource, DenialEvent, SensedEvent, ShellCommandEvent } from './events'
 import { maskSecrets } from './secret-masking'
-import { errorWordsOf, failedCommandName, wasCutShort, wasRejectedByPerson } from './shell-failure'
+import { errorWordsOf, failedCommandName, wasCutShort, wasRefusedForWantOfApproval, wasRejectedByPerson } from './shell-failure'
 
 export type ToolOutcome = { tool: string; command?: unknown; isError: boolean; errorText: string }
 
@@ -53,7 +53,8 @@ const failureEventsOf = (outcome: ToolOutcome, at: string): SensedEvent[] => {
 /**
  * What the permission path said about a call. A denial, by a rule or the
  * classifier, is already a denial event; an ask nobody could answer is one only
- * if the call then came back as an error. A call put to the person that then
+ * if the host then refused the call. One that ran and failed is a failure, as
+ * a background agent's failing test is. A call put to the person that then
  * ran is their yes, and one a saved rule allowed was not asked about at all.
  */
 export type PermissionVerdict = 'denied' | 'nobody-to-ask' | 'put-to-person' | 'allowed-by-rule'
@@ -84,9 +85,11 @@ export const permissionVerdictOf = (verdict: CheckVerdict, approver: 'host' | 'p
 const commandOf = (input: unknown): unknown =>
   typeof input === 'object' && input !== null && 'command' in input ? input.command : undefined
 
+const wasRefusedByHost = (outcome: ToolOutcome): boolean => outcome.isError && wasRefusedForWantOfApproval(outcome.errorText)
+
 export const toolCallEvents = (outcome: ToolOutcome, at: string, verdict?: PermissionVerdict): SensedEvent[] => {
   if (verdict === 'denied') return []
-  if (verdict === 'nobody-to-ask' && outcome.isError) return [denialEvent(outcome.tool, { command: outcome.command }, at)]
+  if (verdict === 'nobody-to-ask' && wasRefusedByHost(outcome)) return [denialEvent(outcome.tool, { command: outcome.command }, at)]
 
   return failureEventsOf(outcome, at)
 }

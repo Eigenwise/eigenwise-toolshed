@@ -262,11 +262,29 @@ test('a call nobody could be asked about is a denial, not a failure', async ($, 
     beneath('tool.call', () => ({ result: 'needs approval', text: 'needs approval', isError: true }))
   })
 
-  await $.tool.call({ tool: 'Bash', command: 'git push origin main' })
+  const refused = await $.tool.call({ tool: 'Bash', command: 'git push origin main' })
   await endTurn($)
 
   const kinds = (files.get(EVENTS_FILE) ?? '').split('\n').filter(line => line !== '').map(line => JSON.parse(line).kind)
+  expect(String(refused.text).startsWith('Permission to use Bash has been denied')).toBe(true)
   expect(kinds).toEqual(['denial', 'turn'])
+})
+
+// What auto mode does for a background agent: nobody can be asked, something other than a person says yes, the command runs.
+test('a command that ran with nobody to ask and exited non-zero is a failure, not a denial', async ($, on) => {
+  const files = await startSession($, on, beneath => {
+    beneath('tool.check', { tool: 'Bash' }, () => ({ decision: 'ask' }))
+    beneath('classic.PermissionRequest', () => ({ decision: { behavior: 'allow' as const } }))
+    beneath('tool.call', () => ({ result: 'Exit code 1', text: 'Exit code 1\n\n\n(Bash returned no output)', isError: true }))
+  })
+
+  const ran = await $.tool.call({ tool: 'Bash', command: 'cd /repo && npm test' })
+  await endTurn($)
+
+  const events = (files.get(EVENTS_FILE) ?? '').split('\n').filter(line => line !== '').map(line => JSON.parse(line))
+  expect(String(ran.text).startsWith('Exit code 1')).toBe(true)
+  expect(events.map(event => event.kind)).toEqual(['failure', 'turn'])
+  expect(events[0].signature).toBe('npm test')
 })
 
 test('a compaction with no turn after it is written when the session ends', async ($, on) => {
