@@ -1,5 +1,10 @@
-import type { EngineInterface, Hook, On, Register, ToolCallResult } from 'claude-code'
+import type { EngineInterface, Hook, On, PluginOptions, Register, ToolCallResult } from 'claude-code'
 
+import { backgroundDraftSettingsOf } from './background-draft-settings'
+import { LookupsInThisLoad } from './background-lookups'
+import { draftFromLookupAnswer, isLookupAgentCall, lookupAgentIds, lookupHostOf, registerLookupAgent, startLookup } from './background-research-start'
+import { standsAgainstTheLookup } from './lookup-calls'
+import { isLookupDelivery, isOwnLookupNotice, isOwnLookupRow, isOwnLookupWait, mayBeFromALookup, turnLineWithoutTheWait } from './lookup-notices'
 import { causeOf, evidenceToolRefusal, ownToolRefusal } from './failure-cause'
 import { PromptsShownToPerson, denialEvent, permissionVerdictOf, personCommandEvents, toolCallEvents, typedBashCommand, typedShellEvents } from './sensing'
 import type { PermissionVerdict } from './sensing'
@@ -28,6 +33,7 @@ import { rejectedFingerprints } from './rejections'
 import { changeRoundRecord, forgetStoredProposals, readImpressions, readProposal, readRejections, readRoundRecord, recordImpression } from './store'
 import type { FileSystem } from './store'
 import { configDirectoryOfSession } from './session-config-directory'
+import { RESEARCH_AGENT_TYPE } from './research-agent'
 import { SideReadingInThisSession } from './side-reading'
 import { readTheConversationAside } from './side-reading-start'
 import { publishShownIn, runShowIn } from './show-in-tool'
@@ -206,13 +212,22 @@ const noteCorrection = async ($: EngineInterface, e: Parameters<Hook<'prompt.sub
 
 const sideReading = new SideReadingInThisSession()
 
+let lookups = new LookupsInThisLoad(backgroundDraftSettingsOf(undefined))
+
 // Longer than the model call's own timeout, so a reading that answers in time is never cut off at the turn's end.
 const SIDE_READING_WAIT_MS = 25_000
+
+// What the reading found repeatable is looked up unseen; whether it may be is the lookup's own decision.
+const readAsideThenLookUp = async ($: EngineInterface, typedPrompt: string): Promise<void> => {
+  const session = await memoryOf($)
+  const finding = await readTheConversationAside($, session, typedPrompt)
+  if (finding !== undefined) await startLookup(lookupHostOf($, session.cwd), lookups, session, finding)
+}
 
 /** From the person's second typed prompt on, the conversation is read aside, one reading at a time, and the prompt never waits for it. */
 const startSideReading = ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): void => {
   if (!isPersonsOwnWords(e) || !sideReading.takeTypedPrompt()) return
-  sideReading.start(async () => readTheConversationAside($, await memoryOf($), e.text))
+  sideReading.start(() => readAsideThenLookUp($, e.text))
 }
 
 const sideReadingWaitTimer = ($: EngineInterface) => (whenDue: () => void) => $.clock.after(SIDE_READING_WAIT_MS, whenDue)
@@ -231,6 +246,17 @@ const promptSubmitted: Hook<'prompt.submit'> = async ($, e, next) => {
 
   return entered
 }
+
+// Only a delivery from an agent (a task's notification, a peer's message) is checked, so a typed prompt reads nothing more.
+const isLookupNotice = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<boolean> =>
+  isLookupDelivery(e.origin) && isOwnLookupNotice(e, await lookupAgentIds($, lookups))
+
+/**
+ * A lookup's end never reaches the main model: its notification and the peer message that carries its hand-back are
+ * answered without `next`, so they enter nothing and start no turn. The draft comes from the lookup's own turn end.
+ */
+const promptArrived: Hook<'prompt.submit'> = async ($, e, next) =>
+  (await isLookupNotice($, e)) ? { text: e.text, origin: e.origin } : promptSubmitted($, e, next)
 
 const publishOffer = async ($: EngineInterface, session: SessionMemory): Promise<DueOffer> => {
   const due = await dueOfferOf($, session)
@@ -293,9 +319,11 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   promptsShown.clear()
   firstPromptNotice.startSession(undefined)
   sideReading.startSession()
+  lookups.startLoad()
   await $.tool.register(EVIDENCE_TOOL)
   await $.tool.register(PROPOSAL_TOOL)
   await $.tool.register(STRUGGLES_TOOL)
+  await registerLookupAgent($, lookups).catch(() => undefined)
   const session = await remember(openMemory($, e.cwd))
   // A draft that breaks must not stop the session: its candidate stays on the list and the next session tries again.
   await draftDueProposal($, session).catch(() => undefined)
@@ -319,8 +347,17 @@ const takeVerdict = (toolUseId: string): PermissionVerdict | undefined => {
   return verdict
 }
 
+// A lookup's searches name the addresses its fetches may read; nothing of its calls is evidence of the person's work.
+const noteLookupSearch = (e: Parameters<Hook<'tool.call'>>[1], result: ToolCallResult): ToolCallResult => {
+  const typedResult: unknown = result.result
+  if (e.tool === 'WebSearch' && e.agentId !== undefined) lookups.noteSearchResult(e.agentId, typedResult)
+
+  return result
+}
+
 const senseToolCall: Hook<'tool.call'> = async ($, e, next) => {
   const result = await next(e)
+  if (await isLookupAgentCall($, lookups, e.agentId, e.tool)) return noteLookupSearch(e, result)
   const session = await memoryOf($)
   const outcome = outcomeOf({ tool: e.tool, command: 'command' in e ? e.command : undefined }, result)
   const at = await isoNow($)
@@ -364,6 +401,21 @@ const sensePermissionVerdict: Hook<'tool.check'> = async ($, e, next) => {
   return verdict
 }
 
+/**
+ * A lookup's call is never put to the person. A deny or an ask from a rule, a hook, a setting or a plugin beneath
+ * stands as a deny; otherwise the call is decided on its own input, and a refusal says the rule exactly. It is never
+ * counted as the person's permission evidence.
+ */
+const decideLookupCall = async (e: Parameters<Hook<'tool.check'>>[1], beneath: Awaited<ReturnType<Hook<'tool.check'>>>) => {
+  if (standsAgainstTheLookup(beneath)) return { decision: 'deny' as const, reason: beneath.reason }
+  const decision = e.agentId === undefined ? 'deny' : lookups.decideCall(e.agentId, e.tool, e.input)
+
+  return decision === 'allow' ? { decision } : { decision, reason: lookups.refusalFor(e.agentId) }
+}
+
+const checkToolCall: Hook<'tool.check'> = async ($, e, next) =>
+  (await isLookupAgentCall($, lookups, e.agentId, e.tool)) ? decideLookupCall(e, await next(e)) : sensePermissionVerdict($, e, next)
+
 const promptsShown = new PromptsShownToPerson()
 
 /**
@@ -378,6 +430,7 @@ const sensePromptShown: Hook<'classic.PermissionRequest'> = async ($, e, next) =
 }
 
 const senseClassifierDenial: Hook<'classic.PermissionDenied'> = async ($, e, next) => {
+  if (await isLookupAgentCall($, lookups, e.agent_id, e.tool_name)) return next(e)
   verdictsByCall.set(e.tool_use_id, 'denied')
   await sense($, [denialEvent(e.tool_name, e.tool_input, await isoNow($))])
 
@@ -414,9 +467,20 @@ const endSession: Hook<'session.end'> = async ($, e, next) => {
   return next(e)
 }
 
+// A draft is written here, in the main session's module, from the answer the lookup's turn end carries.
+const draftFromLookup = async ($: EngineInterface, e: Parameters<Hook<'turn.complete'>>[1]): Promise<void> => {
+  if (!lookups.isWaiting(e.agentId)) return
+  const session = await memoryOf($)
+  const id = await draftFromLookupAnswer(lookupHostOf($, session.cwd), lookups, session, e)
+  if (id !== undefined) await publish($, await session.refreshRejections(await $.clock.now()))
+}
+
 const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
   const result = await next(e)
-  if (e.agentId !== undefined) return result
+  if (e.agentId !== undefined) {
+    await draftFromLookup($, e).catch(() => undefined)
+    return result
+  }
   // A short session run without a person ends at its first turn: the reading its prompt started is kept, not lost with the process.
   await sideReading.finished(sideReadingWaitTimer($))
   // A note of a prompt whose call never came (it was rewritten, or its hook chain broke) must not wait for a later
@@ -444,12 +508,32 @@ const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
  * to this call. Every sensing hook passes its result through untouched and,
  * when it breaks, steps aside.
  */
-export const registerCore = (on: On): void => {
+export const registerCore = (on: On, options?: PluginOptions): void => {
+  lookups = new LookupsInThisLoad(backgroundDraftSettingsOf(options))
   on('session.start', startSession).catch(($, e, next) => next(e))
-  on('prompt.submit', promptSubmitted).catch(($, e, next) => next(e))
+  // Fails open for every prompt but one that a lookup this load started delivers: that one never enters.
+  on('prompt.submit', promptArrived).catch(($, e, next) => (isOwnLookupNotice(e, lookups.startedIds()) ? { text: e.text, origin: e.origin } : next(e)))
   on('tool.call', senseToolCall).catch(($, e, next) => next(e))
   on('session.append', { door: 'command' }, senseTypedShell).catch(($, e, next) => next(e))
-  on('tool.check', sensePermissionVerdict).catch(($, e, next) => next(e))
+  // Fails open for everyone's work; the lookup Quartermaster is waiting on gets nothing when its own check breaks.
+  on('tool.check', checkToolCall).catch(($, e, next) => (lookups.isWaiting(e.agentId) ? { decision: 'deny' } : next(e)))
+  // Quartermaster starts its lookup itself; the model is never offered it, and a broken hook hides it all the same.
+  on('agent.offer', { agent: RESEARCH_AGENT_TYPE }, () => ({ isOffered: false })).catch(() => ({ isOffered: false }))
+  // Drawing only: a lookup's notification row draws nothing.
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    const row = { origin: e.props.origin, text: e.props.text, taskId: e.props.task?.id }
+    if (!mayBeFromALookup(row) || !isOwnLookupRow(row, await lookupAgentIds($, lookups))) return next(e)
+    const { Box } = $.ui.resolve(e)
+
+    return <Box />
+  }).catch(($, e, next) => next(e))
+  // The person's own line stays: only the waiting part goes, and only when every agent it waits on is a lookup.
+  on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
+    if (e.props.isExpanded === true || !isOwnLookupWait(e.props.waitingFor)) return next(e)
+    const { Text } = $.ui.resolve(e)
+
+    return <Text dimColor>{turnLineWithoutTheWait(e.props.word, e.props.durationMs)}</Text>
+  }).catch(($, e, next) => next(e))
   on('classic.PermissionDenied', senseClassifierDenial).catch(($, e, next) => next(e))
   on('classic.PermissionRequest', sensePromptShown).catch(($, e, next) => next(e))
   on('skill.prompt', senseSkill).catch(($, e, next) => next(e))
@@ -490,7 +574,7 @@ export const registerCore = (on: On): void => {
   }).catch(($, e, next) => ownToolFailure('the proposal tool failed; edit the proposal file directly', causeOf(next.error)))
 }
 
-export const register: Register = on => {
-  registerCore(on)
+export const register: Register = (on, options) => {
+  registerCore(on, options)
   registerViews(on)
 }

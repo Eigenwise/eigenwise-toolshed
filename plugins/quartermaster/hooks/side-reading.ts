@@ -1,6 +1,7 @@
 import type { ModelCompleteResult, ModelUsage, SessionMessage, Timer } from 'claude-code'
 
 import { parseConversationAnswer } from './conversation-answers'
+import type { ConversationAnswer, RepeatableFinding } from './conversation-answers'
 import { conversationWindow } from './conversation-window'
 import { MOST_OBSERVATIONS, observationsPath, readObservations, serializeObservations, sessionKeyOf } from './observations'
 import type { Observation, Observations } from './observations'
@@ -45,22 +46,26 @@ const recordSideReading = async (request: SideReadingRequest, usage: ModelUsage,
   return newObservationOf(kept, observation)
 }
 
-const observationOf = (result: ModelCompleteResult, personWords: readonly string[], request: SideReadingRequest): Observation | undefined => {
-  const answer = result.isAnswered ? parseConversationAnswer(result.text, personWords) : undefined
+const observationOf = (answer: ConversationAnswer | undefined, request: SideReadingRequest): Observation | undefined =>
+  answer?.going === 'badly' ? { session: sessionKeyOf(request.conversation), at: new Date(request.now).toISOString(), ...answer.reading } : undefined
 
-  return answer?.going === 'badly' ? { session: sessionKeyOf(request.conversation), at: new Date(request.now).toISOString(), ...answer.reading } : undefined
-}
+/** What one reading saw: the conversation going badly, as kept, or something repeatable to look up, never both. */
+export type SideReadingSeen = { observation: Observation | undefined; finding: RepeatableFinding | undefined }
 
 /**
  * Asks the small model once about the recent exchange and keeps what it spent, and what it saw when the conversation
- * went badly. Throws when the host does; the caller swallows it.
+ * went badly. A repeatable finding is handed back, not kept: whether it is looked up is decided elsewhere. Throws when
+ * the host does; the caller swallows it.
  */
-export async function readTheConversation(reader: ConversationReader, request: SideReadingRequest): Promise<Observation | undefined> {
+export async function readTheConversation(reader: ConversationReader, request: SideReadingRequest): Promise<SideReadingSeen> {
   const window = conversationWindow(await reader.messages(), request.typedPrompt, await reader.privateNames())
   const result = await reader.complete(CONVERSATION_READING_SYSTEM, window.text)
-  const observation = observationOf(result, window.personWords, request)
+  const answer = result.isAnswered ? parseConversationAnswer(result.text, window.personWords) : undefined
+  const observation = observationOf(answer, request)
   // A file that cannot be written still leaves the observation to count in this session.
-  return recordSideReading(request, result.usage, observation).catch(() => observation)
+  const kept = await recordSideReading(request, result.usage, observation).catch(() => observation)
+
+  return { observation: kept, finding: answer?.going === 'repeatable' ? answer.finding : undefined }
 }
 
 /** One load's side reading: never on the first prompt the person types, and one at a time, so a prompt that comes while one runs is skipped. */

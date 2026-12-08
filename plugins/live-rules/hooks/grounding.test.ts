@@ -82,7 +82,7 @@ test('the block names each rule by its project path and gives its body', async (
     'Live Rules: this project rule still applies. It is put back because the conversation was compacted.\n\nFrom .claude/rules/api.md:\n# API\nKeep handlers thin.',
   )
   expect(ruleBlock('prompt', [RELEASE_RULE, API_RULE]).split('\n\n')).toEqual([
-    'Live Rules: these project rules match this prompt. Follow them.',
+    'Live Rules: these project rules match this prompt.',
     'From .claude/prompt-rules/release.md:\n# Release\nUse the release script.',
     'From .claude/rules/api.md:\n# API\nKeep handlers thin.',
   ])

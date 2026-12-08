@@ -1,10 +1,26 @@
 {
   "name": "quartermaster",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Notices what you keep doing by hand, proposes one fix at a time, applies it when you say yes, and checks later whether it helped.",
   "license": "MIT",
   "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
   "author": { "name": "Eigenwise" },
   "engines": { "claude-code": ">=2.1.325" },
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "lookupsPerDay": {
+      "type": "number",
+      "title": "Lookups a day",
+      "description": "The most lookups Quartermaster starts in the background in one project on one day, so at most that many drafts. 0 stops them.",
+      "default": 3,
+      "min": 0,
+      "max": 20
+    },
+    "webResearch": {
+      "type": "boolean",
+      "title": "Look things up on the web",
+      "description": "Before a background draft, its read-only lookup may search the web with a few generic words. Off: only the plugin marketplaces on this machine are searched.",
+      "default": true
+    }
+  }
 }

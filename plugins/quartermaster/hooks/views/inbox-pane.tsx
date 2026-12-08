@@ -50,6 +50,7 @@ import type { Insights } from '../insights'
 import { BETTER_HEADING, BETTER_HINT, INSIGHTS_HEADING, LOOK_AGAIN_DOES, changedSection, factSections, offerHint } from './insights-words'
 import type { FactLine, FactSection } from './insights-words'
 import type { StruggleCache } from '../struggle-cache'
+import { plainQuote } from '../plain-quote'
 import { NOTHING_READ_YET, STRUGGLES_HEADING, struggleSection } from './struggle-themes'
 import type { ThemeBlock } from './struggle-themes'
 
@@ -96,6 +97,8 @@ export type InboxContent = {
   now?: number
   /** The struggles the last round read and kept; absent when none were kept yet. */
   struggles?: StruggleCache
+  /** The person's words each background draft came from, by proposal id, read from the private folder for the pane only. */
+  quotes?: ReadonlyMap<string, string>
 }
 
 const NO_COMMANDS: ReadonlyMap<string, string> = new Map()
@@ -408,6 +411,7 @@ export const proposalDetail = (
   actions: InboxActions,
   problem?: string,
   reason: ReasonInTheField = NO_REASON_TYPED,
+  quote = '',
 ) => {
   const { Box, Text, Markdown } = elements
 
@@ -415,6 +419,7 @@ export const proposalDetail = (
     <Box flexDirection="column">
       {problemLine(elements, problem)}
       <Text bold>{proposalInWords(card)}</Text>
+      {quote !== '' && <Text dimColor>{`Your words: "${plainQuote(quote)}"`}</Text>}
       <Markdown text={card.body} />
       {whyItWasProposed(card, candidates).map(why => (
         <Text>{why}</Text>
@@ -449,7 +454,7 @@ export const candidateDetail = (elements: InboxElements, candidate: Candidate, a
 export const inboxPane = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
   if (content.view.insights === true && content.insights !== undefined) return insightsView(elements, content.insights, content, actions)
   const card = content.records.proposals.find(proposal => proposal.id === content.view.proposal)
-  if (card !== undefined) return proposalDetail(elements, card, content.candidates, actions, content.problem, content.reason)
+  if (card !== undefined) return proposalDetail(elements, card, content.candidates, actions, content.problem, content.reason, content.quotes?.get(card.id))
   const candidate = content.candidates.find(noticed => noticed.fingerprint === content.view.candidate)
 
   return candidate === undefined ? inboxList(elements, content, actions) : candidateDetail(elements, candidate, actions, content.wholeCommands)

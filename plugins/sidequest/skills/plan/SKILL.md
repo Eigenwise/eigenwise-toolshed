@@ -25,7 +25,7 @@ The first thing the person gets is what you found (section 2), except a reproduc
 
 What the team would see, or closing this conversation would not undo (a tracker status, a branch, a commit, a comment), is not reading: it waits for its own yes.
 
-**The first message is due in about three minutes** for one ticket. A longer check (never a reproduction) does not hold it back: send what you know, say in one line what is being checked, and bring its result next.
+**The first message for one ticket goes out when the reading is done**; a longer check (never a reproduction) never holds it back: send what you know, say in one line what is being checked, and bring its result next.
 
 ## 1. Find out what is true
 
