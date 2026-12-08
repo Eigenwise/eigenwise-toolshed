@@ -130,7 +130,7 @@ jobs:
 
 ## What it does not do
 
-No acknowledgment line, no Stop hook, no per-turn documentation check, no hash manifest, no warning about changed areas, no full refresh nobody asked for. A card changes only when a session found a claim on it that no longer holds, or when you run `refresh`.
+It blocks nothing and never stops a turn. A turn in which no area changed reads nothing from it. A card changes only when a session found a claim on it that no longer holds, or when you run `refresh`.
 
 ## Check it
 

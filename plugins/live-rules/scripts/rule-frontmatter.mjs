@@ -1,6 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
-
+// No Node built-ins here: the plugin's hooks module imports this file, and that environment has no Node.
 export class RuleParseError extends Error {}
 
 const FRONTMATTER_FENCE = "---";
@@ -12,8 +10,7 @@ const INDENTED_TEXT_LINE = /^\s+\S/;
 const BLOCK_SCALAR_INDICATOR = /^([>|])[+-]?\d*$/;
 const BLANK_OR_COMMENT_LINE = /^\s*(#.*)?$/;
 
-export function readRuleFile(filePath) {
-  const text = fs.readFileSync(filePath, "utf8");
+export function parseRuleText(text) {
   const { frontmatterLines, body } = splitFrontmatter(text);
   return { data: parseFrontmatterLines(frontmatterLines), body: body.trim() };
 }
@@ -175,14 +172,17 @@ function isTopLevel(braceDepth, openQuote) {
   return braceDepth === 0 && openQuote === null;
 }
 
-export function listMarkdownFiles(directory) {
-  if (!fs.existsSync(directory)) return [];
-  return fs
-    .readdirSync(directory, { withFileTypes: true })
-    .flatMap((entry) => {
-      const entryPath = path.join(directory, entry.name);
-      if (entry.isDirectory()) return listMarkdownFiles(entryPath);
-      return entry.name.endsWith(".md") ? [entryPath] : [];
-    })
-    .sort();
+export function splitPathPatterns(declared) {
+  if (typeof declared === "string") return splitOutsideBraces(declared);
+  if (Array.isArray(declared)) return declared.flatMap(splitPathPatterns);
+  return [];
+}
+
+// Claude Code drops a trailing "/**" and treats an empty list or only "**" as no condition at all.
+export function effectivePatterns(declared) {
+  const patterns = splitPathPatterns(declared)
+    .map((pattern) => (pattern.endsWith("/**") ? pattern.slice(0, -3) : pattern))
+    .filter((pattern) => pattern.length > 0);
+  const loadsEverywhere = patterns.length === 0 || patterns.every((pattern) => pattern === "**");
+  return loadsEverywhere ? null : patterns;
 }

@@ -21,7 +21,7 @@ concurrency:
 env:
   # Pinned so a new Claude Code release cannot turn every pull request red. host-canary.yml runs
   # the same check on the newest release as a signal that blocks nobody.
-  CLAUDE_CODE_VERSION: '2.1.326'
+  CLAUDE_CODE_VERSION: '2.1.339'
   # The type check of the hooks modules needs a TypeScript compiler, pinned like the host.
   TYPESCRIPT_VERSION: '5.9.3'
 

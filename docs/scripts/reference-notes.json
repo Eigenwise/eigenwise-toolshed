@@ -141,8 +141,14 @@
         "proof": ".claude/rules/"
       },
       {
+        "path": ".claude/prompt-rules/<name>.md",
+        "what": "A prompt rule: a `prompt` list of words, and the rule the hook brings in when a prompt has one of them. Claude Code does not read this folder, so it needs the plugin installed.",
+        "shared": "Committed like code.",
+        "proof": ".claude/prompt-rules/"
+      },
+      {
         "path": ".claude/skills/<name>/SKILL.md",
-        "what": "A project skill, for an instruction that a word in the request should trigger.",
+        "what": "A project skill, for a procedure to run on request.",
         "shared": "Committed like code.",
         "proof": ".claude/skills/"
       },
