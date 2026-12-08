@@ -105,4 +105,6 @@ test('only a proposal a round drafted counts as the round having drafted somethi
   expect(wasDraftedByARound({ evidence: ['retire:deploy-notes'] })).toBe(false)
   expect(wasDraftedByARound({ evidence: ['found-installed:live-rules'] })).toBe(false)
   expect(wasDraftedByARound({ evidence: [] })).toBe(false)
+  expect(wasDraftedByARound({ evidence: ['opportunity:release notes', 'drafted-unseen:release notes'] })).toBe(false)
+  expect(wasDraftedByARound({ evidence: ['opportunity:release notes'] })).toBe(true)
 })

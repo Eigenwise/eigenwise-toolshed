@@ -11,8 +11,8 @@ const ALWAYS_RULE_PATH = '/repo/.claude/rules/style.md'
 
 const API_AFTER_COMPACTION =
   'Live Rules: this project rule still applies. It is put back because the conversation was compacted.\n\nFrom .claude/rules/api.md:\n# API\nKeep handlers thin.'
-const API_CHANGED = 'Live Rules: this project rule changed since it was loaded. Follow the text below.\n\nFrom .claude/rules/api.md:\n# API\nKeep handlers thinner.'
-const RELEASE_FOR_PROMPT = 'Live Rules: this project rule matches this prompt. Follow it.\n\nFrom .claude/prompt-rules/release.md:\n# Releases\nUse the release script.'
+const API_CHANGED = 'Live Rules: this project rule changed since it was loaded, this is its text now.\n\nFrom .claude/rules/api.md:\n# API\nKeep handlers thinner.'
+const RELEASE_FOR_PROMPT = 'Live Rules: this project rule matches this prompt.\n\nFrom .claude/prompt-rules/release.md:\n# Releases\nUse the release script.'
 const RELEASE_AFTER_COMPACTION =
   'Live Rules: this project rule still applies. It is put back because the conversation was compacted.\n\nFrom .claude/prompt-rules/release.md:\n# Releases\nUse the release script.'
 

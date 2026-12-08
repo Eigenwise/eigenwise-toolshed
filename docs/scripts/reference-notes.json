@@ -89,6 +89,12 @@
         "proof": "round-data.json"
       },
       {
+        "path": ".claude/quartermaster/private/background-drafts.json",
+        "what": "Which repeatable things the side reading found were looked up in the background, which drafts came of them, and your own words each draft came from, so the same thing is looked up once, a day holds at most the set number of lookups, and your words stay out of the proposal files.",
+        "shared": "Personal. Kept out of git even when the other records are shared.",
+        "proof": "background-drafts.json"
+      },
+      {
         "path": ".claude/quartermaster/private/round-2026-12-01.html",
         "what": "The page for a round, or review-<date>.html for a review: one file with no network use that you open and answer in, then paste the block at its bottom back into the session. Quartermaster never publishes it.",
         "shared": "Personal. Kept out of git even when the other records are shared.",

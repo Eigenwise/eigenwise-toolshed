@@ -6,6 +6,7 @@ import type { SensedEvent } from './events'
 import { isSetAsideForNow } from './impressions'
 import type { Impression } from './impressions'
 import { isPersonsTurn } from './person-turn.mjs'
+import { isUnseenDraftFingerprint } from './proposals'
 import type { Proposal, parseProposal } from './proposals'
 import { cutTitleForALine, proposalInWordsForAModel } from './views/inbox'
 
@@ -102,9 +103,19 @@ export const noticeLine = (proposal: Pick<Proposal, 'id' | 'kind' | 'target'>): 
   "They answer yes, no or never this kind: record that with the proposal tool's decide (approve, reject or never-this-kind), " +
   "with the person's own words as the reason. If they say nothing about it, record nothing."
 
+// A draft written in the background has no counter behind it to grow, so it is named once, and again a window later.
+const unseenDraftNotice = (proposal: Proposal, sources: NoticeSources): ProposalNotice | undefined => {
+  const fingerprint = proposal.evidence.find(isUnseenDraftFingerprint)
+  const naming = lastNaming(proposal.id, sources.impressions)
+  const isDue = naming === undefined || isNamedBeforeTheWindow(naming, sources.now)
+
+  return fingerprint === undefined || !isDue ? undefined : { id: proposal.id, fingerprint, evidenceCount: 0, line: noticeLine(proposal) }
+}
+
 const noticeFor = (proposal: Proposal, sources: NoticeSources): ProposalNotice | undefined => {
   const candidate = sources.candidates.find(each => proposal.evidence.includes(each.fingerprint))
-  if (candidate === undefined || !isDueToBeNamed(proposal.id, candidate, sources)) return undefined
+  if (candidate === undefined) return unseenDraftNotice(proposal, sources)
+  if (!isDueToBeNamed(proposal.id, candidate, sources)) return undefined
 
   return { id: proposal.id, fingerprint: candidate.fingerprint, evidenceCount: evidenceCountOf(candidate, sources.sessionFiles), line: noticeLine(proposal) }
 }
