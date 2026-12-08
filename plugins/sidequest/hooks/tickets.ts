@@ -45,6 +45,9 @@ export type Ticket = ReadingNotes & {
   answerSent?: string
   // The minute the answer was sent, so the pane can say when. Absent on an answer sent before it was kept.
   answerSentAt?: string
+  // The minute the session took the answer up by moving the ticket on. From then the question is settled: the ticket
+  // is the person's again only when the session asks anew.
+  answerTakenAt?: string
   log: string[]
   otherFields: Frontmatter
   otherSections: Section[]
@@ -118,7 +121,8 @@ export type StoryPatch = Partial<Pick<Story, 'title' | 'destination' | 'inShort'
 const OPTIONAL_TICKET_FIELDS = ['story', 'branch', 'issue', 'pullRequest', 'startedBy'] as const
 const ANSWER_SENT = 'answerSent'
 const ANSWER_SENT_AT = 'answerSentAt'
-const TICKET_FIELD_NAMES = ['id', 'title', 'status', 'kind', 'mode', 'category', ...OPTIONAL_TICKET_FIELDS, 'blockedBy', 'decisions', 'uses', 'created', 'updated', ANSWER_SENT, ANSWER_SENT_AT]
+const ANSWER_TAKEN_AT = 'answerTakenAt'
+const TICKET_FIELD_NAMES = ['id', 'title', 'status', 'kind', 'mode', 'category', ...OPTIONAL_TICKET_FIELDS, 'blockedBy', 'decisions', 'uses', 'created', 'updated', ANSWER_SENT, ANSWER_SENT_AT, ANSWER_TAKEN_AT]
 const AWAITS_YES = 'awaitsYes'
 const DECISION_PICKS_SENT = 'decisionPicksSent'
 const WORDS_PER_DECISION_SENT = 'wordsPerDecisionSent'
@@ -250,6 +254,12 @@ const answerSentOf = (fields: Frontmatter, status: string, log: readonly string[
   return written.answerSent === undefined ? answerSentFromLog(status, log) : written
 }
 
+const answerTakenField = (fields: Frontmatter): Pick<Ticket, 'answerTakenAt'> => {
+  const takenAt = textField(fields, ANSWER_TAKEN_AT)
+
+  return takenAt === '' ? {} : { answerTakenAt: takenAt }
+}
+
 const usesField = (fields: Frontmatter): Pick<Ticket, 'uses'> => {
   const uses = listField(fields, 'uses')
 
@@ -295,6 +305,7 @@ export const parseTicket = (text: string, fallbackId = ''): Ticket => {
     doneWhen: sectionText(sections, 'Done when'),
     forYou: sectionText(sections, 'For you'),
     ...answerSentOf(fields, textField(fields, 'status'), log),
+    ...answerTakenField(fields),
     log,
     otherFields: fieldsOutside(fields, TICKET_FIELD_NAMES),
     otherSections: sectionsOutside(sections, TICKET_SECTION_NAMES),
@@ -322,6 +333,7 @@ export const serializeTicket = (ticket: Ticket): string => {
     updated: ticket.updated,
     answerSent: ticket.answerSent,
     answerSentAt: ticket.answerSent === undefined ? undefined : ticket.answerSentAt,
+    answerTakenAt: ticket.answerTakenAt,
   }
   const sections = [
     ...forYouSection(ticket.forYou),
@@ -363,7 +375,7 @@ export const newTicket = (id: string, patch: TicketPatch, stamp: string): Ticket
   ...patch,
 })
 
-export const withoutSentAnswer = (ticket: Ticket): Ticket => {
+const withoutUnusedAnswer = (ticket: Ticket): Ticket => {
   const kept = { ...ticket }
   delete kept.answerSent
   delete kept.answerSentAt
@@ -371,11 +383,33 @@ export const withoutSentAnswer = (ticket: Ticket): Ticket => {
   return kept
 }
 
-// Moving the ticket, or writing its For you again, is the session taking up what the person sent or asking anew.
-const takesUpSentAnswer = (patch: TicketPatch): boolean => patch.status !== undefined || patch.forYou !== undefined
+export const withoutSentAnswer = (ticket: Ticket): Ticket => {
+  const kept = withoutUnusedAnswer(ticket)
+  delete kept.answerTakenAt
+
+  return kept
+}
+
+// Writing its For you again, or moving it back to needs-you, is the session asking anew.
+const asksAnew = (patch: TicketPatch): boolean => patch.forYou !== undefined || patch.status === 'needs-you'
+
+// Seen on 8 December 2026: four answered tickets the person worked with themselves were moved on, the move dropped
+// the answer, and the board drew each question as waiting again. A move takes the answer up and the ticket says so.
+const withAnswerTakenUp = (ticket: Ticket, stamp: string): Ticket =>
+  ticket.answerSent === undefined ? ticket : { ...withoutSentAnswer(ticket), answerTakenAt: stamp }
+
+const SET_ASIDE = 'parked'
+
+// Setting a ticket aside acts on nothing: an answer nobody used is asked for again when the ticket comes back.
+const withSentAnswerSettled = (ticket: Ticket, patch: TicketPatch, stamp: string): Ticket => {
+  if (asksAnew(patch)) return withoutSentAnswer(ticket)
+  if (patch.status === SET_ASIDE) return withoutUnusedAnswer(ticket)
+
+  return patch.status === undefined ? ticket : withAnswerTakenUp(ticket, stamp)
+}
 
 export const applyTicketPatch = (ticket: Ticket, patch: TicketPatch, stamp: string): Ticket => ({
-  ...(takesUpSentAnswer(patch) ? withoutSentAnswer(ticket) : ticket),
+  ...withSentAnswerSettled(ticket, patch, stamp),
   ...patch,
   updated: dayOf(stamp),
 })
