@@ -5,7 +5,12 @@ import { dirname, join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { findLedgerFiles, ledgerFolderOf, parseArguments, problemWithArguments, projectSlug, summarize } from './summarize.mjs'
+import { findLedgerFiles, ledgerFolderOf, parseArguments, problemWithArguments, projectSlug, summarize, turnTicket } from './summarize.mjs'
+
+test('mixed work cannot fall back to the one routed agent that named a ticket', () => {
+  assert.equal(turnTicket({ ticketMixed: true, spawns: [{ ticket: 'DEV-9' }] }), undefined)
+  assert.equal(turnTicket({ spawns: [{ ticket: 'DEV-9' }] }), 'DEV-9')
+})
 
 const scratchFolders = []
 

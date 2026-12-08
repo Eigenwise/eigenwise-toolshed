@@ -1,6 +1,6 @@
 {
   "name": "observability",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "A local usage ledger and usage page. One JSON line per turn with the engine's own cost, tokens by model, tool calls and agent spawns. Off until /track on in a project. Nothing leaves the machine.",
   "license": "MIT",
   "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
