@@ -100,12 +100,20 @@ export const cameFromACandidate = (proposal: Pick<Proposal, 'evidence'>): boolea
 
 const RETIRE_EVIDENCE = 'retire:'
 
+/** The evidence prefix of a draft Quartermaster's code wrote in the background from a side reading and a lookup. */
+export const UNSEEN_DRAFT_EVIDENCE = 'drafted-unseen:'
+
+export const isUnseenDraftFingerprint = (fingerprint: string): boolean => fingerprint.startsWith(UNSEEN_DRAFT_EVIDENCE)
+
+const isOwnDraft = (proposal: Pick<Proposal, 'evidence'>): boolean =>
+  proposal.evidence.some(fingerprint => fingerprint.startsWith(RETIRE_EVIDENCE) || isUnseenDraftFingerprint(fingerprint))
+
 /**
- * A proposal an improvement round drafted: it has a candidate behind it, and it is not the unused-skill draft that
- * Quartermaster's own code writes with no round.
+ * A proposal an improvement round drafted: it has a candidate behind it, and it is not a draft Quartermaster's own
+ * code writes with no round (an unused skill, or one written in the background).
  */
 export const wasDraftedByARound = (proposal: Pick<Proposal, 'evidence'>): boolean =>
-  proposal.evidence.some(fingerprint => !fingerprint.startsWith(FOUND_INSTALLED_EVIDENCE) && !fingerprint.startsWith(RETIRE_EVIDENCE))
+  !isOwnDraft(proposal) && proposal.evidence.some(fingerprint => !fingerprint.startsWith(FOUND_INSTALLED_EVIDENCE))
 
 const ID_DIGITS = 4
 

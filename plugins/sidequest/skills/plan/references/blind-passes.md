@@ -1,6 +1,6 @@
 # Blind passes
 
-A blind pass is one fresh scout tagged `[route:review]` on the cheap tier. It gets only what it is handed, never this conversation, reads only the lines that cites, and answers in a few lines. It is a minute's work: a pass told to verify against the code went exploring for ten minutes while the person waited.
+A blind pass is one fresh scout tagged `[route:build]` on the mid tier. It gets only what it is handed, never this conversation, reads only the lines that cites, and answers in a few lines: a pass told to verify against the code went exploring while the person waited.
 
 Except the one before the questions, nobody waits for one. Say your piece and start the pass in the same message, in the foreground, so the person reads while it runs and its answer comes back in this same turn. Never sleep or loop to wait for it. When it returns, add only what it changes, then ask. The pass is your own check: never say it runs, that you wait for it, or what it struck.
 

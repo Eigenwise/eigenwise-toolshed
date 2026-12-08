@@ -1,6 +1,6 @@
 # Toolshed: project rules
 
-Read `ARCHITECTURE.md` (the contract) and `SCOPE.md` (the admission bar) before changing anything. They're short.
+Read `SCOPE.md` (the admission bar) before changing anything. `ARCHITECTURE.md` is the contract but it is huge: read "The five rules" and "How a plugin is built" near the top, then only the contracts section of the plugin you change ("Sidequest contracts", "Quartermaster contracts", "Codebase-mapper contracts", "Live-rules contracts", "Observability contracts", "Cross-plugin contracts"). Find each by searching for its heading, never read the whole file.
 
 ## Hard rules
 

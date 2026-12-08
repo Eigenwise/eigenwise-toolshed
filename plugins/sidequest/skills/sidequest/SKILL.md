@@ -50,7 +50,7 @@ Significant work goes on the board, so it stays visible:
 - **A quick lookup**: a scout with a route tag and no ticket.
 - **Yourself**: what is cheaper than briefing an agent, like a command you know or a file you can name. A command you repeat over many things runs on one first: read that result before the rest.
 
-Never narrate running agents. Never sleep or loop to wait for one, in any phase: its return comes to you as a new turn and cannot reach you while you wait in code, so end the turn, or do other work first. Show what agents found on return. Routing, categories and workflows: `references/routing.md`.
+Never narrate running agents, the board shows them; show what they found on return. Never sleep or loop to wait for one: its return comes as a new turn and cannot reach you while you wait in code, so end the turn, or do other work first. Routing, categories and workflows: `references/routing.md`.
 
 ## 4. Prove it on the real thing
 

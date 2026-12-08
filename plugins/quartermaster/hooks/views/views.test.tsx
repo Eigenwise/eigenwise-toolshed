@@ -199,6 +199,24 @@ test('the inbox lists a seeded proposal and a noticed candidate on every surface
   }
 })
 
+test("a background draft's detail shows the person's words from the private record, which the proposal file never holds", async ($, on) => {
+  const draft: Proposal = { ...SEEDED, id: 'P-0008', kind: 'skill', target: 'release notes drafting', evidence: ['opportunity:release notes drafting', 'drafted-unseen:release notes drafting'] }
+  const world = await startSession($, on, files => {
+    seedProposal(files, draft)
+    files.set(
+      `${QUARTERMASTER_FOLDER}/private/background-drafts.json`,
+      JSON.stringify({ version: 1, lookups: [], drafted: [{ fingerprint: 'opportunity:release notes drafting', at: '2026-11-15T09:00:00.000Z', proposal: 'P-0008', quote: 'same **way** as last week', session: 'conversa' }] }),
+    )
+  })
+  await runQuartermasterCommand($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'P-0008' })
+
+  expect((await ui.find({ type: 'Text', text: /^Your words/ }))?.text).toBe('Your words: "same way as last week"')
+  expect(world.files.get(`${QUARTERMASTER_FOLDER}/proposals/P-0008.md`)).not.toContain('last week')
+  await ui.unmount()
+})
+
 const NARROW_PANE = { ...PANE, props: { ...PANE.props, bodyColumns: 46 } } as const
 
 test('at 46 columns the answer buttons wrap onto further rows and none holds a line break', async ($, on) => {

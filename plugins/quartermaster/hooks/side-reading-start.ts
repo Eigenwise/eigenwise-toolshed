@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
+import type { RepeatableFinding } from './conversation-answers'
 import { privateNamesOf } from './conversation-masking'
 import type { SessionMemory } from './session-memory'
 import { readTheConversation } from './side-reading'
@@ -9,9 +10,10 @@ import { READING_MODEL } from './struggle-words'
 
 // The prompt is never held for it; past this the answer is no answer and nothing is kept.
 const SIDE_READING_TIMEOUT_MS = 20_000
-const SIDE_READING_TOKEN_CAP = 250
+// A repeatable finding carries two sentences, a quote and a phrase, which a badly answer's cap of 250 could cut.
+const SIDE_READING_TOKEN_CAP = 400
 
-async function privateNamesOfSession($: EngineInterface): Promise<string[]> {
+export async function privateNamesOfSession($: EngineInterface): Promise<string[]> {
   const [USERNAME, USER, HOME, USERPROFILE] = await Promise.all([$.env.get('USERNAME'), $.env.get('USER'), $.env.get('HOME'), $.env.get('USERPROFILE')])
 
   return privateNamesOf({ userNames: [USERNAME, USER], homeDirectory: USERPROFILE ?? HOME })
@@ -26,11 +28,16 @@ function conversationReaderOf($: EngineInterface): ConversationReader {
   }
 }
 
-/** Reads the conversation aside once, unless the person said Don't offer, and hands what it saw to the session's memory. */
-export async function readTheConversationAside($: EngineInterface, session: SessionMemory, typedPrompt: string): Promise<void> {
+/**
+ * Reads the conversation aside once, unless the person said Don't offer, hands what it saw going badly to the
+ * session's memory, and returns something repeatable it found.
+ */
+export async function readTheConversationAside($: EngineInterface, session: SessionMemory, typedPrompt: string): Promise<RepeatableFinding | undefined> {
   const now = await $.clock.now()
-  if ((await readRoundRecord(session.files, session.cwd, now)).offersStopped === true) return
+  if ((await readRoundRecord(session.files, session.cwd, now)).offersStopped === true) return undefined
   const request = { files: session.files, cwd: session.cwd, conversation: session.conversation, typedPrompt, now }
-  const observation = await readTheConversation(conversationReaderOf($), request)
-  if (observation !== undefined) session.noteObservation(observation)
+  const seen = await readTheConversation(conversationReaderOf($), request)
+  if (seen.observation !== undefined) session.noteObservation(seen.observation)
+
+  return seen.finding
 }

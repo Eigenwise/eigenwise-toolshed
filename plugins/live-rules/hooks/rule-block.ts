@@ -8,12 +8,12 @@ const FIRST_LINE: Record<GroundingReason, { one: string; many: string }> = {
     many: 'Live Rules: these project rules still apply. They are put back because the conversation was compacted.',
   },
   prompt: {
-    one: 'Live Rules: this project rule matches this prompt. Follow it.',
-    many: 'Live Rules: these project rules match this prompt. Follow them.',
+    one: 'Live Rules: this project rule matches this prompt.',
+    many: 'Live Rules: these project rules match this prompt.',
   },
   changed: {
-    one: 'Live Rules: this project rule changed since it was loaded. Follow the text below.',
-    many: 'Live Rules: these project rules changed since they were loaded. Follow the text below.',
+    one: 'Live Rules: this project rule changed since it was loaded, this is its text now.',
+    many: 'Live Rules: these project rules changed since they were loaded, this is their text now.',
   },
 }
 

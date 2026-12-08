@@ -25,10 +25,10 @@ const SESSIONS_TO_WATCH = UNUSED_SKILL_MIN_SESSIONS
  * string on its own indented line, which Markdown shows as written, so nothing in it can close a quote or start a
  * line. JSON leaves the two line separators unescaped, and a renderer may break on them.
  */
-const asJsonString = (name: string): string =>
+export const asJsonString = (name: string): string =>
   JSON.stringify(name).replace(/[\u2028\u2029]/g, separator => `\\u${separator.charCodeAt(0).toString(16)}`)
 
-const indented = (lines: readonly string[]): string[] => lines.map(line => `    ${line}`)
+export const indented = (lines: readonly string[]): string[] => lines.map(line => `    ${line}`)
 
 const changeSection = (key: string): string[] => [
   '## Change',

@@ -5,6 +5,7 @@ import type { Workspace } from '../proposal-tool'
 import { addRejections, changeRoundRecord, forgetStoredProposals, readIfPresent, readImpressions, readInsights, readProposals, readRejections, recordImpression } from '../store'
 import type { Insights } from '../insights'
 import { parseStruggleCache, struggleCachePath } from '../struggle-cache'
+import { quotesByProposal, readBackgroundDrafts } from '../background-drafts'
 import type { StruggleCache } from '../struggle-cache'
 import { insightsText, offerHint } from './insights-words'
 import { NOTHING_TO_OFFER, laterSilenceEndsOn, withLater, withOffersStopped, withRoundStarted } from '../round-due'
@@ -78,6 +79,8 @@ export function showWholeCommandsInPane(commands: ReadonlyMap<string, string>): 
 // The last look at how the work went, read from its file when the pane opens or the view is asked for, never per tool call.
 let lastLook: Insights | undefined
 let keptStruggles: StruggleCache = { readings: {} }
+// The person's own words behind each background draft, kept in the private folder and drawn only in the pane.
+let draftQuotes: ReadonlyMap<string, string> = new Map()
 
 async function readKeptStruggles(files: FileSystem, cwd: string): Promise<StruggleCache> {
   return parseStruggleCache(await readIfPresent(files, struggleCachePath(cwd)).catch(() => undefined))
@@ -87,6 +90,7 @@ async function readLastLook($: EngineInterface): Promise<Insights | undefined> {
   const cwd = await $.session.cwd()
   lastLook = await readInsights(filesOf($), cwd).catch(() => undefined)
   keptStruggles = await readKeptStruggles(filesOf($), cwd)
+  draftQuotes = quotesByProposal(await readBackgroundDrafts(filesOf($), cwd))
 
   return lastLook
 }
@@ -428,6 +432,7 @@ export const registerViews = (on: On): void => {
       wholeCommands,
       insights: lastLook,
       struggles: keptStruggles,
+      quotes: draftQuotes,
       now: await $.clock.now(),
     }
 
