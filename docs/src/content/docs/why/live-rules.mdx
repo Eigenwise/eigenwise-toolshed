@@ -20,7 +20,7 @@ So people write a rule, see no effect, and stop trusting rules.
 
 ## What you get
 
-Two skills. The plugin's one hook runs at session start to say, once, what the older version left behind. It starts no process, because Claude Code does the loading.
+Two skills. The plugin runs no hook and starts no process, because Claude Code does the loading.
 
 | Skill | What it does |
 | --- | --- |
@@ -53,7 +53,7 @@ A project has three rules and a codebase map. Something feels off, so you type `
 Three warnings, in two files, each with its fix:
 
 - `money.md` points at a folder that does not exist, so it never loads.
-- `old.md` still uses two keys from the older version. Claude Code ignores them, so the rule loads in every session when it was meant for a few files.
+- `old.md` uses two keys Claude Code does not read. It ignores them, so the rule loads in every session when it was meant for a few files.
 
 The map's own files are skipped. The map has its own check.
 
