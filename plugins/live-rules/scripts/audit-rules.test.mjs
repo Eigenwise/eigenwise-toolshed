@@ -5,9 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildPathIndex, effectivePatterns, patternMatchesIndex } from "./glob-match.mjs";
+import { effectivePatterns } from "./rule-frontmatter.mjs";
 import { listProjectFiles } from "./project-files.mjs";
 import { formatAuditTable } from "./audit-table.mjs";
+import { promptMatchers, promptMatches } from "./prompt-entries.mjs";
 import { auditRulesDirectory, isSamePath } from "./rule-audit.mjs";
 import { parseFrontmatterLines, splitFrontmatter } from "./rule-files.mjs";
 
@@ -64,14 +65,9 @@ test("effective patterns follow the engine: trailing /** dropped, bare ** means 
   assert.equal(effectivePatterns(undefined), null);
 });
 
-test("globs use gitignore semantics", () => {
-  const index = buildPathIndex(["src/app/main.ts", "db/schema.sql", "README.md"]);
-  assert.equal(patternMatchesIndex("*.sql", index), true);
-  assert.equal(patternMatchesIndex("src", index), true);
-  assert.equal(patternMatchesIndex("src/*.ts", index), false);
-  assert.equal(patternMatchesIndex("src/**/*.ts", index), true);
-  assert.equal(patternMatchesIndex("/README.md", index), true);
-  assert.equal(patternMatchesIndex("app/**", index), false);
+test("no-match agrees with the host: a dot folder and another case still count as a match", () => {
+  const root = makeProject({ ".github/ci.yml": "", "src/a.py": "", ".claude/rules/ci.md": '---\npaths: ["*.yml", "src/*.PY"]\n---\n# CI\n' });
+  assert.deepEqual(findingCodes(audit(root), "ci.md"), []);
 });
 
 test("the directory walk skips node_modules and .git", () => {
@@ -254,4 +250,83 @@ test("an ordinary rule over the limit still warns, even beside the codebase map"
   const report = audit(project);
   assert.deepEqual(findingCodes(report, "guides/long.md"), ["over-budget"]);
   assert.equal(report.skippedCodebaseMapFiles, 1);
+});
+
+test("a prompt entry matches whole words in any case, phrases across whitespace, and /expressions/", () => {
+  const matches = (declared, prompt) => promptMatches(promptMatchers(declared), prompt);
+  assert.equal(matches(["ship"], "Ship it"), true);
+  assert.equal(matches(["ship"], "the relationship"), false);
+  assert.equal(matches("cut a release, hotfix", "cut  a release"), true);
+  assert.equal(matches(["/\\bv\\d+\\.\\d+/"], "bump to V2.3"), true);
+  assert.equal(matches(["/\\bv\\d+\\.\\d+/"], "bump the version"), false);
+  assert.deepEqual(promptMatchers(["/(/", ""]), []);
+});
+
+test("a prompt rule in .claude/rules/ is told to move to .claude/prompt-rules/", () => {
+  const root = makeProject({ ".claude/rules/release.md": "---\nprompt: [release]\nkeywords: [ship]\n---\n# Release\n" });
+  const findings = audit(root).rules[0].findings;
+  assert.deepEqual(findings.map((finding) => finding.code), ["ignored-field", "ignored-field"]);
+  for (const finding of findings) assert.match(finding.fix, /\.claude\/prompt-rules\/ with a "prompt" list/);
+});
+
+test("prompt rules are audited: a clean one, one with no usable entry, one over the path-scoped budget, one unreadable", () => {
+  const root = makeProject({
+    ".claude/prompt-rules/release.md": "---\nprompt:\n  - release\n---\n# Release\nUse the script.\n",
+    ".claude/prompt-rules/empty.md": "---\nprompt: []\n---\n# Empty\n",
+    ".claude/prompt-rules/bad-expression.md": "---\nprompt:\n  - /(/\n---\n# Bad\n",
+    ".claude/prompt-rules/long.md": `---\nprompt: [deploy]\n---\n# Deploy\n${"x".repeat(1600)}`,
+    ".claude/prompt-rules/longer.md": `---\nprompt: [deploy]\n---\n# Deploy\n${"x".repeat(2100)}`,
+    ".claude/prompt-rules/broken.md": "---\nprompt: [a\nnot a pair\n---\nBody",
+  });
+  const report = audit(root);
+  const codesOf = (file) => report.promptRules.find((rule) => rule.file === file).findings.map((finding) => finding.code);
+  assert.deepEqual(codesOf("release.md"), []);
+  assert.deepEqual(codesOf("empty.md"), ["no-prompt-entry"]);
+  assert.deepEqual(codesOf("bad-expression.md"), ["no-prompt-entry"]);
+  assert.deepEqual(codesOf("long.md"), []);
+  assert.deepEqual(codesOf("longer.md"), ["over-budget"]);
+  assert.deepEqual(codesOf("broken.md"), ["parse-error"]);
+  assert.equal(report.promptRules.find((rule) => rule.file === "release.md").scope, "prompt");
+  assert.equal(report.errorCount, 1);
+  assert.equal(report.alwaysLoadedBytes, 0);
+});
+
+test("the table shows prompt rules in their own section, and --file can name one", () => {
+  const root = makeProject({ ".claude/rules/a.md": "# A\n", ".claude/prompt-rules/empty.md": "---\nprompt: []\n---\n# Empty\n" });
+  const result = spawnSync(process.execPath, [SCRIPT, "--table", "--file", ".claude/prompt-rules/empty.md"], { cwd: root, encoding: "utf8" });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /Prompt rules in .*prompt-rules/);
+  assert.match(result.stdout, /WARNING empty\.md: no usable "prompt" entry/);
+  assert.doesNotMatch(result.stdout, /^a\.md/m);
+});
+
+test("a rule file whose name says nothing is flagged, in both folders, and a real name is not", () => {
+  const root = makeProject({
+    ".claude/rules/001.md": "# Keep handlers thin\n",
+    ".claude/rules/guides/rule2.md": "# Use plain words\n",
+    ".claude/rules/untitled.md": "# Log in English\n",
+    ".claude/rules/rule-of-three.md": "# Rule of three\n",
+    ".claude/rules/map/007.md": '---\npaths: ["src/**"]\n---\n# Area\n',
+    ".claude/prompt-rules/Note_3.md": "---\nprompt: [release]\n---\n# Release\n",
+  });
+  const report = audit(root);
+  const unclear = [...report.rules, ...report.promptRules].filter((rule) => rule.findings.some((finding) => finding.code === "unclear-name")).map((rule) => rule.file);
+  assert.deepEqual(unclear.sort(), ["001.md", "Note_3.md", "guides/rule2.md", "untitled.md"]);
+  const finding = report.rules.find((rule) => rule.file === "001.md").findings[0];
+  assert.equal(finding.severity, "warning");
+  assert.match(finding.message, /the name "001" says nothing about the rule/);
+  assert.match(formatAuditTable(report), /WARNING 001\.md: the name "001" says nothing about the rule/);
+});
+
+test("unclear-name also catches placeholder words and digits with separators, and leaves real names alone", () => {
+  const unclearNames = ["notes", "todo", "temp", "tmp", "draft", "test", "01_", "2-3", "Rules_02"];
+  const clearNames = ["rule-of-three", "2fa", "new-hire", "007-bond", "test-layout", "notes-on-style"];
+  const root = makeProject(Object.fromEntries([...unclearNames, ...clearNames].map((name) => [`.claude/rules/${name}.md`, `# ${name}\n`])));
+  const flagged = audit(root).rules.filter((rule) => rule.findings.some((finding) => finding.code === "unclear-name")).map((rule) => rule.file.replace(/\.md$/, ""));
+  assert.deepEqual(flagged.sort(), [...unclearNames].sort());
+});
+
+test("a negated pattern selects no file, so it is never a dead glob", () => {
+  const root = makeProject({ "src/a.ts": "", ".claude/rules/src.md": '---\npaths: ["src/**", "!src/gen/**"]\n---\n# Src\n' });
+  assert.deepEqual(findingCodes(audit(root), "src.md"), []);
 });

@@ -1,8 +1,10 @@
 import os from "node:os";
 import path from "node:path";
 import { UsageError } from "./command-line.mjs";
-import { buildPathIndex, effectivePatterns, patternMatchesIndex } from "./glob-match.mjs";
+import { compilePathPattern, isNegatedPattern } from "./path-match.mjs";
 import { listProjectFiles } from "./project-files.mjs";
+import { promptMatchers } from "./prompt-entries.mjs";
+import { effectivePatterns } from "./rule-frontmatter.mjs";
 import { listMarkdownFiles, readRuleFile } from "./rule-files.mjs";
 
 export const ALWAYS_LOADED_BUDGET_BYTES = 1500;
@@ -12,29 +14,41 @@ export const SCOPED_BUDGET_BYTES = 2048;
 export const CODEBASE_MAP_INDEX_FILE = "codebase-map.md";
 export const CODEBASE_MAP_CARDS_FOLDER = "map/";
 
+// Seen: 25 rule files named 001.md to 019.md in two real projects, written that way by an earlier converter.
+const NAME_THAT_SAYS_NOTHING = /^(?:[\d\s._-]*\d[\d\s._-]*|(?:rules?|notes?|untitled|new|misc|todo|temp|tmp|draft|test)[\d\s._-]*)$/i;
+
+const MOVE_TO_PROMPT_RULES =
+  'Rules cannot match prompt words. Move the file to .claude/prompt-rules/ with a "prompt" list of the words; the Live Rules hook brings it in when a prompt has one.';
+
 const FIELDS_CLAUDE_CODE_IGNORES = {
   globs: 'Rename the key to "paths".',
   glob: 'Rename the key to "paths".',
   dirs: 'Move each directory into "paths" as "<dir>/**".',
   dir: 'Move the directory into "paths" as "<dir>/**".',
-  prompt: "Rules cannot match prompt words. Turn this into a skill whose description names the trigger.",
-  prompts: "Rules cannot match prompt words. Turn this into a skill whose description names the trigger.",
-  keywords: "Rules cannot match prompt words. Turn this into a skill whose description names the trigger.",
+  prompt: MOVE_TO_PROMPT_RULES,
+  prompts: MOVE_TO_PROMPT_RULES,
+  keywords: MOVE_TO_PROMPT_RULES,
   include: 'Replace the key with an "@path" line in the body.',
   includes: 'Replace the key with an "@path" line in the body.',
   priority: "Rules have no priority. Delete the key.",
   enabled: "Rules have no on/off key. Move the file out of .claude/rules/ to switch it off.",
 };
 
-export function auditRulesDirectory({ rulesDirectory, projectRoot, onlyFile }) {
+export function promptRulesDirectoryBeside(rulesDirectory) {
+  return path.join(rulesDirectory, "..", "prompt-rules");
+}
+
+export function auditRulesDirectory({ rulesDirectory, projectRoot, onlyFile, promptRulesDirectory = promptRulesDirectoryBeside(rulesDirectory) }) {
   const everyRule = listMarkdownFiles(rulesDirectory).map((filePath) => loadRule(rulesDirectory, filePath));
   const loaded = everyRule.filter((rule) => !isCodebaseMapFile(rule.file));
   const skippedCodebaseMapFiles = everyRule.length - loaded.length;
   const codebaseMapIndexBytes = everyRule.find((rule) => rule.file === CODEBASE_MAP_INDEX_FILE && rule.patterns === null)?.bodyBytes ?? 0;
-  const pathIndex = buildIndexWhenNeeded(loaded, projectRoot);
+  const projectFiles = listFilesWhenNeeded(loaded, projectRoot);
   const duplicateFindings = findDuplicateFindings(loaded);
-  const rules = loaded.map((rule) => auditRule(rule, pathIndex, duplicateFindings.get(rule.file) ?? []));
-  return buildReport({ rulesDirectory, projectRoot, onlyFile, rules, globCheckRan: pathIndex !== null, skippedCodebaseMapFiles, codebaseMapIndexBytes });
+  const rules = loaded.map((rule) => auditRule(rule, projectFiles, duplicateFindings.get(rule.file) ?? []));
+  const promptRules = listMarkdownFiles(promptRulesDirectory).map((filePath) => auditPromptRule(loadRule(promptRulesDirectory, filePath)));
+  const locations = { rulesDirectory, promptRulesDirectory, projectRoot, onlyFile };
+  return buildReport({ locations, rules, promptRules, globCheckRan: projectFiles !== null, skippedCodebaseMapFiles, codebaseMapIndexBytes });
 }
 
 function isCodebaseMapFile(file) {
@@ -58,26 +72,49 @@ export function isSamePath(left, right, platform = process.platform) {
   return leftFolder === rightFolder;
 }
 
-function buildIndexWhenNeeded(loaded, projectRoot) {
+function listFilesWhenNeeded(loaded, projectRoot) {
   const hasScopedRule = loaded.some((rule) => Array.isArray(rule.patterns));
   const isUserScope = isSamePath(projectRoot, os.homedir());
   if (!hasScopedRule || isUserScope) return null;
-  return buildPathIndex(listProjectFiles(projectRoot));
+  return listProjectFiles(projectRoot);
 }
 
-function auditRule(rule, pathIndex, duplicateFindings) {
-  if (rule.parseError !== undefined) {
-    const finding = makeFinding("parse-error", "error", rule.parseError, "Fix the frontmatter so each line is key: value or a - item.");
-    return { file: rule.file, scope: "unreadable", paths: [], bodyBytes: 0, findings: [finding] };
-  }
+function unreadableRule(rule) {
+  const finding = makeFinding("parse-error", "error", rule.parseError, "Fix the frontmatter so each line is key: value or a - item.");
+  return { file: rule.file, scope: "unreadable", paths: [], bodyBytes: 0, findings: [finding] };
+}
+
+function auditRule(rule, projectFiles, duplicateFindings) {
+  if (rule.parseError !== undefined) return unreadableRule(rule);
   const findings = [
+    ...unclearNameFindings(rule.file),
     ...ignoredFieldFindings(rule.data),
-    ...unmatchedPatternFindings(rule.patterns, pathIndex),
-    ...budgetFindings(rule),
+    ...unmatchedPatternFindings(rule.patterns, projectFiles),
+    ...budgetFindings(rule.bodyBytes, rule.patterns === null),
     ...duplicateFindings,
   ];
   const scope = rule.patterns === null ? "always" : "paths";
   return { file: rule.file, scope, paths: rule.patterns ?? [], bodyBytes: rule.bodyBytes, findings };
+}
+
+// A prompt rule loads only when a prompt has one of its words, so it is held to the path-scoped budget.
+function auditPromptRule(rule) {
+  if (rule.parseError !== undefined) return unreadableRule(rule);
+  const findings = [...unclearNameFindings(rule.file), ...promptEntryFindings(rule.data), ...budgetFindings(rule.bodyBytes, false)];
+  return { file: rule.file, scope: "prompt", paths: [], bodyBytes: rule.bodyBytes, findings };
+}
+
+function unclearNameFindings(file) {
+  const name = path.posix.basename(file, ".md");
+  if (!NAME_THAT_SAYS_NOTHING.test(name)) return [];
+  const fix = "Rename it to what the rule says, for example its heading in a few words.";
+  return [makeFinding("unclear-name", "warning", `the name "${name}" says nothing about the rule`, fix)];
+}
+
+function promptEntryFindings(data) {
+  if (promptMatchers(data.prompt).length > 0) return [];
+  const fix = 'Add a "prompt" list of the words or phrases that should bring the rule in, or /regular expressions/ between slashes.';
+  return [makeFinding("no-prompt-entry", "warning", 'no usable "prompt" entry, so no prompt ever brings this rule in', fix)];
 }
 
 function makeFinding(code, severity, message, fix) {
@@ -90,21 +127,20 @@ function ignoredFieldFindings(data) {
     .map((key) => makeFinding("ignored-field", "warning", `"${key}" is not a key Claude Code reads in a rule, so it is ignored`, FIELDS_CLAUDE_CODE_IGNORES[key]));
 }
 
-function unmatchedPatternFindings(patterns, pathIndex) {
-  if (patterns === null || pathIndex === null) return [];
+function unmatchedPatternFindings(patterns, projectFiles) {
+  if (patterns === null || projectFiles === null) return [];
   return patterns
-    .filter((pattern) => !patternMatchesIndex(pattern, pathIndex))
+    .filter((pattern) => !isNegatedPattern(pattern) && !projectFiles.some(compilePathPattern(pattern)))
     .map((pattern) => makeFinding("no-match", "warning", `paths glob "${pattern}" matches no file in the project`, "Fix the glob, or delete the rule if that code is gone."));
 }
 
-function budgetFindings(rule) {
-  const isAlwaysLoaded = rule.patterns === null;
+function budgetFindings(bodyBytes, isAlwaysLoaded) {
   const budget = isAlwaysLoaded ? ALWAYS_LOADED_BUDGET_BYTES : SCOPED_BUDGET_BYTES;
-  if (rule.bodyBytes <= budget) return [];
+  if (bodyBytes <= budget) return [];
   const fix = isAlwaysLoaded
     ? "Trim it, or add a paths glob so it loads only where it applies."
     : "Trim it, or split it by concern into separate files.";
-  return [makeFinding("over-budget", "warning", `body is ${rule.bodyBytes} bytes, the budget here is ${budget}`, fix)];
+  return [makeFinding("over-budget", "warning", `body is ${bodyBytes} bytes, the budget here is ${budget}`, fix)];
 }
 
 function findDuplicateFindings(loaded) {
@@ -136,28 +172,38 @@ function extractHeadings(body) {
     .filter((heading) => heading !== undefined);
 }
 
-function buildReport({ rulesDirectory, projectRoot, onlyFile, rules, globCheckRan, skippedCodebaseMapFiles, codebaseMapIndexBytes }) {
+function buildReport({ locations, rules, promptRules, globCheckRan, skippedCodebaseMapFiles, codebaseMapIndexBytes }) {
+  const { rulesDirectory, promptRulesDirectory, projectRoot, onlyFile } = locations;
   const alwaysLoaded = rules.filter((rule) => rule.scope === "always");
-  const shown = selectRules(rules, rulesDirectory, onlyFile);
+  const shown = selectShownRules({ rules, promptRules }, locations);
+  const shownTogether = [...shown.rules, ...shown.promptRules];
   return {
     rulesDirectory,
+    promptRulesDirectory,
     projectRoot,
     globCheck: globCheckRan ? "ran" : "skipped",
-    rules: shown,
+    rules: shown.rules,
+    promptRules: shown.promptRules,
     skippedCodebaseMapFiles,
     codebaseMapIndexBytes,
     alwaysLoadedRuleCount: alwaysLoaded.length + (codebaseMapIndexBytes > 0 ? 1 : 0),
     alwaysLoadedBytes: alwaysLoaded.reduce((total, rule) => total + rule.bodyBytes, codebaseMapIndexBytes),
-    errorCount: countFindings(shown, "error"),
-    warningCount: countFindings(shown, "warning"),
+    errorCount: countFindings(shownTogether, "error"),
+    warningCount: countFindings(shownTogether, "warning"),
   };
 }
 
-function selectRules(rules, rulesDirectory, onlyFile) {
-  if (onlyFile === undefined) return rules;
-  const wanted = path.relative(rulesDirectory, path.resolve(onlyFile)).split(path.sep).join("/");
-  const selected = rules.filter((rule) => rule.file === wanted);
-  if (selected.length === 0) throw new UsageError(`no rule file matches ${onlyFile} under ${rulesDirectory}`);
+function rulesNamed(rules, directory, onlyFile) {
+  const wanted = path.relative(directory, path.resolve(onlyFile)).split(path.sep).join("/");
+  return rules.filter((rule) => rule.file === wanted);
+}
+
+function selectShownRules({ rules, promptRules }, { rulesDirectory, promptRulesDirectory, onlyFile }) {
+  if (onlyFile === undefined) return { rules, promptRules };
+  const selected = { rules: rulesNamed(rules, rulesDirectory, onlyFile), promptRules: rulesNamed(promptRules, promptRulesDirectory, onlyFile) };
+  if (selected.rules.length + selected.promptRules.length === 0) {
+    throw new UsageError(`no rule file matches ${onlyFile} under ${rulesDirectory} or ${promptRulesDirectory}`);
+  }
   return selected;
 }
 

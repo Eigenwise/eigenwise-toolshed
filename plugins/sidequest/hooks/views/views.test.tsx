@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine, FoundElement } from 'claude-code/testing'
-import type { AgentSpawnInput, On, RenderSurface } from 'claude-code'
+import type { AgentInfo, AgentSpawnInput, On, RenderSurface } from 'claude-code'
 
 import type { BoardCard, FinishedAgent } from '../../types'
 import { DEFAULT_BOARD_CONFIG, mergeBoardConfig } from '../board-config'
@@ -21,6 +21,19 @@ const NOW = Date.parse('2026-11-16T10:02:00Z')
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 // Four mounts in one test ran past the 5 s default on a slow Windows runner (CI run 44288588237).
 const EVERY_SURFACE = { timeoutMs: 20_000 }
+
+// The engine lists more about an agent since 2.1.330 (kind, token counts, folder); these tests read none of it.
+const listedAgent = (agent: Pick<AgentInfo, 'id' | 'description' | 'type' | 'status'>): AgentInfo => ({
+  kind: 'local_agent',
+  taskStatus: 'running',
+  label: agent.description,
+  startTime: 0,
+  cwd: ROOT,
+  tokenCount: 0,
+  tokenSamples: [],
+  hasRow: true,
+  ...agent,
+})
 
 const PANE = {
   plugin: 'sidequest',
@@ -2092,9 +2105,9 @@ test('a scout started with only a route tag is listed in the pane with what it d
   let scoutStatus: 'running' | 'completed' = 'running'
   on('agent.list', () => ({
     value: [
-      { id: 'agent-7', description: 'Find the retry code', type: 'sidequest:scout', status: scoutStatus },
-      { id: 'agent-8', description: 'A forked skill', type: 'fork', status: 'running' },
-      { id: 'agent-9', description: 'Long gone', type: 'Explore', status: 'completed' },
+      listedAgent({ id: 'agent-7', description: 'Find the retry code', type: 'sidequest:scout', status: scoutStatus }),
+      listedAgent({ id: 'agent-8', description: 'A forked skill', type: 'fork', status: 'running' }),
+      listedAgent({ id: 'agent-9', description: 'Long gone', type: 'Explore', status: 'completed' }),
     ],
   }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -2371,7 +2384,7 @@ test('a lookup that finished stays a pressable row after later turns and opens o
   const standIn = standInForEngine(on, seededBoard())
   const agentIds = ['agent-31', 'agent-32']
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: agentIds.shift() ?? 'agent-none' }))
-  let listed = [{ id: 'agent-31', description: 'Find the retry code', type: 'sidequest:scout', status: 'completed' as const }]
+  let listed = [listedAgent({ id: 'agent-31', description: 'Find the retry code', type: 'sidequest:scout', status: 'completed' })]
   on('agent.list', () => ({ value: listed }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -2610,7 +2623,7 @@ test('what the person says about a ticket whose agent is running goes to that ag
   const standIn = standInForEngine(on, files)
   const sent: { to: string; text: string }[] = []
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'agent-7' }))
-  on('agent.list', () => ({ value: [{ id: 'agent-7', description: 'SQ-1 Retry', type: 'sidequest:worker', status: 'running' }] }))
+  on('agent.list', () => ({ value: [listedAgent({ id: 'agent-7', description: 'SQ-1 Retry', type: 'sidequest:worker', status: 'running' })] }))
   on('session.send', (_, e) => {
     sent.push({ to: e.to, text: e.text })
 

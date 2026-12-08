@@ -2,6 +2,7 @@ export function formatAuditTable(report) {
   const lines = [`Rules in ${report.rulesDirectory}`, ""];
   if (report.rules.length === 0) lines.push("No rule files found.");
   else lines.push(...formatRuleRows(report.rules), "", ...formatFindings(report.rules));
+  if (report.promptRules.length > 0) lines.push("", `Prompt rules in ${report.promptRulesDirectory}`, "", ...formatRuleRows(report.promptRules), "", ...formatFindings(report.promptRules));
   if (report.skippedCodebaseMapFiles > 0) lines.push("", formatSkippedCodebaseMap(report));
   lines.push("", formatTotals(report));
   return lines.join("\n");
