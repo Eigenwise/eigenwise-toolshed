@@ -13,7 +13,7 @@ Answer one question at a time from the ledger. Run the summary script, read its 
 node "${CLAUDE_PLUGIN_ROOT}/scripts/summarize.mjs" <project path> --by <grouping> [--since <date>] [--top <n>]
 ```
 
-`<project path>` is the project root (a subfolder works too). A ledger file ending in `.jsonl` works as well. The script reads every ledger of the project: the one file per session this version writes, and the one file per project the older version wrote, rolled-aside files included.
+`<project path>` is the project root (a subfolder works too). A ledger file ending in `.jsonl` works as well. The script reads every ledger of the project: the one file per session, and a one-file-per-project ledger when one exists, rolled-aside files included.
 
 | Question | Arguments |
 | --- | --- |

@@ -14,7 +14,7 @@ import type { FileSystem } from '../store'
 import { isSetAsideForNow, waitEndsOn } from '../impressions'
 import type { Impression } from '../impressions'
 import type { ImpressionKind } from '../impressions'
-import { configDirectoryOfSession } from '../older-toolshed-session'
+import { configDirectoryOfSession } from '../session-config-directory'
 import { impressionsPathFor } from '../session-memory'
 import {
   EMPTY_RECORDS,

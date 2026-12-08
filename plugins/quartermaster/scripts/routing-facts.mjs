@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { readJsonOrEmpty } from "./upgrade-scan.mjs";
+import { readJsonOrEmpty } from "./host-records.mjs";
 
 const ROUTING_KILLERS = ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"];
 const MOST_MODELS_SHOWN = 20;

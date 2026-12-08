@@ -101,12 +101,6 @@
         "proof": "rejected.md"
       },
       {
-        "path": ".claude/quartermaster/upgrade-kept.md",
-        "what": "What you kept on purpose during an upgrade, one line each with the date and your reason.",
-        "shared": "Personal by default.",
-        "proof": "upgrade-kept.md"
-      },
-      {
         "path": ".claude/quartermaster/.gitignore",
         "what": "Keeps the whole records folder out of git, because it also holds saved copies of your local settings.",
         "shared": "Delete it to commit the records.",
@@ -128,7 +122,7 @@
       },
       {
         "path": ".claude/rules/guides/<name>.md",
-        "what": "Guidance a person wrote in an older map, such as a style guide or a how-to, kept in its own words with `paths` frontmatter. Written only when an older map held some. Refresh never touches it.",
+        "what": "Guidance a person wrote that the code cannot tell you, such as a style guide or a how-to, with `paths` frontmatter. Refresh never touches it.",
         "shared": "Committed like code.",
         "proof": ".claude/rules/guides/<name>.md"
       },
@@ -168,7 +162,7 @@
       },
       {
         "path": "~/.claude/observability/board.html",
-        "what": "The usage page, a self-contained page written when you run `/usage-page`. The file keeps the older version's name.",
+        "what": "The usage page, a self-contained page written when you run `/usage-page`.",
         "shared": "Personal. Lives in your config folder.",
         "proof": "observability/board.html"
       }
@@ -227,32 +221,8 @@
         "what": "Lists the Toolshed plugins already installed for a project, each with its undo. Writes nothing."
       },
       {
-        "file": "scripts/upgrade-scan.mjs",
-        "what": "Read-only scan of what is left of the older version in a project, with a verdict per leftover, and an offer per file where the agent teams switch is on."
-      },
-      {
-        "file": "scripts/upgrade-kept.mjs",
-        "what": "Records what you kept on purpose during an upgrade."
-      },
-      {
-        "file": "scripts/upgrade-quiet-projects.mjs",
-        "what": "Lists projects with the older version on and no session or commit in 30 days. `--switch-off` switches it off there after your yes."
-      },
-      {
-        "file": "scripts/upgrade-rules-convert.mjs",
-        "what": "Converts the older rules (`.claude/live-rules/` or the single `.claude/live-rules.md` page) into `.claude/rules/` and project skills. Prints the plan; `--write` applies it."
-      },
-      {
         "file": "scripts/project-folder.mjs",
         "what": "What the root of a project folder holds, for `outfit`: whether it is empty or a git repository, its manifests and instruction files, a board, and what sits under `.claude/`. Bounded JSON, read-only."
-      },
-      {
-        "file": "scripts/upgrade-review-refs.mjs",
-        "what": "Deletes the older version's review refs that are already merged into the checked-out commit and prints how many there were and how many went. Part of `upgrade`."
-      },
-      {
-        "file": "scripts/upgrade-home.mjs",
-        "what": "The home folder cleanup after the last project moved, one group at a time."
       }
     ],
     "codebase-mapper": [

@@ -36,17 +36,13 @@ Without the human. Run each command alone and exactly as written: one command pe
   ```
 
   It runs `claude plugin list --json` itself and keeps this project's rows.
-- Look for the older version and for installs made by hand:
-
-  ```sh
-  node "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade-scan.mjs" --project "${CLAUDE_PROJECT_DIR}" --line
-  ```
+- Look for installs made by hand:
 
   ```sh
   node "${CLAUDE_PLUGIN_ROOT}/scripts/found-installed.mjs" --project "${CLAUDE_PROJECT_DIR}"
   ```
 
-  Silence from both means neither applies. `references/existing-project.md` says what to do with what they print.
+  Silence means none. `references/existing-project.md` says what to do with what it prints.
 
 ## 2. Present what you found
 

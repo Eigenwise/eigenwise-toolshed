@@ -15,7 +15,7 @@ claude plugin install codebase-mapper@eigenwise-toolshed
 ```
 .claude/rules/codebase-map.md     the index: what the system is, the areas, the key flows
 .claude/rules/map/<area>.md       one card per area
-.claude/rules/guides/<name>.md    only when an older map held hand-written guidance: copied, never rewritten
+.claude/rules/guides/<name>.md    guidance a person wrote that the code cannot tell you: never on a card, never touched by refresh
 ```
 
 The index has no `paths` frontmatter, so it is always loaded, and it comes back after a compaction. It stays under 40 lines, the last one saying how to edit a card by hand.
@@ -131,14 +131,6 @@ jobs:
 ## What it does not do
 
 No acknowledgment line, no Stop hook, no per-turn documentation check, no hash manifest, no warning about changed areas, no full refresh nobody asked for. A card changes only when a session found a claim on it that no longer holds, or when you run `refresh`.
-
-## Moving from an older map
-
-Where `.claude/.codebase-info/` exists and this map does not, the first session in that project says once that the older map is not used and that `/codebase-mapper:map` builds a new one from it. When Quartermaster is installed it says it instead.
-
-Older versions kept the map in `.claude/.codebase-info/` and injected it with hooks. Run `map` in that project. It reads the old documents as source material, checks what it uses against the code, and writes the new index and cards. It then asks whether to delete `.claude/.codebase-info/`, and removes it only on a yes. Not everything in an old map describes code. A style guide, a how-to or an evaluation guide that someone wrote by hand never goes on a card, because `refresh` rewrites a card from the code and would erase it. `map` copies each such document to `.claude/rules/guides/<name>.md`, in its own words, with `paths` for the files it is about, and `refresh` never touches that folder. Lessons and incident notes go to your memory when the map is your own, and into a guide when git tracks the map, so the team keeps them. `map` ends by listing every old document and where it went.
-
-Where git tracks the old folder, the map is the team's, so move it for everyone in one commit: the new index and cards and the old folder removed. The plugin key in the committed settings needs no edit: keep it for `map` and `refresh`, or take it out. The cards are plain rules files, so they load with the plugin off or never installed. Until that commit merges, a teammate on this version has no map, and one person's own copy drifts from the team's. After the merge a teammate needs to install nothing. A branch that still edits a file in the old folder gets a conflict when it merges the move, and puts that fact on the card instead.
 
 ## Check it
 

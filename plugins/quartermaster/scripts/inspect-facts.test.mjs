@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { hostProjectSlug } from "./upgrade-scan.mjs";
+import { hostProjectSlug } from "./host-records.mjs";
 import { agentTeamsReport, pluginLines, pluginReport, runInspectFacts } from "./inspect-facts.mjs";
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), "inspect-facts.mjs");
@@ -53,36 +53,20 @@ describe("inspect keeps to this project and names what it counts", () => {
     assert.deepEqual(kept.map((line) => line.split(" ")[0]), ["sidequest@eigenwise-toolshed", "quartermaster@eigenwise-toolshed"]);
   });
 
-  test("says which of the three a row of ours is, by its version under the one marketplace name, and never offers an update for a plugin this version does not have", () => {
+  test("a row is its id, version, scope and switch, whatever its version or marketplace", () => {
     const rows = [
       row("sidequest@eigenwise-toolshed", "user", undefined, "6.10.3"),
-      row("quartermaster@eigenwise-toolshed", "user", undefined, "2.0.0"),
-      row("live-rules@toolshed-next", "user", undefined, "0.6.0"),
-      row("quality-gate@eigenwise-toolshed", "user", undefined, "1.5.1"),
+      row("quartermaster@eigenwise-toolshed", "user", undefined, "3.0.0"),
+      { ...row("live-rules@eigenwise-toolshed", "project", project, ""), enabled: false },
       row("unrelated@elsewhere", "user"),
     ];
     const [, ...lines] = pluginLines(rows, project);
     assert.deepEqual(lines, [
-      "sidequest@eigenwise-toolshed 6.10.3 user enabled (the older Toolshed: /quartermaster:upgrade says how to update it)",
-      "quartermaster@eigenwise-toolshed 2.0.0 user enabled (this version)",
-      "live-rules@toolshed-next 0.6.0 user enabled (this version under its earlier name: /quartermaster:upgrade moves it)",
-      "quality-gate@eigenwise-toolshed 1.5.1 user enabled (the older Toolshed, not in this version: /quartermaster:upgrade offers to uninstall it, the gateway only once nothing is wired to it)",
+      "sidequest@eigenwise-toolshed 6.10.3 user enabled",
+      "quartermaster@eigenwise-toolshed 3.0.0 user enabled",
+      "live-rules@eigenwise-toolshed no version project disabled",
       "unrelated@elsewhere 7.0.0 user enabled",
     ]);
-    for (const name of ["quality-gate", "model-gateway"]) {
-      const [, line] = pluginLines([row(`${name}@eigenwise-toolshed`, "user", undefined, "99.0.0")], project);
-      assert.match(line, /offers to uninstall it/, name);
-      assert.doesNotMatch(line, /update/, name);
-    }
-  });
-
-  test("observability updates in place: version 1 is told how to update, version 2 is this version", () => {
-    const [, older, current] = pluginLines(
-      [row("observability@eigenwise-toolshed", "user", undefined, "1.1.1"), row("observability@eigenwise-toolshed", "project", undefined, "2.0.0")],
-      project,
-    );
-    assert.equal(older, "observability@eigenwise-toolshed 1.1.1 user enabled (the older Toolshed: /quartermaster:upgrade says how to update it)");
-    assert.equal(current, "observability@eigenwise-toolshed 2.0.0 project enabled (this version)");
   });
 
   test("says the list could not be read when the listing gives nothing", () => {
@@ -98,7 +82,7 @@ describe("inspect keeps to this project and names what it counts", () => {
     };
     const lines = await runInspectFacts(["plugins", "--project", project], process.env, join(scratch, "elsewhere"), listPlugins);
     assert.deepEqual(listedIn, [project]);
-    assert.match(lines[1], /sidequest@eigenwise-toolshed 7\.0\.0 local enabled \(this version\)$/);
+    assert.match(lines[1], /sidequest@eigenwise-toolshed 7\.0\.0 local enabled$/);
   });
 
   test("names each cancelled hook with its count, newest transcript only", () => {
@@ -148,19 +132,20 @@ describe("inspect says when the agent teams switch is on", () => {
     assert.deepEqual(rest, []);
     assert.match(line, /is on in \.claude\/settings\.json\./);
     assert.match(line, /cuts it at about 4,000 characters and it does not start a turn/);
-    assert.match(line, /offers to take it out of \.claude\/settings\.json; keep it if you use agent teams on purpose\./);
+    assert.ok(line.includes(`To turn it off, take the ${SWITCH} line out of env in .claude/settings.json by hand; keep it if you use agent teams on purpose.`));
+    assert.doesNotMatch(line, /quartermaster:/);
   });
 
   test("says it is on in the local settings", () => {
     assert.match(reportOf(layout({ local: on("true") }))[0], /is on in \.claude\/settings\.local\.json\./);
   });
 
-  test("says it is on at home, through the configuration directory, and that it is not offered there", () => {
+  test("says it is on at home, through the configuration directory, and names that file to take the line out of", () => {
     const files = layout({ user: on() });
     const [line] = reportOf(files);
-    assert.ok(line.includes(`is on in ${join(files.configDirectory, "settings.json")}.`));
-    assert.match(line, /It is not offered for .*: take that line out yourself/);
-    assert.doesNotMatch(line, /offers to take it out/);
+    const homeSettings = join(files.configDirectory, "settings.json");
+    assert.ok(line.includes(`is on in ${homeSettings}.`));
+    assert.ok(line.includes(`take the ${SWITCH} line out of env in ${homeSettings} by hand`));
   });
 
   test("names every file it is on in, in one line", () => {
@@ -172,7 +157,8 @@ describe("inspect says when the agent teams switch is on", () => {
   test("says it is on in this session's environment when no settings file has it", () => {
     const [line] = reportOf(layout({}), { environment: { [SWITCH]: "1" } });
     assert.match(line, /is on in the environment of this session\./);
-    assert.match(line, /unset it where this session was started/);
+    assert.ok(line.includes(`unset ${SWITCH} where this session was started.`));
+    assert.doesNotMatch(line, /by hand/);
     assert.doesNotMatch(line, /off here/);
   });
 
@@ -188,7 +174,7 @@ describe("inspect says when the agent teams switch is on", () => {
     const [line] = agentTeamsReport(join(folder, ".claude"), folder, {}, noneTracked);
     assert.equal(line.split(`settings.json`).length - 1, 2);
     assert.match(line, /is on in \.claude\/settings\.json\./);
-    assert.match(line, /It is not offered for \.claude\/settings\.json:/);
+    assert.match(line, /out of env in \.claude\/settings\.json by hand;/);
   });
 
   for (const value of ["0", "false", ""]) {

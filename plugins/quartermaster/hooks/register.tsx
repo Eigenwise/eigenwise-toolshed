@@ -27,8 +27,7 @@ import { claimTrailReading, isClaimStillOurs } from './round-reading-claim'
 import { rejectedFingerprints } from './rejections'
 import { changeRoundRecord, forgetStoredProposals, readImpressions, readProposal, readRejections, readRoundRecord, recordImpression } from './store'
 import type { FileSystem } from './store'
-import { configDirectoryOfSession } from './older-toolshed-session'
-import { tellAboutOlderToolshedForAll } from './register-older-notice'
+import { configDirectoryOfSession } from './session-config-directory'
 import { SideReadingInThisSession } from './side-reading'
 import { readTheConversationAside } from './side-reading-start'
 import { publishShownIn, runShowIn } from './show-in-tool'
@@ -306,7 +305,6 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   const due = await publishOffer($, session).catch(() => undefined)
   offerInThisSession.startSession(due !== undefined && (await isOfferedInThisSession($, due)))
   await startInbox($)
-  await tellAboutOlderToolshedForAll($, e.cwd).catch(() => undefined)
 
   return next(e)
 }

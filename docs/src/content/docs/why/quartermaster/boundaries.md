@@ -9,7 +9,7 @@ description: Quartermaster proposes, configures and improves. It owns no runtime
 
 A tool that sets up your workspace is tempting to grow. It already sees everything, so why not have it enforce the rules, score the code and run the tasks too?
 
-Because then one tool holds all the power, and a fault in it stops everything. The older version went that way, one reasonable safety check at a time, until it slowed the work it was meant to help.
+Because then one tool holds all the power, and a fault in it stops everything. It goes that way one reasonable safety check at a time, until it slows the work it was meant to help.
 
 So the line is fixed.
 

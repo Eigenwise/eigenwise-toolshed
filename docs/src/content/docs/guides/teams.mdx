@@ -4,7 +4,6 @@ description: What is committed and what is personal, how to try the Toolshed wit
 ---
 
 import { Aside } from '@astrojs/starlight/components';
-import Flow from '../../../components/Flow.astro';
 import AppFrame from '../../../components/AppFrame.astro';
 import Frame from '../../../components/Frame.astro';
 import boardTwoIssues from '../../../mocks/board-two-issues.txt?raw';
@@ -164,34 +163,3 @@ The map is plain files under `.claude/rules/`. Commit it and everyone gets it, w
 **Can a job keep it up instead?** Yes, for a team where cards keep colliding or few people run the plugin: a scheduled job runs the refresh on a clean checkout and opens one pull request with the cards it corrected. The [plugin's README](https://github.com/Eigenwise/eigenwise-toolshed/tree/main/plugins/codebase-mapper#keeping-the-map-current-from-ci) has the workflow, how it signs in and why it needs the whole history.
 
 **Review and conflicts.** A card change shows in the diff beside the code it describes. One file per area keeps conflicts small.
-
-### A committed map moves for everyone or not at all
-
-This matters when a team already commits a map in the older format, in `.claude/.codebase-info/`.
-
-The tempting move is to convert it for yourself and carry on. Don't. Your copy and the team's would drift apart. And a teammate who updated their plugins already has this version, which does not read the older folder, so they have no map until the team's one commit lands.
-
-So a map that git tracks is the team's, and it moves in one commit:
-
-<Flow
-  steps={[
-    { label: 'The older map sits unread' },
-    { label: 'One commit moves it', accent: true },
-    { label: 'Everyone loads the new map' },
-  ]}
-  caption="The repository never holds two maps, and nobody converts a private copy."
-/>
-
-That one commit holds three things:
-
-1. The new index and cards under `.claude/rules/`. `/codebase-mapper:map` builds them from the older folder.
-2. The older `.claude/.codebase-info/` folder, removed.
-3. The mapper's place in the committed settings: taken out, or kept on purpose so someone can run `/codebase-mapper:refresh`. The key `codebase-mapper@eigenwise-toolshed` needs no other edit, because after the update it names this version's mapper.
-
-The converted map is plain rule files. Claude Code loads them with the plugin off or never installed, so a teammate who installs nothing gets the map once the commit merges.
-
-A branch that still edits a file in the older folder gets a conflict when it merges the move. The fix is to put that fact on the new card.
-
-Older rules that git tracks follow the same rule. They move with the team, in that same commit, or they stay.
-
-The [upgrade](/guides/upgrading/) run knows this. It never moves a map or rules that git tracks for one person, and offers the move only as one committed change for the team.

@@ -62,8 +62,8 @@ describe("the installed plugins record", () => {
   test("names the project folders of this plugin only", () => {
     const record = {
       plugins: {
-        "sidequest@toolshed-next": [{ scope: "project", projectPath: "/a" }, { scope: "user" }, { scope: "local", projectPath: "/b" }],
-        "quartermaster@toolshed-next": [{ scope: "project", projectPath: "/c" }],
+        "sidequest@eigenwise-toolshed": [{ scope: "project", projectPath: "/a" }, { scope: "user" }, { scope: "local", projectPath: "/b" }],
+        "quartermaster@eigenwise-toolshed": [{ scope: "project", projectPath: "/c" }],
       },
     };
     assert.deepEqual(projectFoldersInRecord(record), ["/a", "/b"]);
@@ -101,7 +101,7 @@ describe("listing boards", () => {
     const configDirectory = join(scratch, "config");
     const project = makeBoard("from-record", ["ready"], 1);
     mkdirSync(join(configDirectory, "plugins"), { recursive: true });
-    const record = { plugins: { "sidequest@toolshed-next": [{ scope: "project", projectPath: project }, { scope: "local", projectPath: project }] } };
+    const record = { plugins: { "sidequest@eigenwise-toolshed": [{ scope: "project", projectPath: project }, { scope: "local", projectPath: project }] } };
     writeFileSync(join(configDirectory, "plugins", "installed_plugins.json"), JSON.stringify(record));
 
     const boards = listBoards({ configDirectory, folders: [project], now: NOW });
@@ -166,7 +166,7 @@ describe("folders the sessions ran in", () => {
     const configDirectory = join(scratch, "config-both");
     const project = makeBoard("named-twice", ["ready"], 1);
     mkdirSync(join(configDirectory, "plugins"), { recursive: true });
-    writeFileSync(join(configDirectory, "plugins", "installed_plugins.json"), JSON.stringify({ plugins: { "sidequest@toolshed-next": [{ scope: "project", projectPath: project }] } }));
+    writeFileSync(join(configDirectory, "plugins", "installed_plugins.json"), JSON.stringify({ plugins: { "sidequest@eigenwise-toolshed": [{ scope: "project", projectPath: project }] } }));
     makeSessionFolder(configDirectory, "slug", { "a.jsonl": transcriptHead(project) });
 
     assert.equal(boardsAt(configDirectory, [project]).length, 1);

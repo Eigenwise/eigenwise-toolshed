@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { findLedgerFiles, ledgerFoldersOf, parseArguments, problemWithArguments, projectSlug, summarize } from './summarize.mjs'
+import { findLedgerFiles, ledgerFolderOf, parseArguments, problemWithArguments, projectSlug, summarize } from './summarize.mjs'
 
 const scratchFolders = []
 
@@ -20,10 +20,10 @@ after(() => scratchFolders.forEach(folder => rmSync(folder, { recursive: true, f
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'ledger')
 const FIXTURE_SLUG = 'demo-7b8bd8'
-// What this repository's earlier 0.3.1 wrote: one file per session.
+// One file per session.
 const SESSION_FIXTURE = join(FIXTURES, `${FIXTURE_SLUG}.session-1.jsonl`)
-// What the older 1.1.1 wrote: one file per project, and the file it rolled aside at 3 MiB.
-const OLDER_FIXTURES = [`${FIXTURE_SLUG}.jsonl`, `${FIXTURE_SLUG}.1762200000000.jsonl`]
+// One file per project, and the file it was rolled aside to at 3 MiB.
+const PER_PROJECT_FIXTURES = [`${FIXTURE_SLUG}.jsonl`, `${FIXTURE_SLUG}.1762200000000.jsonl`]
 
 const tableOf = (...argv) => summarize([SESSION_FIXTURE, ...argv]).table
 const bucket = (table, key) => table.find(entry => entry.key === key)
@@ -87,7 +87,7 @@ test('a spawn whose resolved model nobody recorded still counts, as unknown', ()
   const projectRoot = projectWithLedgers([], ledgerFolder)
   const row = { at: '2026-11-18T10:00:00.000Z', turnCostUsd: 0, usage: {}, spawns: [{ category: 'build' }, {}] }
   writeFileSync(join(ledgerFolder, `${projectSlug(projectRoot)}.session-one.jsonl`), `${JSON.stringify(row)}\n`)
-  const [routed, unrouted] = summarize([projectRoot, '--by', 'routing'], [ledgerFolder]).table
+  const [routed, unrouted] = summarize([projectRoot, '--by', 'routing'], ledgerFolder).table
   assert.deepEqual(routed.resolvedModels, { unknown: 1 })
   assert.deepEqual(unrouted.resolvedModels, { unknown: 1 })
   assert.deepEqual(unrouted.requestedModels, {})
@@ -106,29 +106,29 @@ test('an empty or missing ledger says not recorded and how recording starts', ()
   assert.equal(summarize([SESSION_FIXTURE, '--since', '2027-01-01']).recorded, false)
   const ledgerFolder = join(scratchFolder('observability-'), 'ledger')
   const projectRoot = projectWithLedgers([], ledgerFolder)
-  assert.equal(summarize([projectRoot], [ledgerFolder]).recorded, false)
+  assert.equal(summarize([projectRoot], ledgerFolder).recorded, false)
 })
 
-test('the ledgers the older plugin wrote and the per-session ones are all read, from the root or a subfolder', () => {
+test('per-project ledgers, rolled-aside ones and per-session ones are all read, from the root or a subfolder', () => {
   const ledgerFolder = join(scratchFolder('observability-'), 'ledger')
-  const projectRoot = projectWithLedgers([...OLDER_FIXTURES, `${FIXTURE_SLUG}.session-1.jsonl`], ledgerFolder)
+  const projectRoot = projectWithLedgers([...PER_PROJECT_FIXTURES, `${FIXTURE_SLUG}.session-1.jsonl`], ledgerFolder)
 
-  const result = summarize([projectRoot], [ledgerFolder])
+  const result = summarize([projectRoot], ledgerFolder)
   assert.equal(result.ledgerFiles.length, 3)
   assert.equal(result.turnsConsidered, 5 + 2 + 1)
-  assert.equal(summarize([join(projectRoot, 'src')], [ledgerFolder]).turnsConsidered, 8)
-  assert.deepEqual(findLedgerFiles(join(projectRoot, 'src'), [ledgerFolder]).sort(), readdirSync(ledgerFolder).map(name => join(ledgerFolder, name)).sort())
+  assert.equal(summarize([join(projectRoot, 'src')], ledgerFolder).turnsConsidered, 8)
+  assert.deepEqual(findLedgerFiles(join(projectRoot, 'src'), ledgerFolder).sort(), readdirSync(ledgerFolder).map(name => join(ledgerFolder, name)).sort())
 })
 
-test('a ledger of the older plugin alone is read, rolled-aside file included, and its quality field is ignored', () => {
+test('a per-project ledger alone is read, rolled-aside file included, and its quality field is ignored', () => {
   const ledgerFolder = join(scratchFolder('observability-'), 'ledger')
-  const projectRoot = projectWithLedgers(OLDER_FIXTURES, ledgerFolder)
+  const projectRoot = projectWithLedgers(PER_PROJECT_FIXTURES, ledgerFolder)
 
-  const byTicket = summarize([projectRoot, '--by', 'ticket'], [ledgerFolder])
+  const byTicket = summarize([projectRoot, '--by', 'ticket'], ledgerFolder)
   assert.equal(byTicket.turnsConsidered, 3)
   assert.equal(bucket(byTicket.table, 'PL-7').costUsd, 0.4)
   assert.equal(JSON.stringify(byTicket).includes('ccMax'), false)
-  assert.deepEqual(summarize([projectRoot, '--by', 'day'], [ledgerFolder]).table.map(entry => entry.key), ['2026-11-01', '2026-11-05'])
+  assert.deepEqual(summarize([projectRoot, '--by', 'day'], ledgerFolder).table.map(entry => entry.key), ['2026-11-01', '2026-11-05'])
 })
 
 test('two sessions in one project are both read', () => {
@@ -138,25 +138,12 @@ test('two sessions in one project are both read', () => {
   writeFileSync(join(ledgerFolder, `${projectSlug(projectRoot)}.session-a.jsonl`), row)
   writeFileSync(join(ledgerFolder, `${projectSlug(projectRoot)}.session-b.jsonl`), row)
 
-  assert.equal(summarize([projectRoot], [ledgerFolder]).turnsConsidered, 2)
+  assert.equal(summarize([projectRoot], ledgerFolder).turnsConsidered, 2)
 })
 
-test('where HOME and USERPROFILE differ, both config folders are looked in, the one written now first', () => {
-  const folders = ledgerFoldersOf({ HOME: '/home-folder', USERPROFILE: '/profile-folder' })
-  assert.deepEqual(folders, [resolve('/profile-folder/.claude/observability/ledger'), resolve('/home-folder/.claude/observability/ledger')])
-  assert.equal(ledgerFoldersOf({ HOME: '/same', USERPROFILE: '/same' }).length, 1)
-  assert.deepEqual(ledgerFoldersOf({ CLAUDE_CONFIG_DIR: '/configured', HOME: '/home-folder', USERPROFILE: '/profile-folder' }), [resolve('/configured/observability/ledger')])
-})
-
-test('a ledger the older plugin placed under HOME is found when USERPROFILE points elsewhere', () => {
-  const machine = scratchFolder('observability-')
-  const environment = { HOME: join(machine, 'home'), USERPROFILE: join(machine, 'profile') }
-  const olderLedgerFolder = join(environment.HOME, '.claude', 'observability', 'ledger')
-  const projectRoot = projectWithLedgers(OLDER_FIXTURES, olderLedgerFolder)
-
-  const result = summarize([projectRoot], ledgerFoldersOf(environment))
-  assert.equal(result.recorded, true)
-  assert.equal(result.turnsConsidered, 3)
+test('the ledger folder sits under the config folder, or under the home folder when none is set', () => {
+  assert.equal(ledgerFolderOf({ CLAUDE_CONFIG_DIR: '/configured', HOME: '/home-folder' }), resolve('/configured/observability/ledger'))
+  assert.equal(ledgerFolderOf({ USERPROFILE: '/profile-folder' }), resolve('/profile-folder/.claude/observability/ledger'))
 })
 
 test('the slug matches the one the recorder writes', () => {
