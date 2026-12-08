@@ -1,6 +1,6 @@
 ---
 name: audit-rules
-description: Check .claude/rules/ for dead globs, oversized or duplicate rules and leftover v1 keys. Use when rules seem ignored or context feels heavy.
+description: Check .claude/rules/ for dead globs, oversized or duplicate rules and keys Claude Code ignores. Use when rules seem ignored or context feels heavy.
 ---
 
 # Audit the rules
@@ -20,7 +20,7 @@ The script reads files only. It exits 0 unless a file cannot be parsed, so a cle
 | Code | Meaning | Fix |
 | --- | --- | --- |
 | `parse-error` | The frontmatter cannot be read. The rule is not loading. | Open the file, fix the line it names. Each frontmatter line is `key: value` or `- item`. |
-| `ignored-field` | A v1 key (`globs`, `dirs`, `prompt`, `include`, `priority`, `enabled`) sits in a native rule. Claude Code ignores it, so the rule may be loading everywhere. | Apply the fix in the finding. |
+| `ignored-field` | A key Claude Code does not read (`globs`, `dirs`, `prompt`, `include`, `priority`, `enabled`) sits in a rule. It is ignored, so the rule may be loading everywhere. | Apply the fix in the finding. |
 | `no-match` | A `paths` glob matches no file in the project. | Correct the glob. Delete the rule if that code is gone. |
 | `over-budget` | The body is over 1.5 KB for an always-loaded rule, or 2 KB for a path-scoped one. | Trim it. For an always-loaded rule, adding a `paths` glob is usually better. Otherwise split it by concern. |
 | `possible-duplicate` | Two rules have the same paths and a shared heading. | Merge them or delete one. It is a hint, so read both first. |

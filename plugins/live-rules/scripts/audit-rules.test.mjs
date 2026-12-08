@@ -184,8 +184,8 @@ test("same paths with a shared heading is flagged on the later file", () => {
   assert.deepEqual(findingCodes(report, "three.md"), []);
 });
 
-test("v1 keys are flagged with their fix", () => {
-  const root = makeProject({ "a.ts": "", ".claude/rules/v1.md": '---\nglobs: ["*.ts"]\npriority: 5\n---\n# V1\n' });
+test("keys Claude Code ignores are flagged with their fix", () => {
+  const root = makeProject({ "a.ts": "", ".claude/rules/scoped.md": '---\nglobs: ["*.ts"]\npriority: 5\n---\n# Scoped\n' });
   const findings = audit(root).rules[0].findings;
   assert.deepEqual(findings.map((finding) => finding.code), ["ignored-field", "ignored-field"]);
   assert.match(findings[0].fix, /paths/);

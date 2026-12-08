@@ -87,7 +87,7 @@ function makeFinding(code, severity, message, fix) {
 function ignoredFieldFindings(data) {
   return Object.keys(data)
     .filter((key) => key in FIELDS_CLAUDE_CODE_IGNORES)
-    .map((key) => makeFinding("ignored-field", "warning", `"${key}" is a live-rules v1 key and Claude Code ignores it`, FIELDS_CLAUDE_CODE_IGNORES[key]));
+    .map((key) => makeFinding("ignored-field", "warning", `"${key}" is not a key Claude Code reads in a rule, so it is ignored`, FIELDS_CLAUDE_CODE_IGNORES[key]));
 }
 
 function unmatchedPatternFindings(patterns, pathIndex) {
