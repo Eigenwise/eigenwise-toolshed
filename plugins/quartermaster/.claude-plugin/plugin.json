@@ -1,6 +1,6 @@
 {
   "name": "quartermaster",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Notices what you keep doing by hand, proposes one fix at a time, applies it when you say yes, and checks later whether it helped.",
   "license": "MIT",
   "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
@@ -15,6 +15,12 @@
       "default": 3,
       "min": 0,
       "max": 20
+    },
+    "projectDiscovery": {
+      "type": "boolean",
+      "title": "Look for a capability at a quiet project pause",
+      "description": "Look for an improvement that fits a current project goal, at most once a week inside your background lookup allowance.",
+      "default": true
     },
     "webResearch": {
       "type": "boolean",

@@ -26,6 +26,7 @@ test('the record reads back what it wrote, and a broken or other version file re
 })
 
 test('the setting reads as three lookups a day with the web on, and is held to 0 to 20', () => {
+  expect(backgroundDraftSettingsOf({ projectDiscovery: false })).toEqual({ lookupsPerDay: 3, webResearch: true, projectDiscovery: false })
   expect(backgroundDraftSettingsOf(undefined)).toEqual({ lookupsPerDay: 3, webResearch: true })
   expect(backgroundDraftSettingsOf({ lookupsPerDay: 1, webResearch: false })).toEqual({ lookupsPerDay: 1, webResearch: false })
   expect(backgroundDraftSettingsOf({ lookupsPerDay: -2 })).toEqual({ lookupsPerDay: 0, webResearch: true })

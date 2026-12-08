@@ -1,7 +1,7 @@
 import type { PluginOptions } from 'claude-code'
 
-/** The two settings of the background lookups, as `/config` holds them for this plugin. */
-export type BackgroundDraftSettings = { lookupsPerDay: number; webResearch: boolean }
+/** The settings of the background lookups, as `/config` holds them for this plugin. */
+export type BackgroundDraftSettings = { lookupsPerDay: number; webResearch: boolean; projectDiscovery?: boolean }
 
 export const DEFAULT_LOOKUPS_PER_DAY = 3
 export const MOST_LOOKUPS_PER_DAY = 20
@@ -13,4 +13,5 @@ const wholeCountWithin = (value: unknown, fallback: number): number =>
 export const backgroundDraftSettingsOf = (options: PluginOptions | undefined): BackgroundDraftSettings => ({
   lookupsPerDay: wholeCountWithin(options?.lookupsPerDay, DEFAULT_LOOKUPS_PER_DAY),
   webResearch: options?.webResearch !== false,
+  ...(options?.projectDiscovery === false ? { projectDiscovery: false } : {}),
 })

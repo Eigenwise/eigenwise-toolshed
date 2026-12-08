@@ -1,5 +1,6 @@
 import type { AgentSpawnArgs, AgentSpawnResult, EngineInterface, TurnCompleteInput } from 'claude-code'
 
+import type { BackgroundDraft } from './background-draft'
 import { backgroundDraft, backgroundDraftFingerprints } from './background-draft'
 import {
   backgroundDraftsPath,
@@ -18,6 +19,10 @@ import type { AnsweredLookup, LookupsInThisLoad, StartedLookup } from './backgro
 import { knownCapabilityWordsOf, namesThePersonOrTheProject, searchableCapability } from './capability-phrase'
 import { fittingListedPlugin, listedPluginsOf } from './catalog-results'
 import type { CatalogEntry } from './catalog-results'
+import { capabilityDraft } from './capability-check'
+import type { Source } from './capability-check'
+import { confirmedProjectFit, LOCAL_COMMANDS, readOfficialSource } from './project-opportunity'
+import type { ProjectFinding } from './project-opportunity'
 import type { RepeatableFinding } from './conversation-answers'
 import { wholeKindFingerprint } from './detectors'
 import { sessionKeyOf } from './observations'
@@ -44,6 +49,7 @@ const CAPABILITY_WORDS_FILE = 'data/capability-words.txt'
  * and nothing said. `spawn` answers as `$.agent.spawn` does: no `agentId` means no lookup started.
  */
 export type LookupHost = {
+  officialSource?: (url: string) => Promise<Source | undefined>
   now: () => Promise<number>
   privateNames: () => Promise<string[]>
   /** The common software words a capability may be made of, read from the file that ships with the plugin. */
@@ -82,6 +88,7 @@ async function searchTheCatalog($: EngineInterface, cwd: string, capability: str
 export function lookupHostOf($: EngineInterface, cwd: string): LookupHost {
   return {
     now: () => $.clock.now(),
+    officialSource: url => readOfficialSource($, url),
     privateNames: () => privateNamesOfSession($),
     capabilityWords: async () => knownCapabilityWordsOf(await $.fs.read(`${$.plugin.root}/${CAPABILITY_WORDS_FILE}`)),
     listedPlugins: capability => searchTheCatalog($, cwd, capability),
@@ -96,7 +103,7 @@ export async function registerLookupAgent($: EngineInterface, lookups: LookupsIn
   lookups.markRegistered()
 }
 
-async function mayLookUp(lookups: LookupsInThisLoad, session: SessionMemory, capability: string, now: number): Promise<boolean> {
+async function mayLookUp(lookups: LookupsInThisLoad, session: SessionMemory, capability: string, now: number, kind?: string): Promise<boolean> {
   const [record, answered, stored] = await Promise.all([
     readBackgroundDrafts(session.files, session.cwd),
     answeredFingerprints(session.files, session.cwd, now),
@@ -104,32 +111,60 @@ async function mayLookUp(lookups: LookupsInThisLoad, session: SessionMemory, cap
   ])
   const fingerprints = backgroundDraftFingerprints(capability)
   const handled = handledPastTheirWindow(stored.proposals, now)
+  if (kind && isKindTurnedDown(answered, kind)) return false
 
   return mayResearch({ record, answered, handled, fingerprint: opportunityFingerprint(capability), fingerprints, now, lookupsPerDay: lookups.settings.lookupsPerDay })
 }
 
-async function newCapability(host: LookupHost, lookups: LookupsInThisLoad, session: SessionMemory, finding: RepeatableFinding, now: number): Promise<string | undefined> {
+type CheckedCapability = { capability: string; query: string }
+
+const queryFor = (finding: RepeatableFinding | ProjectFinding): string =>
+  'project' in finding && finding.project.source === LOCAL_COMMANDS ? 'skill documentation' : finding.capability
+
+async function checkedCapability(host: LookupHost, session: SessionMemory, finding: RepeatableFinding | ProjectFinding): Promise<CheckedCapability | undefined> {
+  const privateWords = { privateNames: await host.privateNames(), folder: session.cwd }
+  const known = await host.capabilityWords()
+  const capability = searchableCapability(finding.capability, privateWords, known)
+  const query = searchableCapability(queryFor(finding), privateWords, known)
+  return capability && query ? { capability, query } : undefined
+}
+
+async function newCapability(host: LookupHost, lookups: LookupsInThisLoad, session: SessionMemory, finding: RepeatableFinding | ProjectFinding, now: number): Promise<CheckedCapability | undefined> {
   if (!lookups.mayStart(now)) return undefined
   // The word list is read only now, when a reading found something repeatable, never at a session's start.
-  const capability = searchableCapability(finding.capability, { privateNames: await host.privateNames(), folder: session.cwd }, await host.capabilityWords())
+  const capability = await checkedCapability(host, session, finding)
 
-  return capability !== undefined && (await mayLookUp(lookups, session, capability, now)) ? capability : undefined
+  if (capability === undefined) return undefined
+  const kind = 'project' in finding ? finding.project.kind : undefined
+  return await mayLookUp(lookups, session, capability.capability, now, kind) ? capability : undefined
 }
 
 /**
  * Starts a lookup for a finding nothing answers yet, and records it once the agent really started. The agent's answer
  * comes later, as its own turn end.
  */
-export async function startLookup(host: LookupHost, lookups: LookupsInThisLoad, session: SessionMemory, finding: RepeatableFinding): Promise<void> {
+export async function startLookup(host: LookupHost, lookups: LookupsInThisLoad, session: SessionMemory, finding: RepeatableFinding | ProjectFinding): Promise<boolean> {
   const now = await host.now()
   const capability = await newCapability(host, lookups, session, finding, now)
-  if (capability === undefined) return
-  const plugin = fittingListedPlugin(await host.listedPlugins(capability), capability)
-  const started = await host.spawn({ subagentType: RESEARCH_AGENT_TYPE, prompt: researchPrompt(capability), description: 'Quartermaster lookup', model: READING_MODEL })
-  if (started.agentId === undefined) return
+  if (capability === undefined) return false
+  const plugin = fittingListedPlugin(await host.listedPlugins(capability.query), capability.query)
+  if (!(await stillAvailable(finding, lookups, now))) return false
+  if (!lookups.claimStart(now)) return false
+  try {
+    return await spawnLookup(host, lookups, session, finding, capability, now, plugin)
+  } finally {
+    lookups.finishStart()
+  }
+}
+
+async function spawnLookup(host: LookupHost, lookups: LookupsInThisLoad, session: SessionMemory, finding: RepeatableFinding | ProjectFinding, checked: CheckedCapability, now: number, plugin: CatalogEntry | undefined) {
+  const capability = checked.capability
+  const started = await host.spawn({ subagentType: RESEARCH_AGENT_TYPE, prompt: researchPrompt(checked.query), description: 'Quartermaster lookup', model: READING_MODEL })
+  if (started.agentId === undefined) return false
   const lookup: StartedLookup = { finding, capability, fingerprints: backgroundDraftFingerprints(capability), session: sessionKeyOf(session.conversation), startedAt: now, plugin }
   lookups.noteStarted(started.agentId, lookup)
   await writeRecord(session.files, session.cwd, record => withLookupStarted(record, opportunityFingerprint(capability), now))
+  return true
 }
 
 const isKindTurnedDown = (answered: ReadonlySet<string>, kind: string): boolean => answered.has(wholeKindFingerprint(kind))
@@ -162,16 +197,54 @@ async function researchIn(host: LookupHost, session: SessionMemory, answer: stri
   return { ...research, found: research.found.filter(find => !findTexts(find).some(isPrivate)) }
 }
 
+const listedForTrial = async (host: LookupHost, name: string | undefined) =>
+  name === undefined || (await host.listedPlugins(name)).some(plugin => plugin.name === name && plugin.marketplace === 'claude-plugins-official')
+
+const validTrial = async (host: LookupHost, name: string | undefined, finding: ProjectFinding) =>
+  await listedForTrial(host, name) && await finding.project.stillQuiet()
+
+const unreadSource = async () => undefined
+
+async function draftForFinding(host: LookupHost, lookup: AnsweredLookup, research: ResearchFindings, web: boolean, now: number) {
+  const finding = lookup.finding
+  if (!('project' in finding)) return backgroundDraft({ finding, capability: lookup.capability, research, plugin: lookup.plugin, origin: { session: lookup.session, day: dayOf(lookup.startedAt) }, isWebOn: web, done: lookup })
+  const read = host.officialSource ?? unreadSource
+  const fit = await confirmedProjectFit(finding.project, lookup.officialPagesRead, read, now)
+  if (!fit) return undefined
+  if (!(await validTrial(host, fit.pluginName, finding))) return undefined
+  return capabilityDraft(fit, now, finding.project.origin, lookup.fingerprints)
+}
+
+async function stillAvailable(finding: RepeatableFinding | ProjectFinding, lookups: LookupsInThisLoad, now: number) {
+  if ('project' in finding && !(await finding.project.stillQuiet())) return false
+  return lookups.mayStart(now)
+}
+
+const markAnswered = (lookup: StartedLookup, session: SessionMemory, fingerprint: string) =>
+  writeRecord(session.files, session.cwd, record => withLookupAnswered(record, fingerprint, lookup.startedAt))
+
+const markConversationAnswered = async (lookup: StartedLookup, session: SessionMemory, fingerprint: string) => {
+  if (!('project' in lookup.finding)) await markAnswered(lookup, session, fingerprint)
+}
+
+const markProjectAnswered = async (lookup: StartedLookup, session: SessionMemory, fingerprint: string) => {
+  if ('project' in lookup.finding) await markAnswered(lookup, session, fingerprint)
+}
+
+const mayWrite = (answered: ReadonlySet<string>, draft: BackgroundDraft | undefined): draft is BackgroundDraft =>
+  draft !== undefined && !isKindTurnedDown(answered, draft.kind)
+
 async function writeDraft(host: LookupHost, lookups: LookupsInThisLoad, session: SessionMemory, lookup: AnsweredLookup, answer: string): Promise<string | undefined> {
   const research = await researchIn(host, session, answer)
   if (research === undefined) return undefined
   const fingerprint = opportunityFingerprint(lookup.capability)
-  await writeRecord(session.files, session.cwd, record => withLookupAnswered(record, fingerprint, lookup.startedAt))
   const now = await host.now()
+  await markConversationAnswered(lookup, session, fingerprint)
   const answered = await mayStillDraft(lookups, session, lookup, now)
-  const sources = { finding: lookup.finding, capability: lookup.capability, research, plugin: lookup.plugin, origin: { session: lookup.session, day: dayOf(lookup.startedAt) }, isWebOn: lookups.settings.webResearch, done: { searches: lookup.searches, pagesRead: lookup.pagesRead } }
-  const draft = backgroundDraft(sources)
-  if (answered === undefined || isKindTurnedDown(answered, draft.kind)) return undefined
+  if (answered === undefined) return undefined
+  const draft = await draftForFinding(host, lookup, research, lookups.settings.webResearch, now)
+  if (!mayWrite(answered, draft)) return undefined
+  await markProjectAnswered(lookup, session, fingerprint)
   const id = createdId(await runProposalOperation(draft, { files: session.files, cwd: session.cwd, impressionsPath: await host.impressionsPath(), now }))
   if (id !== undefined) await writeRecord(session.files, session.cwd, record => withDrafted(record, { fingerprint, proposal: id, quote: lookup.finding.evidence, session: lookup.session }, now))
 
