@@ -4,11 +4,13 @@ import { parseJoinAnswer, parseKeptStruggles } from './struggle-answers'
 import type { SessionStruggles, Struggle, ThemeGroup } from './struggle-answers'
 import { THEME_JOINING_SYSTEM, TRAIL_READING_SYSTEM } from './struggle-words'
 import { quartermasterDirectory } from './store'
+import { opportunityFields } from './successful-technique'
+import type { Opportunity } from './successful-technique'
 import { isJsonObject } from './tool-input'
 import type { ToolInput } from './tool-input'
 
 /** One session's answer, kept beside the hash of the trail it was read from. */
-export type RememberedReading = { trail: string; struggles: Struggle[] }
+export type RememberedReading = { trail: string; struggles: Struggle[]; opportunity?: Opportunity }
 
 /**
  * What earlier rounds paid for: each session's answer, the hash of each trail whose answer could not be read (so it is
@@ -51,7 +53,7 @@ const rememberedReadingOf = (value: unknown): RememberedReading | undefined => {
   if (!isJsonObject(value) || typeof value.trail !== 'string') return undefined
   const struggles = keptStrugglesOf(value.struggles)
 
-  return struggles === undefined ? undefined : { trail: value.trail, struggles }
+  return struggles === undefined ? undefined : { trail: value.trail, struggles, ...opportunityFields(value.opportunity) }
 }
 
 const readingsOf = (value: ToolInput): Record<string, RememberedReading> => {
@@ -109,12 +111,15 @@ export const serializeStruggleCache = (cache: StruggleCache): string => `${JSON.
 
 export const isRememberedAsUnreadable = (cache: StruggleCache, session: string, trail: string): boolean => cache.unreadable?.[session] === trail
 
-export const rememberedStruggles = (cache: StruggleCache, session: string, trail: string): Struggle[] | undefined => {
+export const rememberedReading = (cache: StruggleCache, session: string, trail: string): RememberedReading | undefined => {
   const remembered = cache.readings[session]
 
-  return remembered?.trail === trail ? remembered.struggles : undefined
+  return remembered?.trail === trail ? remembered : undefined
 }
 
+export const rememberedStruggles = (cache: StruggleCache, session: string, trail: string): Struggle[] | undefined =>
+  rememberedReading(cache, session, trail)?.struggles
+
 /** Only the sessions of this window are kept: one that left it goes with this write. */
-export const readingsToKeep = (answered: readonly (SessionStruggles & { trail: string })[]): Record<string, RememberedReading> =>
-  Object.fromEntries(answered.map(reading => [reading.session, { trail: reading.trail, struggles: [...reading.struggles] }]))
+export const readingsToKeep = (answered: readonly (SessionStruggles & { trail: string; opportunity?: Opportunity })[]): Record<string, RememberedReading> =>
+  Object.fromEntries(answered.map(reading => [reading.session, { trail: reading.trail, struggles: [...reading.struggles], ...opportunityFields(reading.opportunity) }]))

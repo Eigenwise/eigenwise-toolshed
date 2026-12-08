@@ -2,7 +2,9 @@ import type { EngineInterface } from 'claude-code'
 
 import { readObservations } from './observations'
 import { configDirectoryOfSession } from './older-toolshed-session'
-import { keepPrivateFolderOutOfGit, readIfPresent } from './store'
+import { settledFingerprints } from './proposals'
+import { rejectedFingerprints } from './rejections'
+import { keepPrivateFolderOutOfGit, readIfPresent, readProposals, readRejections } from './store'
 import type { FileSystem } from './store'
 import { parseStruggleCache, serializeStruggleCache, struggleCachePath } from './struggle-cache'
 import type { StruggleCache } from './struggle-cache'
@@ -54,8 +56,16 @@ const cacheReaderOf = (request: StruggleRequest): Pick<StruggleReader, 'readCach
   },
 })
 
+/** What the person turned down for good and what a proposal on file already carries, the same two lists a round's candidates are held to. */
+export const answeredFingerprints = async (files: FileSystem, cwd: string, now: number): Promise<ReadonlySet<string>> => {
+  const [stored, rejections] = await Promise.all([readProposals(files, cwd), readRejections(files, cwd)])
+
+  return new Set([...settledFingerprints(stored.proposals, now), ...rejectedFingerprints(rejections)])
+}
+
 function readerOf($: EngineInterface, request: StruggleRequest): StruggleReader {
   return {
+    answeredFingerprints: async () => answeredFingerprints(request.files, request.cwd, await $.clock.now()),
     trailsOf: projectFolder => runTrailScript($, projectFolder, ROUND_TRAIL_WINDOW),
     complete: (system, prompt) =>
       $.model.complete({ model: READING_MODEL, system, prompt, maxTokens: REPLY_TOKEN_CAP, timeoutMs: READING_TIMEOUT_MS }, { signal: request.signal }),

@@ -1,8 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { SensedEvent } from './events'
+import type { Proposal } from './proposals'
 import { SessionMemory } from './session-memory'
-import { forgetStoredProposals, readImpressions } from './store'
+import { forgetStoredProposals, readImpressions, writeProposal } from './store'
 import type { FileSystem } from './store'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
@@ -165,6 +166,30 @@ const sessionDayFile = (session: string, person: boolean): Record<string, string
 
 const sessionsOnDisk = (persons: readonly boolean[]): Record<string, string> =>
   Object.assign({}, ...persons.map((person, index) => sessionDayFile(`s${index}`, person)))
+
+test('opening a review leaves both changes due; answering one settles only that proposal', async () => {
+  const { files } = listingDisk(sessionsOnDisk([true, true, true]))
+  const first: Proposal = {
+    id: 'P-0001', kind: 'script', target: 'build', status: 'exercised', authority: 'ask', evidence: ['script:build'],
+    expect: 'uses', baseline: 0, created: '2026-11-12', body: 'Build script.',
+  }
+  const second: Proposal = { ...first, id: 'P-0002', target: 'test', evidence: ['script:test'] }
+  const save = (proposal: Proposal) => writeProposal(files, '/repo', proposal)
+  await save(first)
+  await save(second)
+  const memory = new SessionMemory(files, '/repo', HOME_EVENTS, [], 'now')
+  await memory.load(NOW)
+  const dueIds = async () => (await memory.offerInSight(NOW, { latersInARow: 0 }, `${HOME_EVENTS}/impressions.jsonl`)).reviews.map(change => change.id)
+  await memory.flush([{ kind: 'skill', at: '2026-11-15T10:00:00.000Z', skill: 'quartermaster:review' }], NOW)
+
+  expect(await dueIds()).toEqual([first.id, second.id])
+  await save({ ...second, body: '## Review, 2026-11-15\nRecommended: keep.\nNot answered.' })
+  await save({ ...first, body: '## Review, 2026-11-15\nBaseline unchanged.\nVerdict: improve.' })
+  expect(await dueIds()).toEqual([second.id])
+  await save({ ...second, body: 'Verdict: keep. The person confirmed.' })
+  expect(await dueIds()).toEqual([])
+  forgetStoredProposals()
+})
 
 const dueRoundOf = async (persons: readonly boolean[]) => {
   const { files } = listingDisk(sessionsOnDisk(persons))

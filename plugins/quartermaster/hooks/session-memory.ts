@@ -17,6 +17,7 @@ import { hasWaitingProposal, proposalToName } from './proposal-notice'
 import type { ProposalNotice } from './proposal-notice'
 import { cameFromACandidate, settledFingerprints, wasDraftedByARound } from './proposals'
 import type { Proposal } from './proposals'
+import { lastReviewVerdict } from './review-verdict'
 import { roundInSight, settledForARound, thingsToWorkOn } from './round-due'
 import type { AppliedChange, Offer, RoundInSight, RoundRecord, RoundSources } from './round-due'
 import { findingSinceLastRound, readRoundReading } from './round-reading'
@@ -43,10 +44,11 @@ export const impressionsPathFor = (configDirectory: string | undefined, cwd: str
 /** `wholeCommands` is handed to the pane in memory and never set as state: a model reads the state, the person the pane. */
 export type Published = { waiting: number; candidates: Candidate[]; wholeCommands: ReadonlyMap<string, string> }
 
-const APPLIED_WITHOUT_VERDICT: readonly string[] = ['applied', 'loaded', 'exercised']
+const REVIEWABLE_STATUSES: readonly string[] = ['applied', 'loaded', 'exercised']
 
 // Setup's records and changes asked for directly have no count to judge, so review never takes them up.
-const isAwaitingAVerdict = (proposal: Proposal): boolean => APPLIED_WITHOUT_VERDICT.includes(proposal.status) && cameFromACandidate(proposal)
+const isAwaitingAVerdict = (proposal: Proposal): boolean =>
+  REVIEWABLE_STATUSES.includes(proposal.status) && cameFromACandidate(proposal) && lastReviewVerdict(proposal.body) === undefined
 
 const turnTimesOf = (events: readonly SensedEvent[]): string[] => events.flatMap(event => (event.kind === 'turn' ? [event.at] : []))
 
