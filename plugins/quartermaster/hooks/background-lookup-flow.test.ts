@@ -1,6 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 import type { AgentSpawnArgs, AgentSpawnResult } from 'claude-code'
 
+import type { ProjectHost } from './project-opportunity'
+import { checkProject } from './capability-check-start'
+import { undocumentedProjectCommand } from './project-command'
+import { declaredGoals } from './capability-check'
+import { confirmedProjectFit, LOCAL_COMMANDS, localUnitTestFit } from './project-opportunity'
+import { recentGoalConditions } from './project-goals'
+import { prefixUpdate } from './project-changelog'
+import { COMMANDS_SOURCE } from './capability-check'
 import { LookupsInThisLoad } from './background-lookups'
 import { draftFromLookupAnswer, startLookup } from './background-research-start'
 import type { LookupHost } from './background-research-start'
@@ -37,7 +45,7 @@ const ANSWER = JSON.stringify({
 })
 
 // A stand-in for the shipped list, with the words the tests use; 'robin' and 'repo' on it so the person and folder guards are what refuse them.
-const KNOWN_WORDS: ReadonlySet<string> = new Set(['release', 'notes', 'drafting', 'checklist', 'steps', 'summaries', 'import', 'dry', 'run', 'check', 'deploy', 'robin', 'repo'])
+const KNOWN_WORDS: ReadonlySet<string> = new Set(['release', 'notes', 'drafting', 'checklist', 'steps', 'summaries', 'import', 'dry', 'run', 'check', 'deploy', 'unit', 'test', 'entry', 'restore', 'file', 'changes', 'skill', 'documentation', 'robin', 'repo'])
 
 type World = { files: Map<string, string>; now: number; spawns: AgentSpawnArgs[]; spawnAnswer: AgentSpawnResult; listed: CatalogEntry[] }
 
@@ -88,6 +96,167 @@ const draftsIn = (setup: Setup): string[] => [...setup.world.files.keys()].filte
 
 const decide = (setup: Setup, id: string, decision: string, reason = 'not for us') =>
   runProposalOperation({ operation: 'decide', id, decision, reason }, { files: setup.session.files, cwd: CWD, impressionsPath: IMPRESSIONS, now: setup.world.now })
+
+test('an installed local skill only fits a documentation goal when its exact local description and active command agree', async () => {
+  const { session, world } = setUp()
+  const command = { source: 'user' as const, name: 'release-checklist', description: 'Run the release checklist' }
+  const doc = '# Goals\n- Document the release checklist.'
+  const ask = () => undocumentedProjectCommand(session, declaredGoals(doc), doc, [command])
+  expect(await ask()).toBeUndefined()
+  world.files.set(CWD + '/.claude/skills/release-checklist/SKILL.md', '---\ndescription: Run the release checklist\n---\n')
+  expect((await ask())?.target).toContain('/release-checklist')
+  const setup = setUp()
+  const project = { capability: 'release checklist', source: LOCAL_COMMANDS, origin: 'README.md', stillQuiet: async () => true, verify: ask }
+  await startLookup(setup.host, setup.lookups, setup.session, { project, capability: project.capability, evidence: '' })
+  expect(setup.world.spawns[0]?.prompt).toBe('Capability: "skill documentation"')
+  expect(await undocumentedProjectCommand(session, declaredGoals(doc), doc + '\nUse /release-checklist.', [command])).toBeUndefined()
+})
+
+const goal = 'Run the unit tests with the standard test command.'
+const projectGoal = '# Goals\n- ' + goal + ' PrivateCustomer fixture.'
+const scripts = JSON.stringify({ scripts: { 'test:unit': 'node --test' } })
+
+async function seedQuietProject(setup: Setup, readme: string, manifest: string) {
+  setup.world.files.set(CWD + '/README.md', readme)
+  setup.world.files.set(CWD + '/package.json', manifest)
+  for (const day of ['01', '02', '03', '04']) {
+    const date = '2026-12-' + day
+    const row = JSON.stringify({ kind: 'turn', at: date + 'T09:00:00Z', durationMs: 1000, toolCount: 0 }) + '\n'
+    setup.world.files.set(setup.session.eventsDirectory + '/' + date + '.worked' + day + '.jsonl', row.repeat(2))
+  }
+  await setup.session.load(NOW)
+}
+
+for (const goal of [
+  'Run the unit tests of the parser with the standard library.',
+  'Run the unit tests using the default runner.',
+  'Run the unit tests with standard output and nothing else.',
+  'Run the unit tests and nothing else.',
+]) test('unit tests alone do not request an npm test entry point: ' + goal, () => {
+  expect(localUnitTestFit([goal], scripts)).toBeUndefined()
+})
+
+test('an npm test entry point can be requested by its command', () => {
+  expect(localUnitTestFit(['Invoke the unit tests through npm test.'], scripts)?.id).toBe('unit-test-alias')
+})
+
+test('an invalid manifest cannot supply a unit-test capability', () => {
+  expect(localUnitTestFit([goal], '{"scripts":')).toBeUndefined()
+})
+
+const mineResult = (condition: string) => JSON.stringify({ purpose: { goals: { samples: [{ condition, met: false }] } } })
+const conditions = [
+  { title: 'goal and missing entry point', readme: projectGoal, scripts, recent: '', expected: 1, origin: 'README.md' },
+  { title: 'recent goal with no README heading', readme: '', scripts, recent: goal, expected: 1, origin: 'recent session goal' },
+  { title: 'existing standard test entry point', readme: projectGoal, scripts: '{"scripts":{"test":"npm run test:unit","test:unit":"node --test"}}', recent: '', expected: 0, origin: '' },
+  { title: 'no matching goal', readme: '# Goals\n- Ship the next release.', scripts, recent: '', expected: 0, origin: '' },
+]
+function projectHost(recent: string): ProjectHost {
+  return {
+    clock: { now: async () => NOW }, env: { get: async name => name === 'HOME' ? '/home' : undefined },
+    plugin: { root: '/plugin' }, session: { surfaces: async () => ['terminal'] },
+    command: { list: async () => [] }, tool: { list: async () => [] }, fs: { stat: async () => { throw new Error('No file') } },
+    process: { run: async () => ({ stdout: mineResult(recent), stderr: '', exitCode: 0, isStderrTruncated: false, isStdoutTruncated: false }) },
+  }
+}
+
+for (const example of conditions) test('a quiet project: ' + example.title, async () => {
+  const setup = setUp()
+  await seedQuietProject(setup, example.readme, example.scripts)
+  const scan = () => checkProject(projectHost(example.recent), setup.session, setup.lookups, () => true, setup.host)
+  await scan()
+  expect(setup.world.spawns).toHaveLength(example.expected)
+  expect(JSON.stringify(setup.world.spawns)).not.toContain('PrivateCustomer')
+  await answer(setup)
+  expect(draftsIn(setup)).toHaveLength(example.expected)
+  if (example.expected) {
+    const draft = setup.world.files.get(PROPOSALS + '/P-0001.md') ?? ''
+    expect(draft).toContain(example.origin)
+    expect(draft).toContain('kind: script')
+    expect(draft).toContain('test:unit')
+    expect(draft).not.toContain('PrivateCustomer')
+  }
+  await scan()
+  expect(setup.world.spawns).toHaveLength(example.expected)
+})
+
+test('an invalid manifest spends one quiet check and a fixed manifest is seen after the weekly rest', async () => {
+  const setup = setUp()
+  const desktop = projectHost('')
+  desktop.clock.now = async () => setup.world.now
+  await seedQuietProject(setup, projectGoal, '{broken')
+  const scan = () => checkProject(desktop, setup.session, setup.lookups, () => true, setup.host)
+  await scan()
+  expect(setup.world.spawns).toHaveLength(0)
+  expect(setup.world.files.get(CWD + '/.claude/quartermaster/private/capability-check-at.txt')).toBe(new Date(NOW).toISOString())
+  setup.world.files.set(CWD + '/package.json', scripts)
+  setup.world.now += 7 * DAY_MS - 1
+  await scan()
+  expect(setup.world.spawns).toHaveLength(0)
+  setup.world.now += 1
+  await scan()
+  expect(setup.world.spawns).toHaveLength(1)
+})
+
+test('the official native checkpoint result yields one sourced draft through the lookup that performed the search', async () => {
+  const setup = setUp()
+  const desktop = projectHost('')
+  desktop.command.list = async () => [{ name: 'rewind', description: 'Rewind', source: 'builtin' }]
+  await seedQuietProject(setup, projectGoal + '\n- Restore file edits in PrivateCustomer.', '{broken')
+  const official = 'https://code.claude.com/docs/en/checkpointing.md'
+  const requested: string[] = []
+  setup.host.officialSource = async url => {
+    requested.push(url)
+    return { ok: true, headers: { date: new Date(NOW).toUTCString() }, text: 'Run /rewind to see the menu. Restore code: revert file changes.' }
+  }
+  await checkProject(desktop, setup.session, setup.lookups, () => true, setup.host)
+  expect(setup.world.spawns[0]?.prompt).toBe('Capability: "restore file changes"')
+  expect(setup.lookups.decideCall('lookup-7', 'WebSearch', { query: 'restore file changes claude code' })).toBe('allow')
+  setup.lookups.noteSearchResult('lookup-7', { results: [{ content: [{ url: official }, { url: 'https://example.com/commands' }] }] })
+  expect(setup.lookups.decideCall('lookup-7', 'WebFetch', { url: 'https://example.com/commands' })).toBe('deny')
+  expect(setup.lookups.decideCall('lookup-7', 'WebFetch', { url: official })).toBe('allow')
+  setup.lookups.notePageResult('lookup-7', { code: 200, url: official })
+  expect(await answer(setup)).toBe('P-0001')
+  expect(requested).toEqual([official])
+  expect(setup.world.files.get(CWD + '/.claude/quartermaster/private/capability-check-at.txt')).toBe(new Date(NOW).toISOString())
+  await checkProject(desktop, setup.session, setup.lookups, () => true, setup.host)
+  expect(setup.world.spawns).toHaveLength(1)
+  expect(setup.world.files.get(PROPOSALS + '/P-0001.md')).toContain(official)
+})
+
+const blockedChecks = ['stopped', 'web off', 'turned off', 'zero allowance', 'stale pause', 'offline', 'waiting proposal', 'running lookup']
+const settingsFor = (reason: string) => ({ lookupsPerDay: reason === 'zero allowance' ? 0 : 3, webResearch: reason !== 'web off', projectDiscovery: reason !== 'turned off' })
+for (const reason of blockedChecks) test('a quiet project leaves nothing when ' + reason, async () => {
+  const setup = setUp(settingsFor(reason))
+  const desktop = projectHost('')
+  await seedQuietProject(setup, projectGoal, scripts)
+  if (reason === 'stopped') setup.world.files.set(CWD + '/.claude/quartermaster/private/offers-stopped', 'stopped')
+  if (reason === 'offline') desktop.env.get = async name => ({ HOME: '/home', CLAUDE_CODE_SIMPLE: '1' }[name])
+  if (reason === 'waiting proposal') setup.world.files.set(PROPOSALS + '/P-0001.md', 'unreadable pending proposal')
+  if (reason === 'running lookup') await lookUp(setup)
+  const count = setup.world.spawns.length
+  await checkProject(desktop, setup.session, setup.lookups, () => reason !== 'stale pause', setup.host)
+  expect(setup.world.spawns.length).toBe(count)
+  expect(setup.world.files.has(CWD + '/.claude/quartermaster/private/capability-check-at.txt')).toBe(false)
+})
+
+test('source corroboration is restricted to the exact official search result and an open pause', async () => {
+  const fit = localUnitTestFit(declaredGoals(projectGoal), scripts)
+  const project = { capability: 'restore file changes', source: COMMANDS_SOURCE, origin: 'README.md', stillQuiet: async () => true, verify: async () => fit }
+  const read = async () => ({ headers: { date: new Date(NOW).toUTCString() }, ok: true, text: 'reference' })
+  expect(await confirmedProjectFit(project, new Set(['https://example.com/commands']), read, NOW)).toBeUndefined()
+  expect(await confirmedProjectFit({ ...project, source: 'https://example.com/commands' }, new Set(['https://example.com/commands']), read, NOW)).toBeUndefined()
+  expect(await confirmedProjectFit({ ...project, stillQuiet: async () => false }, new Set([COMMANDS_SOURCE]), read, NOW)).toBeUndefined()
+  expect(await confirmedProjectFit(project, new Set([COMMANDS_SOURCE]), read, NOW)).toEqual({ ...fit, source: COMMANDS_SOURCE })
+})
+
+test('native continuation needs a supported host and explicit changelog entry; completed session goals are excluded', () => {
+  const entry = '## 2.1.339\n- Mods: Added messages, tools and a `from` option to `$.model.complete` and `$.model.stream`; `from` continues a conversation from its cached prefix\n'
+  expect(prefixUpdate(entry, '2.1.338')).toBeUndefined()
+  expect(prefixUpdate(entry, '2.1.339')?.id).toBe('model-context-reuse')
+  expect(prefixUpdate('## 2.1.339\n- Other update\n', '2.1.339')).toBeUndefined()
+  expect(recentGoalConditions('{"purpose":{"goals":{"samples":[{"condition":"go", "met":true}]}}}')).toEqual([])
+})
 
 test('a lookup is started with the capability words alone, in the plugin folder the host gives it, and recorded once it started', async () => {
   const setup = setUp()

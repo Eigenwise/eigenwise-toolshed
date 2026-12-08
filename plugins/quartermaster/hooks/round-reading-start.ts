@@ -12,7 +12,7 @@ const ROUND_WORTH_TIMEOUT_MS = 30_000
 const ROUND_WORTH_TOKEN_CAP = 200
 
 /** `previous` is the reading this one follows, whose finding a no or a failure keeps. */
-export type RoundReadingRequest = { files: FileSystem; cwd: string; lastRoundAt: string | undefined; previous: RoundReading | undefined }
+export type RoundReadingRequest = { files: FileSystem; cwd: string; lastRoundAt: string | undefined; previous: RoundReading | undefined; onQuiet?: () => void }
 
 function roundReaderOf($: EngineInterface, request: RoundReadingRequest, now: number): RoundReader {
   return {
@@ -35,5 +35,6 @@ export async function readSessionTrailsForARound($: EngineInterface, request: Ro
   const reading = nextRoundReading(request.previous, outcome, startedAt)
   await writeRoundReading(request.files, request.cwd, reading).catch(() => undefined)
 
+  if ('worth' in outcome && outcome.worth?.isWorthARound === false) request.onQuiet?.()
   return reading
 }

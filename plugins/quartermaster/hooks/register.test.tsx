@@ -42,7 +42,11 @@ let conversationId = 'conversation-1'
 const fakeDisk = (on: On): Map<string, string> => {
   const files = new Map<string, string>()
   on('fs.exists', (_, e) => ({ value: files.has(portable(e.path)) || hasDirectory(files, portable(e.path)) }))
-  on('fs.read', (_, e) => ({ value: files.get(portable(e.path)) ?? '' }))
+  on('fs.read', (_, e) => {
+    const path = portable(e.path)
+    const key = path.endsWith('/data/capability-words.txt') ? '/plugin/data/capability-words.txt' : path
+    return { value: files.get(key) ?? '' }
+  })
   on('fs.write', (_, e) => {
     if (refusedWritePrefix !== undefined && portable(e.path).startsWith(refusedWritePrefix)) throw new Error('disk is full')
     files.set(portable(e.path), e.text)
@@ -1640,6 +1644,33 @@ const seenOfOfferedRound = (): unknown => {
 }
 
 const READ_AFTER_THE_PAUSE = 1000
+
+for (const interrupted of [false, true]) test('a healthy turn reaches project discovery only while its pause is current: ' + interrupted, async ($, on) => {
+  const starts: string[] = []
+  on('agent.register', (_, e) => ({ value: { agent: 'quartermaster:' + e.name } }))
+  on('agent.spawn', (_, e) => {
+    starts.push(e.prompt)
+    return { agentId: 'project-lookup', model: 'haiku' }
+  })
+  on('tool.list', () => ({ value: [] }))
+  on('process.run', (_, e) => {
+    const stdout = e.argv[1]?.includes('catalog.mjs') ? '{"results":[]}' : trailsSince('2026-11-15T09:00Z')
+    return { value: { stdout, stderr: '', exitCode: 0, isStderrTruncated: false, isStdoutTruncated: false } }
+  })
+  on('model.complete', () => ({ value: { isAnswered: true, text: '{"worth":false}', usage: NO_USAGE } }))
+  const files = await startSession($, on, recordingContexts([]), seeded => {
+    seedWorkedSessions(4, 0)(seeded)
+    seeded.set('/plugin/data/capability-words.txt', 'unit\ntest\nentry\n')
+    seeded.set('/repo/README.md', '# Goals\n- Run the unit tests through the standard test command.')
+    seeded.set('/repo/package.json', '{"scripts":{"test:unit":"node --test"}}')
+  })
+  await typePrompt($, 'hello')
+  await endTurn($)
+  if (interrupted) await typePrompt($, 'another task')
+  await testClock?.advance(READ_AFTER_THE_PAUSE)
+  expect(files.has('/repo/.claude/quartermaster/private/capability-check-at.txt')).toBe(!interrupted)
+  expect(starts).toEqual(interrupted ? [] : ['Capability: "unit test entry"'])
+})
 
 test('new code episodes and a yes from the small model offer the round with its finding, at the pause and beside the next load', async ($, on) => {
   const contexts: (readonly string[] | undefined)[] = []

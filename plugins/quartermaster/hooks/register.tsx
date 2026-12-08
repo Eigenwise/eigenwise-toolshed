@@ -27,6 +27,7 @@ import { hasSomethingToOffer, mayOfferInSession, mayReadTrailsForARound, withOff
 import type { Offer, RoundInSight, RoundRecord } from './round-due'
 import { TrailReadingInThisLoad, readRoundReading } from './round-reading'
 import type { RoundReading } from './round-reading'
+import { checkCapabilitiesAtPause } from './capability-check-start'
 import { readSessionTrailsForARound } from './round-reading-start'
 import { claimTrailReading, isClaimStillOurs } from './round-reading-claim'
 import { rejectedFingerprints } from './rejections'
@@ -233,7 +234,10 @@ const startSideReading = ($: EngineInterface, e: Parameters<Hook<'prompt.submit'
 const sideReadingWaitTimer = ($: EngineInterface) => (whenDue: () => void) => $.clock.after(SIDE_READING_WAIT_MS, whenDue)
 
 /** Senses a correction in the person's words and reads the conversation aside, then adds the session's one Quartermaster line to its first prompt. */
+let pauseGeneration = 0
+
 const promptSubmitted: Hook<'prompt.submit'> = async ($, e, next) => {
+  pauseGeneration += 1
   await noteCorrection($, e).catch(() => undefined)
   startSideReading($, e)
   const notice = await noticeForThisPrompt($, e)
@@ -290,11 +294,13 @@ const readingOfAnotherLoad = async (session: SessionMemory): Promise<RoundReadin
 }
 
 // The claim was written at the pause; another load that wrote after it took it over, and only the last writer reads.
-const readTrailsThenPublish = async ($: EngineInterface, session: SessionMemory, lastRoundAt: string | undefined, claimant: string): Promise<void> => {
+const readTrailsThenPublish = async ($: EngineInterface, session: SessionMemory, lastRoundAt: string | undefined, claimant: string, atPause: () => boolean): Promise<void> => {
   if (!(await isClaimStillOurs(session.files, session.cwd, claimant))) return
-  const request = { files: session.files, cwd: session.cwd, lastRoundAt, previous: session.lastTrailReading() }
+  let quiet = false
+  const request = { files: session.files, cwd: session.cwd, lastRoundAt, previous: session.lastTrailReading(), onQuiet: () => { quiet = true } }
   session.noteTrailReading((await readingOfAnotherLoad(session)) ?? (await readSessionTrailsForARound($, request)))
   await publishOffer($, session)
+  if (quiet && atPause()) await checkCapabilitiesAtPause($, session, lookups, atPause)
 }
 
 /**
@@ -302,16 +308,17 @@ const readTrailsThenPublish = async ($: EngineInterface, session: SessionMemory,
  * but something to work on, this load claims the reading and a timer reads the trails, so the turn never waits on the
  * script or the model.
  */
-const startTrailReadingAtPause = async ($: EngineInterface, session: SessionMemory, due: DueOffer): Promise<void> => {
+const startTrailReadingAtPause = async ($: EngineInterface, session: SessionMemory, due: DueOffer, generation: number): Promise<void> => {
   const now = await $.clock.now()
   if (!trailReadingInThisLoad.isOpen() || !mayReadTrailsForARound(due.evidence, due.record, session.lastTrailReading(), now)) return
   trailReadingInThisLoad.start()
   const claimant = `${session.conversation}:${session.sessionTag}`
   if (!(await claimTrailReading(session.files, session.cwd, claimant, now))) return
-  $.clock.after(READ_AFTER_THE_PAUSE_MS, () => void readTrailsThenPublish($, session, due.record.lastRoundAt, claimant).catch(() => undefined))
+  $.clock.after(READ_AFTER_THE_PAUSE_MS, () => void readTrailsThenPublish($, session, due.record.lastRoundAt, claimant, () => generation === pauseGeneration).catch(() => undefined))
 }
 
 const startSession: Hook<'session.start'> = async ($, e, next) => {
+  pauseGeneration += 1
   forgetStoredProposals()
   trailReadingInThisLoad.startLoad()
   countedRows.clear()
@@ -350,7 +357,9 @@ const takeVerdict = (toolUseId: string): PermissionVerdict | undefined => {
 // A lookup's searches name the addresses its fetches may read; nothing of its calls is evidence of the person's work.
 const noteLookupSearch = (e: Parameters<Hook<'tool.call'>>[1], result: ToolCallResult): ToolCallResult => {
   const typedResult: unknown = result.result
-  if (e.tool === 'WebSearch' && e.agentId !== undefined) lookups.noteSearchResult(e.agentId, typedResult)
+  if (e.agentId === undefined || result.isError) return result
+  if (e.tool === 'WebSearch') lookups.noteSearchResult(e.agentId, typedResult)
+  if (e.tool === 'WebFetch') lookups.notePageResult(e.agentId, typedResult)
 
   return result
 }
@@ -462,6 +471,7 @@ const flushPending = async ($: EngineInterface): Promise<void> => {
 }
 
 const endSession: Hook<'session.end'> = async ($, e, next) => {
+  pauseGeneration += 1
   await flushPending($).catch(() => undefined)
 
   return next(e)
@@ -476,6 +486,7 @@ const draftFromLookup = async ($: EngineInterface, e: Parameters<Hook<'turn.comp
 }
 
 const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
+  const generation = pauseGeneration
   const result = await next(e)
   if (e.agentId !== undefined) {
     await draftFromLookup($, e).catch(() => undefined)
@@ -498,7 +509,7 @@ const flushTurn: Hook<'turn.complete'> = async ($, e, next) => {
   await refreshAtTurnEnd($, eventsNotSavedStatus(session, error))
   // Shown after the turn's own work is written, so nothing the turn did waits on it, and a failure shows nothing.
   if (due !== undefined) await offerRoundAtPause($, due).catch(() => undefined)
-  if (due !== undefined) await startTrailReadingAtPause($, session, due).catch(() => undefined)
+  if (due !== undefined) await startTrailReadingAtPause($, session, due, generation).catch(() => undefined)
 
   return result
 }
