@@ -21,7 +21,9 @@ Nothing leaves your machine: no network calls, and the usage page is a local HTM
 | --- | --- |
 | `/track on` | Starts recording this project. Nothing is recorded before this. |
 | `/track off` | Stops. The history stays. |
-| `/track status` | Says whether this project is recorded, and where the ledger is. |
+| `/track ticket DEV-12` | Sets or switches the ticket for future turns of this conversation, including after a resume. |
+| `/track ticket clear` | Clears the session ticket before you change subject. |
+| `/track status` | Shows the recording status, ledger path and selected ticket. |
 | `/usage-page` | Builds the usage page from every recorded project and opens it. |
 
 These are the names to type, with no `observability:` in front.

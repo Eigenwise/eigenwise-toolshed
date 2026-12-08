@@ -97,7 +97,7 @@ const soleValue = values => (distinct(values).length === 1 ? distinct(values)[0]
 
 const spawnsOf = row => row.spawns ?? []
 
-export const turnTicket = row => row.ticket ?? soleValue(spawnsOf(row).map(spawn => spawn.ticket))
+export const turnTicket = row => row.ticketMixed ? undefined : row.ticket ?? soleValue(spawnsOf(row).map(spawn => spawn.ticket))
 
 export const turnCategory = row => soleValue(spawnsOf(row).map(spawn => spawn.category))
 

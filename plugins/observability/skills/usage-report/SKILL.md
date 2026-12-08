@@ -38,7 +38,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/summarize.mjs" <project path> --by <grouping
 
 - **day** uses the UTC date of each turn.
 - **model** has tokens and request counts per model. It has no cost, because the engine reports cost per turn, not per model. Do not split a turn's cost across models.
-- **category** and **ticket** attach a turn's whole cost to its one category or ticket. A turn that touched several lands under `(none or mixed)`. Say so when that row is large, since it means the split is partial.
+- **category** and **ticket** attach a turn's whole cost to its one category or ticket. For a dedicated session, `/track ticket KEY-123` chooses a ticket through subsequent turns, including after resume. `/track ticket clear` removes it. Older rows keep their original attribution. A turn that touched several lands under `(none or mixed)`. Say so when that row is large, since it means the split is partial.
 - **routing** counts spawned agents. A spawn is routed when Sidequest published a ticket or category for it. Each row lists `categories`, `requestedModels` and `resolvedModels` as counts. `requestedModels` is what the routing table asked for, `resolvedModels` is what the agent really ran on, and they can differ. The report's `ledgerFiles` lists the files it read.
 - If a turn has agents but no routing data, Sidequest was not installed or not publishing then. That is "not recorded", not "unrouted".
 

@@ -49,6 +49,7 @@ function fakeSession(on: On, options: SessionOptions = { cost: { usd: 0.75 } }) 
     return { value: undefined }
   })
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'agent-1' }))
+  on('turn.start', (_, event) => ({ turnId: event.turnId }))
   on('prompt.submit', (_, event) => ({ text: event.text }))
   on('turn.complete', (_, event) => ({ text: event.answer }))
   on('session.usage', () => ({ value: { startedAt: 1000, context: { window: 200000, tokens: 5000, percent: 2.5 }, rateLimits: [], cost: options.cost } }))
@@ -75,7 +76,10 @@ const board = async ($: Engine, origin: PromptOrigin) =>
 
 const finishTurn = ($: Engine, turnId: string) => $.turn.complete({ answer: 'done', durationMs: 900, isAborted: false, turnId, reason: 'answer' })
 
-const submit = ($: Engine, text: string, origin: PromptOrigin) => $.prompt.submit({ text, origin, wait: false })
+const submit = async ($: Engine, text: string, origin: PromptOrigin) => {
+  await $.prompt.submit({ text, origin, wait: false })
+  await $.turn.start({ text, turnId: 'submitted-turn' })
+}
 
 test('track reports, switches on and switches off recording for the project, and says where the ledger is', async ($, on) => {
   fakeSession(on)
@@ -84,7 +88,129 @@ test('track reports, switches on and switches off recording for the project, and
   expect(await track($, 'on')).toBe(`observability: recording turns for /work/demo, into ${LEDGER_PATH}`)
   expect(await track($, '')).toContain(`into ${LEDGER_PATH}`)
   expect(await track($, 'off')).toContain('not recording')
-  expect(await track($, 'sideways')).toBe('Usage: /track on|off|status')
+  expect(await track($, 'sideways')).toBe('Usage: /track on|off|status, /track ticket KEY-123, /track ticket clear')
+})
+
+test('ordinary protocol and version numbers keep their session ticket', async ($, on) => {
+  const files = fakeSession(on)
+  await track($, 'on')
+  await track($, 'ticket KEY-1')
+  for (const prompt of [
+    'The API returns HTTP 500 instead of HTTP 404, fix it',
+    'TLS 1.2 and ISO 8601 need documenting',
+    'Compare ES 2022 vs ES 2015',
+    'Fix DEV-12: the HTTP 500 error',
+  ]) {
+    await submit($, prompt, { kind: 'composer' })
+    await finishTurn($, 'ordinary')
+  }
+  expect(rowsOf(files).map(row => row.ticket)).toEqual(['KEY-1', 'KEY-1', 'KEY-1', 'KEY-1'])
+})
+
+test('the chosen session ticket and a worker’s local board ticket are recorded independently', async ($, on) => {
+  const files = fakeSession(on)
+  on('state.get', { plugin: 'sidequest', key: 'runs' }, () => ({
+    value: { value: { 'agent-1': { ticket: 'SQ-7', category: 'build', model: 'sonnet', effort: 'medium' } }, version: 1 },
+  }))
+  await track($, 'on')
+  await track($, 'ticket DEV-12')
+  await submit($, 'Implement the plan', { kind: 'composer' })
+  await spawnRoutedAgent($)
+  await finishTurn($, 'build')
+  expect(rowsOf(files)[0].ticket).toBe('DEV-12')
+  expect(rowsOf(files)[0].spawns[0].ticket).toBe('SQ-7')
+})
+
+test('a failed ticket store read cannot reuse the previous main turn’s ticket', async ($, on) => {
+  let failRead = false
+  let refused = false
+  on('store.get', { key: 'ticket-session:session-1' }, (_, e, next) => {
+    if (failRead) {
+      refused = true
+      throw new Error('temporarily unavailable')
+    }
+    return next(e)
+  })
+  const files = fakeSession(on)
+  await track($, 'on')
+  await track($, 'ticket DEV-12')
+  await submit($, 'Start work', { kind: 'composer' })
+  await finishTurn($, 'first')
+  await track($, 'ticket clear')
+  failRead = true
+  await submit($, 'Unrelated work', { kind: 'composer' })
+  await finishTurn($, 'next')
+  expect(refused).toBe(true)
+  expect(rowsOf(files).map(row => row.ticket)).toEqual(['DEV-12', undefined])
+})
+
+test('a session ticket survives ordinary turns and switches only for a later turn', async ($, on) => {
+  const files = fakeSession(on)
+  await track($, 'on')
+  await track($, 'ticket DEV-12')
+  await submit($, 'Investigate the cause', { kind: 'composer' })
+  await track($, 'ticket DEV-24')
+  await finishTurn($, 'first')
+  await submit($, 'Continue using DEV-88 as an example', { kind: 'composer' })
+  await finishTurn($, 'second')
+  await submit($, 'DEV-90 implement this too', { kind: 'composer' })
+  await finishTurn($, 'mixed')
+  await track($, 'ticket clear')
+  await submit($, 'A separate task', { kind: 'composer' })
+  await finishTurn($, 'cleared')
+  expect(rowsOf(files).map(row => row.ticket)).toEqual(['DEV-12', 'DEV-24', undefined, undefined])
+  expect(rowsOf(files)[2].ticketMixed).toBe(true)
+})
+
+test('queued or nonhuman submissions cannot retag the turn finishing in front of them', async ($, on) => {
+  const files = fakeSession(on)
+  await track($, 'on')
+  await track($, 'ticket DEV-12')
+  await submit($, 'Work on the current task', { kind: 'composer' })
+  const nextText = 'Compare DEV-12 and DEV-20'
+  await $.prompt.submit({ text: nextText, origin: { kind: 'composer' }, wait: true })
+  await finishTurn($, 'old')
+  await $.turn.start({ text: nextText, turnId: 'new' })
+  await finishTurn($, 'new')
+  await submit($, 'DEV-24 someone else mentions a ticket', { kind: 'peer' })
+  await finishTurn($, 'peer')
+  expect(rowsOf(files).map(row => row.ticket)).toEqual(['DEV-12', undefined, 'DEV-12'])
+  expect(rowsOf(files)[1].ticketMixed).toBe(true)
+})
+
+test('setting a ticket stays local to its session through a clear and resume', async ($, on) => {
+  let session = 'one'
+  fakeSession(on, { sessionId: () => session })
+  on('session.end', () => ({ sessionId: 'one' }))
+  expect(await track($, 'ticket dev-10')).toContain('Recording is off')
+  session = 'two'
+  expect(await track($, 'status')).not.toContain('DEV-10')
+  session = 'one'
+  expect(await track($, 'status')).toContain('DEV-10')
+  expect(await track($, 'ticket DEV-1 or DEV-2')).toContain('Usage')
+  expect(await track($, 'status')).toContain('DEV-10')
+  await $.session.end({ reason: 'clear', sessionId: 'one', resume: { id: 'one' } })
+  session = 'three'
+  expect(await track($, 'status')).not.toContain('DEV-10')
+  session = 'one'
+  expect(await track($, 'status')).toContain('DEV-10')
+})
+
+test('work from a running agent that crosses a ticket switch stays unassigned', async ($, on) => {
+  const files = fakeSession(on)
+  await track($, 'on')
+  await track($, 'ticket DEV-10')
+  await submit($, 'Investigate', { kind: 'composer' })
+  await $.turn.start({ text: 'worker task', turnId: 'worker', agentId: 'worker-a' })
+  await finishTurn($, 'started')
+  await track($, 'ticket DEV-20')
+  await submit($, 'Continue', { kind: 'composer' })
+  await $.turn.complete({ answer: 'done', durationMs: 2, isAborted: false, turnId: 'worker', agentId: 'worker-a', reason: 'answer' })
+  await finishTurn($, 'crossed')
+  await submit($, 'Continue', { kind: 'composer' })
+  await finishTurn($, 'clean')
+  expect(rowsOf(files).map(row => row.ticket)).toEqual(['DEV-10', undefined, 'DEV-20'])
+  expect(rowsOf(files)[1].ticketMixed).toBe(true)
 })
 
 test('a command name another plugin holds costs that one command, and the other still runs', async ($, on) => {

@@ -19,11 +19,17 @@ claude plugin install observability@eigenwise-toolshed
 ```
 /track on       start recording this project
 /track off      stop (history stays)
+/track ticket DEV-12    assign future turns in this session to DEV-12
+/track ticket clear     stop assigning future turns to a session ticket
 /track status   say whether this project is recorded, and where the ledger is
 /usage-page     build the usage page from every recorded project and open it
 ```
 
 These are the names to type: a plugin's command is a bare name, with no `observability:` in front. They answer at once, with no model turn. Then ask Claude things like "what did this project cost this week" or "which kind of work costs the most". The `usage-report` skill runs a small script over the ledger and reads you the result. If nothing is recorded, it says "not recorded".
+
+A whole ticket often takes several turns. After `/track on`, choose `/track ticket DEV-12` once. The same session keeps that ticket on resume. Run the command with another key to switch future turns, or use `/track ticket clear` before unrelated work. `/clear` opens a new conversation with no ticket. Resuming the old conversation restores its selection. `/track status` shows it. The command does not edit past rows.
+
+Without a session ticket, a leading key or a clear spoken opening such as “Please have a look at ticket DEV 12” assigns only that turn. The ticket you choose applies to the turn even when Sidequest assigns a worker its own board ticket. A turn with conflicting prompt evidence stays in the report's `(none or mixed)` bucket, including a known worker running across a switch. A casual mention never switches the session. Historic rows retain their original attribution.
 
 Switch it on in an interactive session; `claude -p` runs record once it is on.
 
