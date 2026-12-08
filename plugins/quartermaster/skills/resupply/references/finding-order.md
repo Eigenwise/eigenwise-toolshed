@@ -17,6 +17,22 @@ What it gets, by `kind`:
 
 A theme says what went badly, never whose fault it was. Present it as something the setup can spare the person, in one sentence, with what you propose. Whatever it ends in has to be reusable by future sessions, never a note for this one.
 
+## Then: a technique that already worked
+
+After the themes, never before them: friction that keeps coming back outranks one thing that went well. Its place here is where to look, not its rank: weigh it against the counted findings below like any other. Each entry in `opportunities` has the technique someone used and what the person said it achieved, both quoted from one exchange, the `sessions` that showed it, a `weight` and a `fingerprint`.
+
+Say what was seen and what was concluded, apart:
+
+- **Observed:** the two quotes, in that exchange. Show them together, as they came.
+- **Inferred by the reading model:** that the outcome came from that technique. Say so in those words. Read the quotes yourself, and drop the finding when the outcome could as well be about something else.
+- **Not known:** how often it will help and what it saves. Never put a number or a saving on it.
+
+An opportunity with `weight` `inferred` was seen in one session: it ranks below every attested theme and below a cheap fix you are sure of. `attested` means the same technique showed up in two or more sessions.
+
+Check whether a rule, a skill or a template already captures it, and improve that one first. Keep the finding only if a later session could really use it: ordinary good work is not a finding. Offer the smallest reversible change and a way to check it next time.
+
+Give the proposal the `fingerprint` the entry came with as its evidence, unchanged. That is what makes a no hold: a technique the person turned down is left out of every later round, whichever session shows it again, and `opportunitiesAnsweredBefore` says how many techniques were left out. Never bring one of those back.
+
 ## 1. Missing measurement
 
 Nothing errors, nothing is denied, nobody is corrected, and it happens once, so every repetition threshold misses it. Tells:

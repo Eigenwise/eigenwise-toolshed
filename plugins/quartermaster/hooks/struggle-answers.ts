@@ -119,9 +119,8 @@ const strugglesAndAsks = (struggles: readonly unknown[] | undefined, asked: read
 }
 
 /** A reading's reply as struggles, its asks marked: none for "nothing", undefined for anything that is not the answer asked for. */
-export const parseTrailAnswer = (text: string): Struggle[] | undefined => {
+export const parseTrailAnswer = (text: string, answer: unknown = jsonObjectIn(text)): Struggle[] | undefined => {
   if (NOTHING.test(text)) return []
-  const answer = jsonObjectIn(text)
   const struggles = listAt(answer, 'struggles')
   const asked = listAt(answer, 'asked')
 

@@ -263,13 +263,11 @@ test('a Later or a round started resets the wait of unanswered offers', () => {
   expect(parseRoundRecord(serializeRoundRecord(ignoredThrice)).unansweredOffers).toBe(3)
 })
 
-test('a change is due for a review three sessions after it landed, until a review ran', () => {
+test('a change awaiting a verdict is due three worked sessions after it landed', () => {
   const landed = [{ id: 'P-0007', title: 'Add a script for: npm run build', landedAt: '2026-11-10T00:00:00.000Z' }]
-  const review: SensedEvent = { kind: 'skill', at: '2026-11-15T00:00:00.000Z', skill: 'quartermaster:review' }
 
-  expect(changesToReview(landed, workedSessions(3), [])).toEqual([{ id: 'P-0007', title: 'Add a script for: npm run build' }])
-  expect(changesToReview(landed, workedSessions(2), [])).toEqual([])
-  expect(changesToReview(landed, workedSessions(3), [review])).toEqual([])
+  expect(changesToReview(landed, workedSessions(3))).toEqual([{ id: 'P-0007', title: 'Add a script for: npm run build' }])
+  expect(changesToReview(landed, workedSessions(2))).toEqual([])
 })
 
 test('nothing is in sight while a Later silences the offer', () => {

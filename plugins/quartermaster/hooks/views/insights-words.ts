@@ -2,6 +2,7 @@ import { counted } from '../evidence'
 import { ageLine, cleanText, isThin, spanWords, thinLine } from '../insights'
 import type { Insights, NamedCount } from '../insights'
 import type { StruggleCache } from '../struggle-cache'
+import { lastReviewVerdict } from '../review-verdict'
 import { noticedCandidates, proposalInWordsForAModel, proposalLine, proposalsInSight } from './inbox'
 import type { Candidate, ProposalCard, Records } from './inbox'
 import { struggleSection, struggleSectionInText } from './struggle-themes'
@@ -143,18 +144,12 @@ const RUNG_WORDS: Readonly<Record<string, string>> = {
   'rolled-back': 'rolled back',
 }
 
-const REVIEW_DAY = /^## Review, (\d{4}-\d{2}-\d{2})/gm
-const VERDICT = /^Verdict: (keep|improve|roll back)\b/gim
-
-const lastMatch = (text: string, pattern: RegExp): string | undefined => [...text.matchAll(pattern)].at(-1)?.[1]
-
 /** The review skill ends its section with `Verdict: keep|improve|roll back.` under `## Review, <day>`. */
 export const lastVerdictWords = (body: string): string => {
-  const verdict = lastMatch(body, VERDICT)
+  const verdict = lastReviewVerdict(body)
   if (verdict === undefined) return ''
-  const day = lastMatch(body, REVIEW_DAY)
 
-  return ` Last review${day === undefined ? '' : ` ${day}`}: ${verdict.toLowerCase()}.`
+  return ` Last review${verdict.day === undefined ? '' : ` ${verdict.day}`}: ${verdict.choice}.`
 }
 
 const CHANGES_SHOWN = 5

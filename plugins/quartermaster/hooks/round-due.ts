@@ -224,15 +224,10 @@ export const laterSilenceEndsOn = (record: RoundRecord): string | undefined =>
 export const mayOfferInSession = (record: RoundRecord, isShownInThisLoad: boolean, now: number): boolean =>
   !isSilencedByLater(record, now) && (isShownInThisLoad || hoursSince(record.lastOfferAt, now) >= offerRestHours(record))
 
-const SKILL_THAT_REVIEWS = 'quartermaster:review'
-
-const reviewRanSince = (events: readonly SensedEvent[], since: string): boolean =>
-  events.some(event => event.kind === 'skill' && event.skill === SKILL_THAT_REVIEWS && event.at > since)
-
-/** Three sessions since it landed and no review run since: a verdict is due. */
-export const changesToReview = (changes: readonly AppliedChange[], turns: SessionTurns, events: readonly SensedEvent[]): ChangeToReview[] =>
+/** Of the changes still awaiting a verdict, offer those with three worked sessions since they landed. */
+export const changesToReview = (changes: readonly AppliedChange[], turns: SessionTurns): ChangeToReview[] =>
   changes
-    .filter(change => sessionsWorkedInSince(turns, change.landedAt) >= SESSIONS_BEFORE_A_REVIEW && !reviewRanSince(events, change.landedAt))
+    .filter(change => sessionsWorkedInSince(turns, change.landedAt) >= SESSIONS_BEFORE_A_REVIEW)
     .map(change => ({ id: change.id, title: change.title }))
 
 export type OfferSources = {
@@ -249,7 +244,7 @@ export type RoundInSight = { offer: Offer; evidence: RoundEvidence }
 
 const offerOf = (sources: OfferSources, evidence: RoundEvidence): Offer => {
   if (isSilencedByLater(sources.record, sources.now) || sources.record.offersStopped === true) return NOTHING_TO_OFFER
-  const reviews = changesToReview(sources.changes, sources.turns, sources.events)
+  const reviews = changesToReview(sources.changes, sources.turns)
 
   return isRoundDue(evidence, notInTheFuture(sources.record, sources.now), sources.now) ? { round: evidence, reviews } : { reviews }
 }

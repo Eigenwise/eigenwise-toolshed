@@ -23,7 +23,7 @@ const STRUGGLE_REPLY = JSON.stringify({
   struggles: [{ about: 'The agent kept writing the old props syntax.', kind: 'library-or-framework', evidence: 'fern-check failed 4 times: `export let` is not allowed' }],
 })
 
-type FakeReader = StruggleReader & { prompts: string[]; cache: StruggleCache; foldersRead: string[]; mostAtOnce: number }
+type FakeReader = StruggleReader & { prompts: string[]; cache: StruggleCache; foldersRead: string[]; mostAtOnce: number; answeredBefore: Set<string> }
 
 const joinedAsOne = (prompt: string): ModelCompleteResult =>
   answered(JSON.stringify({ themes: [{ about: 'Old props syntax.', kind: 'library-or-framework', members: JSON.parse(prompt).struggles.map((struggle: { id: string }) => struggle.id) }] }))
@@ -60,6 +60,8 @@ const fakeReader = (
       reader.cache = cache
     },
     recentObservations: async () => observations,
+    answeredBefore: new Set(),
+    answeredFingerprints: async () => reader.answeredBefore,
   }
 
   return reader
@@ -347,4 +349,171 @@ test('the cache keeps the ask mark and what was seen live, and a file of the old
 
   expect(parseStruggleCache(serializeStruggleCache(cache))).toEqual(cache)
   expect(parseStruggleCache(serializeStruggleCache(cache).replace('"version": 4', '"version": 3'))).toEqual({ readings: {} })
+})
+
+const METHOD = 'Compared the row counts before replacing the export'
+const RESULT = 'The comparison caught both missing invoices'
+const usefulExchange = { agentHadSaid: METHOD, personSaid: RESULT }
+const positive = { technique: METHOD, outcome: RESULT }
+const METHOD_FINGERPRINT = 'opportunity:compared the row counts before replacing the export'
+const offered = (...sessions: string[]) => ({ ...positive, sessions, weight: sessions.length > 1 ? 'attested' : 'inferred', fingerprint: METHOD_FINGERPRINT })
+const exchangeTrail = (session: string, shown: unknown[]): Trail => ({
+  session, text: JSON.stringify({ session, episodes: [], conversation: { shown } }),
+})
+
+test('a quiet success is offered with its observed outcome in the round and can be recalled without paying again', async () => {
+  const trails = [exchangeTrail('aaaabbbb', [usefulExchange])]
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 1, trails } }, () => answered(JSON.stringify({ opportunity: positive })))
+  const expected = [offered('aaaabbbb')]
+
+  const first = await readingOf(reader)
+  expect(first.opportunities).toEqual(expected)
+  expect(first.themes).toEqual([])
+  expect(first.hadNothing).toBe(0)
+  expect(first.spent.modelCalls).toBe(1)
+
+  const next = await readingOf(reader)
+  expect(next.opportunities).toEqual(expected)
+  expect(next.spent.modelCalls).toBe(0)
+  expect(keptThemes(reader.cache)).toEqual([])
+})
+
+test('the round keeps a struggle alongside a success without paying to group the two', async () => {
+  const data = { struggles: [{ about: 'The agent missed an existing export check.', kind: 'test-or-check', evidence: RESULT }], opportunity: positive }
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 1, trails: [exchangeTrail('aaaabbbb', [usefulExchange])] } }, () => answered(JSON.stringify(data)))
+  const read = await readingOf(reader)
+  expect(read.themes.length).toBe(1)
+  expect(read.opportunities).toEqual([offered('aaaabbbb')])
+  expect(read.spent.modelCalls).toBe(1)
+})
+
+test('one person can describe both the method and outcome; a quoted link is never kept', async () => {
+  const first = exchangeTrail('aaaabbbb', [{ personSaid: `${METHOD}. ${RESULT}.` }])
+  const second = exchangeTrail('bbbbcccc', [{ agentHadSaid: 'Used https://example.test as a check', personSaid: RESULT }])
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 2, trails: [first, second] } }, prompt =>
+    answered(JSON.stringify({ struggles: [], opportunity: prompt === first.text ? positive : { technique: 'Used https://example.test as a check', outcome: RESULT } })))
+  const read = await readingOf(reader)
+  expect(read.opportunities).toEqual([offered('aaaabbbb')])
+  expect(read.hadNothing).toBe(1)
+  expect(serializeStruggleCache(reader.cache).includes('example.test')).toBe(false)
+})
+
+test('an invented result or two unrelated turns cannot support a round opportunity', async () => {
+  const trails = [
+    exchangeTrail('aaaabbbb', [{ agentHadSaid: METHOD, personSaid: 'We have not run it yet.' }]),
+    exchangeTrail('bbbbcccc', [{ agentHadSaid: METHOD, personSaid: 'Check the old export too.' }, { personSaid: RESULT }]),
+    exchangeTrail('ccccdddd', [{ agentHadSaid: RESULT, personSaid: METHOD }]),
+  ]
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 3, trails } }, () => answered(JSON.stringify({ struggles: [], opportunity: positive })))
+  const read = await readingOf(reader)
+  expect(read.opportunities).toBe(undefined)
+  expect(read.hadNothing).toBe(3)
+  expect(read.spent.modelCalls).toBe(3)
+})
+
+test('an edited cached opportunity is checked against the matching current trail, without another model call', async () => {
+  const trail = exchangeTrail('aaaabbbb', [{ personSaid: 'Please run the comparison again.' }])
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 1, trails: [trail] } }, () => answered('nothing'))
+  const oldReading = { trail: trailHash(trail.text), struggles: [] }
+  reader.cache = { readings: { aaaabbbb: oldReading } }
+  expect((await readingOf(reader)).opportunities).toBe(undefined)
+  reader.cache = { readings: { aaaabbbb: { ...oldReading, opportunity: positive } } }
+  const read = await readingOf(reader)
+  expect(read.opportunities).toBe(undefined)
+  expect(read.spent.modelCalls).toBe(0)
+  expect(reader.cache.readings.aaaabbbb).toEqual(oldReading)
+})
+
+const OTHER_METHOD = 'Ran the importer against a copy of the ledger first'
+const OTHER_RESULT = 'The copy run showed the rounding error before it reached the books'
+
+test('a technique the person turned down stays out when another session shows it, and a different one is still offered', async () => {
+  const different = exchangeTrail('ccccdddd', [{ agentHadSaid: OTHER_METHOD, personSaid: OTHER_RESULT }])
+  const trails = [exchangeTrail('aaaabbbb', [usefulExchange]), exchangeTrail('bbbbcccc', [usefulExchange]), different]
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 3, trails } }, prompt =>
+    answered(JSON.stringify({ struggles: [], opportunity: prompt === different.text ? { technique: OTHER_METHOD, outcome: OTHER_RESULT } : positive })))
+
+  const before = await readingOf(reader)
+  expect(before.opportunities?.map(one => one.sessions)).toEqual([['aaaabbbb', 'bbbbcccc'], ['ccccdddd']])
+  expect(before.opportunities?.map(one => one.weight)).toEqual(['attested', 'inferred'])
+  expect(before.opportunitiesAnsweredBefore).toBe(undefined)
+
+  reader.answeredBefore = new Set([METHOD_FINGERPRINT])
+  const afterTheNo = await readingOf(reader)
+  expect(afterTheNo.opportunities?.map(one => one.technique)).toEqual([OTHER_METHOD])
+  expect(afterTheNo.opportunitiesAnsweredBefore).toBe(1)
+  expect(afterTheNo.spent.modelCalls).toBe(0)
+})
+
+test('the same technique written with other capitals and punctuation is the same technique', async () => {
+  const shouted = { agentHadSaid: 'COMPARED the row counts, before replacing the export!', personSaid: RESULT }
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 1, trails: [exchangeTrail('aaaabbbb', [shouted])] } }, () =>
+    answered(JSON.stringify({ opportunity: { technique: shouted.agentHadSaid, outcome: RESULT } })))
+
+  expect((await readingOf(reader)).opportunities?.map(one => one.fingerprint)).toEqual([METHOD_FINGERPRINT])
+})
+
+test('an answer recorded under the session, as the first build named an opportunity, still holds for that session only', async () => {
+  const trails = [exchangeTrail('aaaabbbb', [usefulExchange]), exchangeTrail('bbbbcccc', [usefulExchange])]
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 2, trails } }, () => answered(JSON.stringify({ opportunity: positive })))
+  reader.answeredBefore = new Set(['opportunity:aaaabbbb'])
+
+  const read = await readingOf(reader)
+  expect(read.opportunities).toEqual([offered('bbbbcccc')])
+  expect(read.opportunitiesAnsweredBefore).toBe(1)
+})
+
+test('answers that cannot be read leave the opportunity in the round', async () => {
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 1, trails: [exchangeTrail('aaaabbbb', [usefulExchange])] } }, () =>
+    answered(JSON.stringify({ opportunity: positive })))
+  reader.answeredFingerprints = async () => {
+    throw new Error('the proposals folder could not be read')
+  }
+
+  expect((await readingOf(reader)).opportunities).toEqual([offered('aaaabbbb')])
+})
+
+test('one success beside friction that came back: the friction is attested and printed first, the success is inferred', async () => {
+  const quiet = exchangeTrail('ccccdddd', [usefulExchange])
+  const trails = [trail('aaaabbbb'), trail('bbbbcccc'), quiet]
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 3, trails } }, prompt =>
+    answered(prompt === quiet.text ? JSON.stringify({ opportunity: positive }) : STRUGGLE_REPLY))
+
+  const answer = await readStruggles(reader, ['/repo'])
+  if ('skipped' in answer) throw new Error(answer.skipped)
+  const printed = struggleAnswerText(answer)
+
+  expect(answer.reading.themes.map(theme => theme.weight)).toEqual(['attested'])
+  expect(answer.reading.opportunities?.map(one => one.weight)).toEqual(['inferred'])
+  expect(printed.indexOf('"themes"') < printed.indexOf('"opportunities"')).toBe(true)
+})
+
+test('an opportunity the trail does not bear out is a session with nothing; a reply that is not the answer asked for is unreadable', async () => {
+  const notBorneOut = exchangeTrail('aaaabbbb', [{ agentHadSaid: METHOD, personSaid: 'We have not run it yet.' }])
+  const malformed = exchangeTrail('bbbbcccc', [usefulExchange])
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 2, trails: [notBorneOut, malformed] } }, prompt =>
+    answered(JSON.stringify({ opportunity: prompt === notBorneOut.text ? positive : 'the comparison worked' })))
+
+  const read = await readingOf(reader)
+  expect(read.opportunities).toBe(undefined)
+  expect(read.hadNothing).toBe(1)
+  expect(read.noAnswer).toBe(1)
+  expect(reader.cache.readings.aaaabbbb?.struggles).toEqual([])
+  expect(reader.cache.unreadable).toEqual({ bbbbcccc: trailHash(malformed.text) })
+})
+
+test('the printed answer says what of an opportunity was observed and what the reading model inferred, and says nothing without one', async () => {
+  const noteOf = async (reader: StruggleReader): Promise<string | undefined> => {
+    const printed: { opportunitiesNote?: string } = JSON.parse(struggleAnswerText(await readStruggles(reader, ['/repo'])))
+
+    return printed.opportunitiesNote
+  }
+  const withOne = fakeReader({ '/repo': { sessionsLookedAt: 1, trails: [exchangeTrail('aaaabbbb', [usefulExchange])] } }, () =>
+    answered(JSON.stringify({ opportunity: positive })))
+  const withNone = fakeReader({ '/repo': { sessionsLookedAt: 1, trails: [trail('aaaabbbb')] } }, () => answered(STRUGGLE_REPLY))
+
+  const note = await noteOf(withOne)
+  expect(note?.includes('Observed: each technique and outcome is quoted')).toBe(true)
+  expect(note?.includes('Inferred by the reading model: that the outcome came from that technique')).toBe(true)
+  expect(await noteOf(withNone)).toBe(undefined)
 })

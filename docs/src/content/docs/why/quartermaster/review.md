@@ -21,6 +21,8 @@ Or let it come to you. An improvement is ready 3 sessions after it landed, and o
 
 Where you answer is the same choice as for a round. Four places: **the side pane** (`/quartermaster`, offered only where a pane can be drawn), **a page** (one file on your machine that you answer in and paste back, never published), **an artifact** (the same page, handed by your session to its own publishing tool when it has one, so it is kept by Claude's service, outside this machine, and opens anywhere; without such a tool it is shown as a page and says so), or **plain text in the chat**. You pick once, the first time a round or a review has something to show in a project, when Claude asks. Change it whenever you like by saying so in your own words: `show me a page`, `make it an artifact`, `use the chat`, `use the side pane` (page, html, artifact, sidebar, side pane, pane, chat and text all work), and Claude confirms it in one line. Every place shows one quiet line saying where it is shown and that you can ask to change it. If you already chose for Sidequest's plans, Quartermaster follows that without asking. On a page each change has keep, improve and roll back, a box for your words and a block you paste back. See [resupply](/why/quartermaster/resupply/#where-a-round-is-shown).
 
+You can answer one change and leave another for later. Quartermaster saves each answer with its proposal. If you close the review halfway through, the unanswered changes are still eligible when the next review offer is due.
+
 ## The ladder
 
 Each applied change sits on one of four rungs.
@@ -32,7 +34,7 @@ Each applied change sits on one of four rungs.
 | **exercised** | It was used after it landed. A skill ran. A rule's files were worked on. A permitted command ran with no prompt. |
 | **useful** | Its check moved the right way from the baseline. |
 
-Review moves each change up the rungs it has reached, one at a time.
+Review records the evidence through **exercised** and marks a change **useful** when you agree to keep it.
 
 ## What you are asked
 

@@ -24,6 +24,8 @@ test('the last verdict and the day of its review are read from the proposal body
   expect(lastVerdictWords(body)).toBe(' Last review 2026-11-12: keep.')
   expect(lastVerdictWords('## What\nNothing reviewed yet.')).toBe('')
   expect(lastVerdictWords('Verdict: roll back.')).toBe(' Last review: roll back.')
+  expect(lastVerdictWords(`${body}\n\n## Review, 2026-11-14\nNot answered.`)).toBe(' Last review 2026-11-12: keep.')
+  expect(lastVerdictWords('## The diff\n```text\nVerdict: keep.\n```\n\nRecommended: keep.')).toBe('')
 })
 
 test('a file that does not parse, or has no day it was made, is no look at all', () => {

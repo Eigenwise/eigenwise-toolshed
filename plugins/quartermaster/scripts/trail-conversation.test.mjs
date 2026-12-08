@@ -79,6 +79,33 @@ test('a session whose only follow-up is a go-ahead prints no trail', async (cont
   assert.deepEqual(output.trails, []);
 });
 
+test('a quiet session keeps the person’s account of what worked; a passing check and thanks alone add no trail', async (context) => {
+  const here = project(context);
+  const attempt = [
+    prompt(0, 'Make the export resumable'),
+    edit(1, 'change', '/work/app/src/export.ts'),
+    toolUse(2, 'test', 'Bash', { command: 'npm test' }),
+    toolResult(3, 'test', 'All tests passed'),
+    said(4, 'I kept the cursor after each page.'),
+  ];
+  const feedback = 'I resumed the export twice and it skipped the rows already saved.';
+  here.writeSession('verified', withIds('v', [...attempt, prompt(5, feedback)]));
+  here.writeSession('routine', withIds('r', [...attempt, prompt(5, 'Thanks')]));
+
+  const output = await trailsOf(here);
+
+  assert.equal(output.sessionsLookedAt, 2);
+  assert.deepEqual(output.trails.map((trail) => trail.session), ['verified']);
+  const [trail] = output.trails;
+  assert.deepEqual(trail.episodes, []);
+  assert.deepEqual(trail.conversation.shown, [{
+    at: '2026-11-10T10:05Z',
+    personSaid: feedback,
+    agentHadSaid: 'I kept the cursor after each page.',
+    agentHadEdited: 'export.ts',
+  }]);
+});
+
 test('a follow-up in another language with five words is a turn, and a failure just before it is named', async (context) => {
   const here = project(context);
   here.writeSession('dutch', withIds('d', [

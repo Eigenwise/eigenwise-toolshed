@@ -10,7 +10,7 @@ The `Agent` tool with `subagent_type: "Plan"`. Every Claude Code has it and its 
 
 Only this, in the prompt:
 
-- The mining aggregate and the counters from `mcp__quartermaster__evidence`, as they came, and the themes from `mcp__quartermaster__struggles` with their quoted evidence and sessions, without their `weight`.
+- The mining aggregate and the counters from `mcp__quartermaster__evidence`, as they came, and the themes from `mcp__quartermaster__struggles` with their quoted evidence and sessions, without their `weight`. Include any proposed reusable technique alongside its observed outcome from the same exchange. The reviewer should drop praise without a demonstrated result, a method already covered, or claims of savings the source never measured.
 - The proposals already made and the rejected decisions, from `mcp__quartermaster__proposal` with `operation: list` and `decisions.rejected`.
 - Each finding as a claim, the evidence it cites, the change it would make and, for an install, its cost. No label saying attested or inferred, no ranking, nothing about why you believe it.
 
