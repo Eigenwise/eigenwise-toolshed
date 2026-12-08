@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { readObservations } from './observations'
-import { configDirectoryOfSession } from './older-toolshed-session'
+import { configDirectoryOfSession } from './session-config-directory'
 import { settledFingerprints } from './proposals'
 import { rejectedFingerprints } from './rejections'
 import { keepPrivateFolderOutOfGit, readIfPresent, readProposals, readRejections } from './store'

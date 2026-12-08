@@ -342,7 +342,7 @@ test('an observation older than thirty days is left out, and a session gives at 
   ])
 })
 
-test('the cache keeps the ask mark and what was seen live, and a file of the older version is read as empty', () => {
+test('the cache keeps the ask mark and what was seen live, and a file in an earlier format is read as empty', () => {
   const ask = { about: LEFTOVERS, kind: 'working-agreement' as const, evidence: LEFTOVER_ASK, isOnlyAnAsk: true as const }
   const seen = { about: NEW_HELPER, kind: 'project-conventions' as const, evidence: 'stop making new helper classes' }
   const cache: StruggleCache = { readings: { aaaa1111: { trail: 'h1', struggles: [ask] } }, observed: { dddd4444: [seen] } }

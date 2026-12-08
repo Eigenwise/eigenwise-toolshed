@@ -21,9 +21,6 @@ html, body { margin: 0; background: transparent; }
 .prompt { border: 1px solid var(--rail); border-radius: 6px; padding: 0 1ch; color: var(--dim); }
 .pane { border: 1px solid var(--rail); border-radius: 6px; padding: calc(var(--row) / 2) 1ch; position: relative; margin-top: calc(var(--row) / 2); }
 .pane-title { position: absolute; top: calc(var(--row) / -2); left: 1ch; padding: 0 1ch; background: var(--bg); color: var(--strong); }
-.terminal-lines { white-space: pre-wrap; margin: 0; font: inherit; width: 100ch; }
-.terminal-lines .typed { color: var(--strong); } .terminal-lines .typed::before { content: "$ "; color: var(--dim); }
-.notice { border-left: 3px solid var(--accent); padding: 4px 0 4px 1.5ch; color: var(--strong); white-space: pre-wrap; }
 .box { display: flex; min-width: 0; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .text .text { white-space: inherit; }
@@ -73,9 +70,3 @@ export const sessionLayout = (parts: SessionParts): string =>
 export const saidByThePerson = (escapedWords: string): string => `<div class="said">${escapedWords}</div>`
 
 export const escapedText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
-export const terminalLines = (typed: string, printed: string): string =>
-  `<pre class="terminal-lines"><span class="typed">${escapedText(typed)}</span>\n${escapedText(printed)}</pre>`
-
-export const noticeLines = (text: string, columns: number): string =>
-  `<div class="notice" style="width: ${columns}ch">${escapedText(text)}</div>`

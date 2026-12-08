@@ -480,7 +480,7 @@ test('a brief carries only the decisions its ticket names, and all of them when 
   for (const id of ['D-1:', 'D-2:', 'D-3:', 'D-4:', 'D-5:']) expect(namesNone).toContain(id)
 })
 
-// Seen in a real run on an older version: a `## ` heading inside a ticket's what split the file, and the builder got
+// Seen in a real run: a `## ` heading inside a ticket's what split the file, and the builder got
 // the first paragraph without its approach, tests or commands.
 test('a ticket whose what holds its own sections reaches the builder whole, through create and start', async ($, on) => {
   const files = boardThatAnsweredWorktrees()

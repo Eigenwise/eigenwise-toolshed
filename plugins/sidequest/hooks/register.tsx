@@ -64,7 +64,6 @@ import { textOf } from './tool-input'
 import type { JsonRecord, ToolAnswer } from './tool-input'
 import type { LiveAgent } from '../types'
 import { sidequestToolsOn } from './tool-specs'
-import { tellAboutOlderToolshed } from './older-toolshed-session'
 import { rememberRunningPlugin, warnWhenOutdated } from './register-staleness'
 import { askedIn } from './views/finished-agents'
 import { registerViews, showTickets, startBoardViews } from './views/register-views'
@@ -480,7 +479,6 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   await startBoardViews($, tickets)
   await startLeftoverSweep($, location, tickets).catch(() => undefined)
   await cleanUpFinishedWorkingFiles($, location, tickets, boardIdsOf(files.config.prefix)).catch(() => undefined)
-  await tellAboutOlderToolshed($, location.root, 'board').catch(() => undefined)
 
   return next(e)
 }

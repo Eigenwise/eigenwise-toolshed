@@ -45,17 +45,10 @@ export function projectSlug(path) {
 
 const present = value => (typeof value === 'string' && value !== '' ? value : undefined)
 
-// The older plugin looked at HOME before USERPROFILE, so where the two differ its ledgers sit under HOME.
-export function olderConfigDirectoryOf(environment, fallbackHome) {
-  const home = present(environment.HOME) ?? present(environment.USERPROFILE) ?? present(fallbackHome)
-  return present(environment.CLAUDE_CONFIG_DIR) ?? (home === undefined ? undefined : join(home, '.claude'))
-}
-
-/** Every folder a ledger of this machine may sit in: the one written now first, then the older plugin's when it differs. */
-export function ledgerFoldersOf(environment, fallbackHome) {
-  const configDirectories = [configDirectoryOf(environment, fallbackHome), olderConfigDirectoryOf(environment, fallbackHome)]
-  const folders = configDirectories.filter(folder => folder !== undefined).map(folder => resolve(folder, 'observability', 'ledger'))
-  return folders.filter((folder, index) => folders.findIndex(other => other.toLowerCase() === folder.toLowerCase()) === index)
+export function ledgerFolderOf(environment, fallbackHome) {
+  const configDirectory = configDirectoryOf(environment, fallbackHome)
+  if (configDirectory === undefined) throw new Error('no config or home folder found, so there is no ledger folder')
+  return resolve(configDirectory, 'observability', 'ledger')
 }
 
 const enclosingFolders = start => {
@@ -64,8 +57,8 @@ const enclosingFolders = start => {
   return folders
 }
 
-// The older plugin wrote <project>.jsonl and rolled a full one aside as <project>.<millis>.jsonl; this one writes
-// <project>.<session>.jsonl per session and rolls those aside the same way. Every file with the project's prefix counts.
+// A project's ledger is <project>.jsonl, rolled aside as <project>.<millis>.jsonl, or <project>.<session>.jsonl per
+// session, rolled aside the same way. Every file with the project's prefix counts.
 export function ledgerFilesFor(file) {
   const folder = dirname(file)
   const stem = file.slice(folder.length + 1).replace(/\.jsonl$/, '')
@@ -73,14 +66,13 @@ export function ledgerFilesFor(file) {
   return [...new Set([file, ...siblings.map(name => join(folder, name))])].filter(candidate => existsSync(candidate) && statSync(candidate).isFile())
 }
 
-const projectLedgerFiles = (projectFolder, ledgerFolders) =>
-  ledgerFolders.flatMap(ledgerFolder => ledgerFilesFor(join(ledgerFolder, `${projectSlug(projectFolder)}.jsonl`)))
+const projectLedgerFiles = (projectFolder, ledgerFolder) => ledgerFilesFor(join(ledgerFolder, `${projectSlug(projectFolder)}.jsonl`))
 
 // A project path may be a subfolder of the project root, so each parent is tried until a ledger exists.
-export function findLedgerFiles(target, ledgerFolders) {
+export function findLedgerFiles(target, ledgerFolder) {
   if (target.endsWith('.jsonl')) return ledgerFilesFor(resolve(target))
   for (const folder of enclosingFolders(resolve(target))) {
-    const files = projectLedgerFiles(folder, ledgerFolders)
+    const files = projectLedgerFiles(folder, ledgerFolder)
     if (files.length > 0) return files
   }
   return []
@@ -191,7 +183,7 @@ function tableFor(rows, by) {
 
 const notRecorded = reason => ({ recorded: false, reason })
 
-const defaultLedgerFolders = () => ledgerFoldersOf(process.env, homedir())
+const defaultLedgerFolder = () => ledgerFolderOf(process.env, homedir())
 
 const rowLimit = top => (top === undefined ? DEFAULT_ROW_LIMIT : Number.parseInt(top, 10))
 
@@ -202,16 +194,16 @@ function rowsSince(rows, since) {
 
 const sinceNote = since => (since === undefined ? '' : ` since ${since}`)
 
-const placeLookedAt = (target, ledgerFolders) => (target.endsWith('.jsonl') ? resolve(target) : ledgerFolders.map(folder => join(folder, `${projectSlug(resolve(target))}.*.jsonl`)).join(' or '))
+const placeLookedAt = (target, ledgerFolder) => (target.endsWith('.jsonl') ? resolve(target) : join(ledgerFolder, `${projectSlug(resolve(target))}.*.jsonl`))
 
-export function summarize(argumentList, ledgerFolders = defaultLedgerFolders()) {
+export function summarize(argumentList, ledgerFolder = defaultLedgerFolder()) {
   const options = parseArguments(argumentList)
   const problem = problemWithArguments(options)
   if (problem !== undefined) return { error: problem }
-  const ledgerFiles = findLedgerFiles(options.target, ledgerFolders)
+  const ledgerFiles = findLedgerFiles(options.target, ledgerFolder)
   const rows = rowsSince(readRows(ledgerFiles), options.since)
   if (rows.length === 0) {
-    return notRecorded(`No turns recorded in ${placeLookedAt(options.target, ledgerFolders)}${sinceNote(options.since)}. Recording is off until /track on in the project.`)
+    return notRecorded(`No turns recorded in ${placeLookedAt(options.target, ledgerFolder)}${sinceNote(options.since)}. Recording is off until /track on in the project.`)
   }
   const table = tableFor(rows, options.by).slice(0, rowLimit(options.top))
   return { recorded: true, ledgerFiles, turnsConsidered: rows.length, since: options.since, by: options.by ?? 'top turns by cost', table }

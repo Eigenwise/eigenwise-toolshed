@@ -113,7 +113,7 @@ test('a project with no card folder starts no process', async ($, on) => {
 
   const portablePaths = checkedPaths.map(path => path.replaceAll('\\', '/').replace(/^[A-Za-z]:/, ''))
   // Once for the line, once for the tool that records a check: both only look.
-  expect(portablePaths).toEqual(['/repo/.claude/rules/map', '/repo/.claude/rules/map', '/repo/.claude/.codebase-info'])
+  expect(portablePaths).toEqual(['/repo/.claude/rules/map', '/repo/.claude/rules/map'])
   expect(processStarts).toBe(0)
 })
 

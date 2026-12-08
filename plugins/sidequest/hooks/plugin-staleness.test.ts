@@ -34,7 +34,7 @@ const standInForEngine = (on: On): Observed => {
     JSON.stringify({
       version: 2,
       plugins: {
-        'sidequest@older-market': fromAnotherMarketplace.map(entry => entryAt(entry.path, entry.version, entry.projectPath)),
+        'sidequest@other-market': fromAnotherMarketplace.map(entry => entryAt(entry.path, entry.version, entry.projectPath)),
         'sidequest@market': installed.map(entry => entryAt(entry.path === 'running' ? root : entry.path, entry.version, entry.projectPath)),
       },
     })
@@ -150,19 +150,19 @@ test('an unreadable record means no signal', async ($, on) => {
   expect(observed.toasts).toEqual([])
 })
 
-const OTHER_MARKETPLACE_FOLDER = '/home/.claude/plugins/cache/older-market/sidequest/6.10.2'
+const OTHER_MARKETPLACE_FOLDER = '/home/.claude/plugins/cache/other-market/sidequest/6.10.2'
 
 test('a plugin of the same name from another marketplace, listed first with a higher version, is not a newer install', async ($, on) => {
   const observed = standInForEngine(on)
-  const fromTheOlderMarketplace = [{ path: OTHER_MARKETPLACE_FOLDER, version: '6.10.2' }]
-  observed.installedRecord([{ path: 'running', version: '0.8.0' }], fromTheOlderMarketplace)
+  const fromTheOtherMarketplace = [{ path: OTHER_MARKETPLACE_FOLDER, version: '6.10.2' }]
+  observed.installedRecord([{ path: 'running', version: '0.8.0' }], fromTheOtherMarketplace)
   await startSession($)
 
   await endTurn($, 'main-1')
   expect(observed.toasts).toEqual([])
   expect(observed.notifications).toEqual([])
 
-  observed.installedRecord([{ path: NEWER_FOLDER, version: '0.9.0' }], fromTheOlderMarketplace)
+  observed.installedRecord([{ path: NEWER_FOLDER, version: '0.9.0' }], fromTheOtherMarketplace)
   await endTurn($, 'main-2')
   expect(observed.toasts).toEqual([LINE])
 })
@@ -173,7 +173,7 @@ test('the line compares only entries under the record key the running folder is 
     JSON.stringify({
       version: 2,
       plugins: {
-        'sidequest@older-market': [entryAt(OTHER_MARKETPLACE_FOLDER, '6.10.2')],
+        'sidequest@other-market': [entryAt(OTHER_MARKETPLACE_FOLDER, '6.10.2')],
         'sidequest@market': [entryAt(ownPath, ownVersion)],
       },
     })

@@ -3,8 +3,8 @@ import type { EngineInterface } from 'claude-code'
 import { TRACK_USAGE, commandsTakenText, parseSwitchChoice, recordingStatusText } from './recording-switch'
 import { clearFailureStatus, isRecording, ledgerFileOf, readProject, setRecording } from './session-ledger'
 
-// The older version called this command `board`. A command is one bare name for the whole session, and the work
-// board's plugin registers `/board`: the host refused whichever of the two came second, and that plugin's start stopped there.
+// Not `board`: a command is one bare name for the whole session, and the work board's plugin registers `/board`. The
+// host refused whichever of the two came second, and that plugin's start stopped there.
 export const USAGE_PAGE_COMMAND = 'usage-page'
 
 // In the order of the registrations below, which stay written out so the docs' command list finds them.

@@ -11,7 +11,7 @@ Every page explains a word the first time it uses it. This page has them all in 
 | --- | --- |
 | **Session** | One conversation with Claude Code in a project folder. |
 | **Plugin** | A package that adds skills, tools, agents or screens to Claude Code. |
-| **Marketplace** | A list of plugins you can install from. The Toolshed's is called `eigenwise-toolshed`. The older Toolshed used the same name, so a plugin update moves you to this version. |
+| **Marketplace** | A list of plugins you can install from. The Toolshed's is called `eigenwise-toolshed`. |
 | **Skill** | A page of instructions Claude loads when the work calls for it. You can also start one yourself by typing its name after a slash, like `/sidequest:run`. |
 | **Tool** | Something Claude can call to read or change things, like reading a file or writing a ticket. |
 | **Agent** | A helper session the main session starts for one piece of work. It reports back when it is done. Also called a subagent. |

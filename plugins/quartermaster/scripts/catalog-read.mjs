@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { isCommandSafeName, plainLine } from "./plain-text.mjs";
-import { isSamePath, readJsonOrEmpty } from "./upgrade-scan.mjs";
+import { isSamePath, readJsonOrEmpty } from "./host-records.mjs";
 
 const SCOPES_WITH_A_PROJECT = ["project", "local"];
 

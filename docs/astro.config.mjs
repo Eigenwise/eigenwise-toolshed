@@ -37,7 +37,7 @@ export default defineConfig({
             '',
             'The reference pages are generated from the plugin manifests, skill frontmatter and tool specs in the repository, so they match the plugins in the checkout the site was built from.',
             '',
-            'Start with the reference pages for exact names. Read the guides for how the pieces fit: a task from start to pull request, working in a team, upgrading, and how routing picks a model.',
+            'Start with the reference pages for exact names. Read the guides for how the pieces fit: a task from start to pull request, working in a team, and how routing picks a model.',
           ].join('\n'),
           promote: ['index*', 'start/**', 'reference/**'],
         }),
@@ -80,7 +80,6 @@ export default defineConfig({
           items: [
             { label: 'A task, start to pull request', link: '/guides/task-to-pull-request/' },
             { label: 'Working in a team', link: '/guides/teams/' },
-            { label: 'Coming from the older version', link: '/guides/upgrading/' },
             { label: 'How routing picks a model', link: '/guides/routing/' },
             { label: 'How quality is checked', link: '/guides/quality/' },
           ],

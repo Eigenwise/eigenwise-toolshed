@@ -59,8 +59,8 @@ export function runningPluginOf(name: string, root: string, manifestText: string
   return { name, version, root, recordKey: ownEntry.recordKey, scope: ownEntry.scope, projectPath: ownEntry.projectPath }
 }
 
-// Seen in a project that moved from an older marketplace and kept its plugin of the same name installed: that entry,
-// same scope and same folder, was read as this plugin's newer version at every turn end.
+// Seen in a project with the same plugin name installed from another marketplace: that entry, same scope and same
+// folder, was read as this plugin's newer version at every turn end.
 const isSameInstall = (running: RunningPlugin, entry: InstalledEntry): boolean =>
   entry.recordKey === running.recordKey && entry.scope === running.scope && entry.projectPath === running.projectPath
 

@@ -18,7 +18,6 @@ import type { ReadText } from './checkout-head'
 import { FirstPromptLine, hasSomeoneToTell, changedAreasLine } from './first-prompt-line'
 import type { PromptWords } from './prompt-words'
 import { isMainConversation } from './main-conversation'
-import { tellAboutOlderToolshed } from './older-toolshed-session'
 import { ComputationsAfterRefresh, isRefreshCommand, isRefreshSkill } from './refresh-turn'
 import { NewestComputation, lineForThePerson, readMapStatus } from './person-line'
 import type { MapCheck, MapStatus } from './person-line'
@@ -142,7 +141,6 @@ export const register: Register = on => {
     }
     void showMapStatus($, e.cwd, tellSession).catch(() => undefined)
     await registerRecordCheckWhereMapped($, e.cwd).catch(() => undefined)
-    await tellAboutOlderToolshed($, e.cwd, 'map').catch(() => undefined)
 
     return next(e)
   }).catch(($, e, next) => next(e))
