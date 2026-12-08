@@ -1,6 +1,6 @@
 export type SwitchChoice = 'on' | 'off' | 'status'
 
-export const TRACK_USAGE = 'Usage: /track on|off|status'
+export const TRACK_USAGE = 'Usage: /track on|off|status, /track ticket KEY-123, /track ticket clear'
 
 const CHOICES = new Map<string, SwitchChoice>([
   ['on', 'on'],

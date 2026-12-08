@@ -2,6 +2,7 @@ import type { AgentSpawnResult, ModelUsage, PromptOrigin, PromptSubmitInput, Ses
 
 import type { ModelTally, Recording, RoutedRun, SpawnRow, SpawnStart, Tokens, ToolTally } from '../types'
 import { joinSpawns } from './spawns'
+import { conflictingTickets, namesSeveralTickets, spokenTicket, turnAssociation } from './ticket-scope'
 
 // Version 1 since the first ledger: a `quality` field a row may carry is never read.
 export type TurnRow = {
@@ -26,6 +27,7 @@ export type TurnRow = {
   rateLimits: Array<{ kind: string; percentUsed: number; resetsAt?: string }>
   compacted: boolean
   ticket?: string
+  ticketMixed?: true
   version: string
 }
 
@@ -50,6 +52,29 @@ export const tokensOf = (usage: ModelUsage | null | undefined): Tokens =>
     ? { input: usage.input_tokens, output: usage.output_tokens, cacheRead: usage.cache_read_input_tokens, cacheWrite: usage.cache_creation_input_tokens }
     : NO_TOKENS
 
+// The text may arrive while another turn is still running. Keep only a fingerprint of a
+// submitted ticket-bearing prompt until its own main turn starts.
+const fingerprint = (text: string): string => {
+  let hash = 0x811c9dc5
+  for (const character of text) hash = Math.imul(hash ^ character.charCodeAt(0), 0x01000193) >>> 0
+  return text.length + ':' + hash
+}
+
+export function rememberPrompt(recording: Recording, text: string): Recording {
+  const name = recording.name || firstLine(text)
+  if (!ticketRef(text) && !namesSeveralTickets(text)) return { ...recording, name }
+  return { ...recording, name, pendingPrompts: [...(recording.pendingPrompts ?? []), fingerprint(text)] }
+}
+
+export function takeSubmittedTicket(recording: Recording, text: string): Recording {
+  const pendingPrompts = [...(recording.pendingPrompts ?? [])]
+  if (!pendingPrompts.length) return recording
+  const index = pendingPrompts.indexOf(fingerprint(text))
+  if (index < 0) return recording
+  pendingPrompts.splice(index, 1)
+  return notePrompt({ ...recording, pendingPrompts }, text)
+}
+
 export const addTokens = (first: Tokens, second: Tokens): Tokens => ({
   input: first.input + second.input,
   output: first.output + second.output,
@@ -71,6 +96,9 @@ export const freshRecording = (costUsd = 0): Recording => ({
 export const carryOverIntoNextTurn = (recording: Recording, costUsd: number | undefined): Recording => ({
   ...freshRecording(costUsd ?? recording.costUsd),
   name: recording.name,
+  scope: recording.scope,
+  agentScopes: recording.agentScopes,
+  pendingPrompts: recording.pendingPrompts,
 })
 
 export function addStep(recording: Recording, step: { model: string; latencyMs: number; usage: Tokens }): Recording {
@@ -114,6 +142,7 @@ export const turnCostSince = (baseline: number, costUsd: number | undefined): nu
 }
 
 export function foldTurn(recording: Recording, end: TurnEnd, runs?: Record<string, RoutedRun>): TurnRow {
+  const spawns = joinSpawns(recording.spawns, runs)
   const { cost, context, rateLimits } = end.sessionUsage
   return {
     v: 1,
@@ -132,11 +161,11 @@ export function foldTurn(recording: Recording, end: TurnEnd, runs?: Record<strin
     models: recording.models,
     tools: recording.tools,
     agents: recording.agents,
-    spawns: joinSpawns(recording.spawns, runs),
+    spawns,
     context: { tokens: context.tokens, window: context.window, percent: context.percent },
     rateLimits: rateLimits.map(limit => ({ kind: limit.kind, percentUsed: limit.percentUsed, resetsAt: limit.resetsAt })),
     compacted: recording.compacted,
-    ticket: recording.ticket,
+    ...turnAssociation(recording),
     version: end.version,
   }
 }
@@ -146,7 +175,7 @@ export function foldTurn(recording: Recording, end: TurnEnd, runs?: Record<strin
 // A story id like PL-S3 has a letter after the dash, so it never reads as a ticket.
 const LEADING_TICKET_REFERENCE = /^\s*(?:Ticket\s+)?([A-Z]{1,10}-\d+)\b/
 
-export const ticketRef = (text: string): string | undefined => LEADING_TICKET_REFERENCE.exec(text)?.[1]
+export const ticketRef = (text: string): string | undefined => LEADING_TICKET_REFERENCE.exec(text)?.[1] ?? spokenTicket(text)
 
 export const firstLine = (text: string): string => (text.trim().split('\n')[0] ?? '').slice(0, 60)
 
@@ -162,7 +191,9 @@ export const isPersonsOwnPrompt = (prompt: PromptSubmitInput): boolean =>
 
 export function notePrompt(recording: Recording, text: string): Recording {
   const ticket = ticketRef(text)
-  return { ...recording, name: recording.name || firstLine(text), ...(ticket ? { ticket } : {}) }
+  const conflicting = conflictingTickets(recording.ticket, ticket)
+  const mixed = recording.mixed || conflicting || namesSeveralTickets(text)
+  return { ...recording, name: recording.name || firstLine(text), ...(ticket ? { ticket } : {}), mixed }
 }
 
 // FNV-1a over the whole path: two projects named `app` in different folders get different ledgers.

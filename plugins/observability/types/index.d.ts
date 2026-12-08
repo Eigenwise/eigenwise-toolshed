@@ -24,6 +24,10 @@ export type SpawnRow = {
 export type Recording = {
   name: string
   ticket?: string
+  pendingPrompts?: string[]
+  scope?: string
+  mixed?: boolean
+  agentScopes?: Record<string, string | null>
   // The session cost when the previous main turn ended: the baseline for this turn's own cost.
   costUsd: number
   // Tokens of subagent turns that completed during this main turn.

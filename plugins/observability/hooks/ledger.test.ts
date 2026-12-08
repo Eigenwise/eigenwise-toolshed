@@ -35,6 +35,12 @@ test('a prompt that names a ticket sets it, with any board prefix', () => {
   expect(notePrompt(freshRecording(), 'PL-12 [route:review] check it').ticket).toBe('PL-12')
 })
 
+test('both dictated openings name the ticket and incidental references leave it alone', () => {
+  expect(notePrompt(freshRecording(), "All right, let's start ticket DEV 301. Investigate.").ticket).toBe('DEV-301')
+  expect(notePrompt(freshRecording(), 'Please have a look at ticket DEV 301.').ticket).toBe('DEV-301')
+  expect(notePrompt(freshRecording(), 'Compare ticket DEV 301 to the current plan.').ticket).toBeUndefined()
+})
+
 test('a story id or a ticket further in the prompt sets nothing', () => {
   expect(notePrompt(freshRecording(), 'PL-S3 plan it')).not.toHaveProperty('ticket')
   expect(notePrompt(freshRecording(), 'compare SQ-3 and SQ-4')).not.toHaveProperty('ticket')
