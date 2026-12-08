@@ -264,7 +264,7 @@
     "live-rules": [
       {
         "file": "scripts/audit-rules.mjs",
-        "what": "Audits `.claude/rules/`: dead globs, oversized or duplicate rules, leftover old keys."
+        "what": "Audits `.claude/rules/`: dead globs, oversized or duplicate rules, keys Claude Code ignores."
       }
     ],
     "observability": [

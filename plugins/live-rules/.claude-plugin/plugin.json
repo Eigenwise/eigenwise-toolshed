@@ -1,7 +1,7 @@
 {
   "name": "live-rules",
-  "version": "3.1.1",
-  "description": "Write and audit native .claude/rules/ files. Says once if the older rules are still in a project. Runs no process.",
+  "version": "3.2.0",
+  "description": "Write and audit native .claude/rules/ files. Runs no hook and no process.",
   "license": "MIT",
   "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
   "engines": { "claude-code": ">=2.1.325" },
