@@ -28,9 +28,9 @@ test('the story tool says how to give a fork, a join and a second caller, in the
   const schema = JSON.stringify(TICKET_TOOL.inputSchema)
 
   expect(schema).toContain(
-    'Where the code splits, write each branch whole before the next one, and give the first stop of each later branch from: the number of the stop it splits from, 1 being the first. A stop where branches join, or a function with two callers, gets from with the number of each stop that leads to it, and the second caller gets an empty list. Leave from out everywhere else.',
+    'Write each branch whole, and give from to the first stop of a later branch (the stop it splits from), to a join (each stop that leads in) and as an empty list to a second caller.',
   )
-  expect(schema).toContain('else in one column where each stop that does not follow the one above says where it comes from')
+  expect(schema).toContain('Drawn side by side where the pane is wide, else in one column.')
   expect(schema).toContain('"from":{"type":"array","items":{"type":"integer"}')
   expect(schema).toContain('as an empty list to another start')
   expect(TICKET_TOOL.description.length).toBeLessThanOrEqual(LONGEST_DESCRIPTION)
@@ -40,7 +40,7 @@ test('the story tool says to write the path the way the code branches, with outc
   const schema = JSON.stringify(TICKET_TOOL.inputSchema)
 
   expect(schema).toContain('Write it the way the code branches: where it refuses or accepts, where it asks and the answer is yes or no, where two callers meet.')
-  expect(schema).toContain('Give the first stop of each outcome when, the words on its arrow (refused, yes, no). When the change has none of this, write a short chain and expect no pull request diagram.')
+  expect(schema).toContain('Give the first stop of each outcome when, the words on its arrow (refused, yes, no). With none of this, write a short chain and expect no pull request diagram.')
   expect(schema).toContain('"when":{"type":"string"')
 })
 

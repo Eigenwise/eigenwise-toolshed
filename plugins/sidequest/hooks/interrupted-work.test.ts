@@ -419,9 +419,9 @@ test('a start on a ticket another session runs says its last agent has not retur
   expect(await startOf($, 'SQ-45')).not.toContain('Its last agent')
 })
 
-test('the board tool says when a ticket reads running in another session and what that rests on, and keeps the damaged-file words', () => {
-  expect(BOARD_TOOL.description).toContain('running in another session (no resume offer) while its last agent, from elsewhere, has no return and wrote its transcript under 10m ago, all the board sees')
-  expect(BOARD_TOOL.description).toContain('name any other file (stray, unreadable or damaged) and never list it as one')
+test('the board tool says when a ticket reads running in another session and what that rests on, and which files are tickets', () => {
+  expect(BOARD_TOOL.description).toContain('running in another session while its last agent, from elsewhere, has not returned and its transcript changed under 10m ago, which is all the board sees')
+  expect(BOARD_TOOL.description).toContain('Only a file named after its own id is a ticket.')
 })
 
 const theirsBoard = (): Ticket[] => [{ ...newTicket('SQ-41', { title: 'Retry failed uploads', status: 'doing', issue: 'PAY-41' }, '2026-11-16T09:00Z'), log: LEFT_RUNNING }]
