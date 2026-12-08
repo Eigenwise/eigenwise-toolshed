@@ -1,6 +1,6 @@
 export const meta = {
   name: 'wave',
-  description: 'Run a wave of Sidequest tickets: each ticket on its routed agent, then an independent read-only review of that ticket unless the ticket says review false. Returns one result per ticket for the main session to record.',
+  description: 'Run a wave of Sidequest tickets: each ticket on its routed agent, then an independent read-only review of that ticket unless the ticket says review false (a quick ticket, an outside-code one, or one of a story whose whole change is reviewed once at landing). Returns one result per ticket for the main session to record.',
   phases: [{ title: 'Implement' }, { title: 'Review' }],
 }
 

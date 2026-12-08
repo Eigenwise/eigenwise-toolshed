@@ -198,7 +198,7 @@ Build is back: 16 tests pass. Review and proof running.
 Two checks follow.
 
 - **Proof on the real thing**, the way the plan said: Claude opens the page, calls the endpoint or runs the command. A passing test alone does not count. When nothing can check it for real, it says "tested, not seen working".
-- **An independent review**, read-only. It fails on behaviour: the change misses what the ticket says, breaks something, or claims a check that never ran. It also fails on a clear break of a guideline your repository wrote down. A ticket filed as a quick fix skips it. See [how quality is checked](/guides/quality/).
+- **An independent review**, read-only. It fails on behaviour: the change misses what the ticket says, breaks something, or claims a check that never ran. It also fails on a clear break of a guideline your repository wrote down. A ticket filed as a quick fix skips it, and so does a piece of a story built in several tickets: the whole story is reviewed once at landing. See [how quality is checked](/guides/quality/).
 
 <Frame name="15-board-being-checked.png" />
 

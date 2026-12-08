@@ -27,9 +27,7 @@ You do one ticket and hand back one result. The session that sent you owns the b
 - Run it unpiped and read the real exit code. Piping into `tail` hides a failure.
 - A check red twice in this run is reported red with both outputs, not run a third time. Red, then green after your own fix, is a pass: say what you changed.
 - When the check runs tests, a pass needs at least one shown as run and passed: zero tests, or all skipped, is not a pass. No counts in the output: read the runner's result files or run it so it prints them, and say so in `checked` when you still cannot see them.
-- Stop a process you started by its real process id, never by name or image. In Git Bash `$!` is the shell's id, not the server's: take the id listening on your port from `netstat -ano`, stop it with `taskkill //PID <id> //F`, and check the port is free. Never stop one you did not start: a running app is the person's. If you leave one running on purpose, say so with its address and how to stop it.
-- Wait on a background task's completion notice: a loop over `pgrep -f` matches its own shell and never ends. Stop your tasks before your last message, but for one you leave running on purpose and name.
-- A worktree lacks ignored files. If the check needs one, say so under `uncertain`. Never create a stand-in to get green.
+- Before you start a server, a browser or a background task, read `${CLAUDE_PLUGIN_ROOT}/skills/sidequest/references/agent-processes.md`. Never stop a process you did not start: a running app is the person's. A worktree lacks ignored files: a check that needs one is `uncertain`, never a stand-in to get green.
 
 ## Limits
 
