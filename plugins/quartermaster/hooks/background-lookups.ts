@@ -1,5 +1,8 @@
 import type { BackgroundDraftSettings } from './background-draft-settings'
 import type { CatalogEntry } from './catalog-results'
+import { localSource, matchesOfficialSource } from './project-opportunity'
+import type { ProjectFinding } from './project-opportunity'
+import { MOST_WEB_CALLS } from './lookup-calls'
 import type { RepeatableFinding } from './conversation-answers'
 import { addressesOfSearchResult, isHandBack, isLookupCallAllowed, lookupCallRule } from './lookup-calls'
 import type { LookupCalls } from './lookup-calls'
@@ -8,7 +11,7 @@ import { isJsonObject } from './tool-input'
 
 /** What a lookup under way was started for. Kept in memory only, so a reload forgets it and nothing is drafted. */
 export type StartedLookup = {
-  finding: RepeatableFinding
+  finding: RepeatableFinding | ProjectFinding
   capability: string
   fingerprints: string[]
   session: string
@@ -20,7 +23,7 @@ export type StartedLookup = {
 export type LookupDone = { searches: string[]; pagesRead: number }
 
 /** A lookup whose answer arrived: what it was started for, and what it did. */
-export type AnsweredLookup = StartedLookup & LookupDone
+export type AnsweredLookup = StartedLookup & LookupDone & { officialPagesRead: Set<string> }
 
 type WaitingLookup = AnsweredLookup & { addresses: Set<string>; webCalls: number; hasHandedBack: boolean }
 
@@ -41,6 +44,27 @@ const callsOf = (lookup: WaitingLookup): LookupCalls => ({
   hasHandedBack: lookup.hasHandedBack,
 })
 
+// For project evidence the fourth call is reserved for code to read the exact official search result.
+const fitsProjectCall = (lookup: WaitingLookup, tool: string, input: unknown): boolean => {
+  if (!('project' in lookup.finding)) return true
+  if (isHandBack(tool, input)) return true
+  const source = lookup.finding.project.source
+  return !localSource(source) && lookup.webCalls < MOST_WEB_CALLS - 1 && isProjectRead(tool, input, source)
+}
+
+const isProjectRead = (tool: string, input: unknown, source: string): boolean =>
+  tool === 'WebSearch' || (isJsonObject(input) && matchesOfficialSource(source, input.url))
+
+const succeeded = (code: number) => code >= 200 && code < 300
+
+const fetchedAddress = (result: unknown): string | undefined => {
+  if (!isJsonObject(result) || typeof result.code !== 'number') return undefined
+  return succeeded(result.code) && typeof result.url === 'string' ? result.url : undefined
+}
+
+const isReadOfficialAddress = (results: Set<string>, source: string, url: string | undefined): url is string =>
+  url !== undefined && results.has(url) && matchesOfficialSource(source, url)
+
 const LONGEST_LOOKUP_MS = 10 * 60 * 1000
 
 /**
@@ -53,10 +77,12 @@ export class LookupsInThisLoad {
   private readonly everStarted = new Set<string>()
   private readonly agentTypes = new Map<string, string>()
   private isRegistered = false
+  private isStarting = false
 
   constructor(readonly settings: BackgroundDraftSettings) {}
 
   startLoad(): void {
+    this.isStarting = false
     this.waiting.clear()
     this.everStarted.clear()
     this.agentTypes.clear()
@@ -79,12 +105,22 @@ export class LookupsInThisLoad {
   }
 
   mayStart(now: number): boolean {
-    return this.isRegistered && !this.hasLookupUnderWay(now)
+    return this.isRegistered && !this.isStarting && !this.hasLookupUnderWay(now)
+  }
+
+  claimStart(now: number): boolean {
+    if (!this.mayStart(now)) return false
+    this.isStarting = true
+    return true
+  }
+
+  finishStart(): void {
+    this.isStarting = false
   }
 
   noteStarted(agentId: string, lookup: StartedLookup): void {
     this.everStarted.add(agentId)
-    this.waiting.set(agentId, { ...lookup, addresses: new Set(), webCalls: 0, hasHandedBack: false, searches: [], pagesRead: 0 })
+    this.waiting.set(agentId, { ...lookup, addresses: new Set(), officialPagesRead: new Set(), webCalls: 0, hasHandedBack: false, searches: [], pagesRead: 0 })
   }
 
   isWaiting(agentId: string | undefined): boolean {
@@ -111,7 +147,8 @@ export class LookupsInThisLoad {
    */
   decideCall(agentId: string, tool: string, input: unknown): 'allow' | 'deny' {
     const lookup = this.waiting.get(agentId)
-    if (lookup === undefined || !isLookupCallAllowed(tool, input, callsOf(lookup), this.settings.webResearch)) return 'deny'
+    if (lookup === undefined || !fitsProjectCall(lookup, tool, input)) return 'deny'
+    if (!isLookupCallAllowed(tool, input, callsOf(lookup), this.settings.webResearch)) return 'deny'
     spendCall(lookup, tool, input)
 
     return 'allow'
@@ -121,6 +158,14 @@ export class LookupsInThisLoad {
   noteSearchResult(agentId: string, result: unknown): void {
     const lookup = this.waiting.get(agentId)
     for (const address of lookup === undefined ? [] : addressesOfSearchResult(result)) lookup?.addresses.add(address)
+  }
+
+  /** Only a successful, policy-checked WebFetch of an exact address returned by the search can authorize the final source check. */
+  notePageResult(agentId: string, result: unknown): void {
+    const lookup = this.waiting.get(agentId)
+    if (!lookup || !('project' in lookup.finding)) return
+    const address = fetchedAddress(result)
+    if (isReadOfficialAddress(lookup.addresses, lookup.finding.project.source, address)) lookup.officialPagesRead.add(address)
   }
 
   /** The rule the lookup's refused call is told, with its own capability words. */

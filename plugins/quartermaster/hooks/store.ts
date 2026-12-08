@@ -206,7 +206,7 @@ const readProposalFile = async (files: FileSystem, cwd: string, name: string): P
 export const proposalFileNames = async (files: FileSystem, cwd: string): Promise<string[]> =>
   (await fileNamesIn(files, proposalsDirectory(cwd))).filter(name => proposalNumber(name) !== undefined).sort()
 
-const readAllProposals = async (files: FileSystem, cwd: string): Promise<StoredProposals> => {
+export const readAllProposals = async (files: FileSystem, cwd: string): Promise<StoredProposals> => {
   const each = await Promise.all(
     (await proposalFileNames(files, cwd)).map(name => readProposalFile(files, cwd, name)),
   )
