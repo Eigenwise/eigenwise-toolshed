@@ -12,6 +12,10 @@ Read `SCOPE.md` (the admission bar) before changing anything. `ARCHITECTURE.md` 
 - **Plugins stay standalone.** No `dependencies` between them. Cooperate through files or published `$.state` keys, and handle the other being absent.
 - **No named consumers.** No person, project, company or language special cases in code, tickets or docs.
 
+## What Quartermaster is for
+
+Quartermaster owns setup and improvement only, in every project. It assesses needs, selects or reuses tools, installs and configures them, verifies the setup and records outcomes. Ongoing conditional rules belong to Live Rules or an equivalent. Project knowledge and maps belong to Codebase Mapper. Scoring and quality gates belong to a separate quality tool or plugin, or to CI. Orchestration belongs to Sidequest or an equivalent, and telemetry to its own owner. If no suitable capability exists, make a separate package, not another Quartermaster subsystem. The user's and the project's standards still apply, but Quartermaster does not enforce them itself. Bounded setup acceptance probes and consuming an owner's results are allowed. Mandatory recurring code audits and quality blocking before an edit are outside its role.
+
 ## Code
 
 - Pure logic in plain `.ts` files that take and return values. `register.tsx` only wires. Keep every function's cyclomatic complexity below 6.

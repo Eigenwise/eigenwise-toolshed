@@ -110,11 +110,11 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
 2. **It tells you what it found, on the board.**
 
-   For a change that looks like one ticket, this is due in about three minutes: a few lines on what is asked, how it works today and what surprised it, then every point the request leaves open, asked in rounds until nothing is unclear, each with its recommended answer. Nothing is designed before that. Work larger than one ticket is read by two or three agents first, each from its own side of the code. The first time in a project it also asks where you want to see plans (see below).
+   For a change that looks like one ticket, this is due in about three minutes: a few lines on what is asked, how it works today and what surprised it, then every point the request leaves open, asked in rounds until nothing is unclear, each with its recommended answer. Nothing is designed before that. For work larger than one ticket it may have two or three agents read the code first, each from its own side, when the area is large or unfamiliar. The first time in a project it also asks where you want to see plans (see below).
 
 3. **It shows the ways it could be done, side by side.**
 
-   Two or three approaches, each named, with what you get, what it costs and where it lands in the code, the one it recommends first and why. For work larger than one ticket each comes from a separate designer with its own aim. You pick one. When there is honestly only one way, it says so and why.
+   Two or three approaches, each named, with what you get, what it costs and where it lands in the code, the one it recommends first and why. For work larger than one ticket it may have a separate designer write each, with its own aim, when the approaches really differ. You pick one. When there is honestly only one way, it says so and why.
 
 4. **It writes the plan on the board, once.**
 
@@ -229,7 +229,7 @@ With a step named, the playback has one more line: whether Claude would do it fo
 This is only for a project that builds in worktrees. A fresh worktree has none of your ignored files, like a local `.env`. If your checks need one, or a database that exists once, two settings in `.sidequest/board.json` cover it.
 
 - **`checks`** is a few lines of plain text: what the checks need, where they can run, the command that works. Every agent gets it in its brief, so no agent has to find it out again.
-- **`worktrees: false`** makes agents work in your main checkout, one writer at a time, as the recommended answer does. A ticket can then start as soon as the one it waits for has passed review. The review only reads and runs nothing there, because the next agent already holds the checkout. The agent's own check and the one check at landing are the tests.
+- **`worktrees: false`** makes agents work in your main checkout, one writer at a time, as the recommended answer does. A ticket can then start as soon as the one it waits for has passed review, or has come back when it is a piece of a story reviewed whole at landing. The review only reads and runs nothing there, because the next agent already holds the checkout. The agent's own check and the one check at landing are the tests.
 
 `/sidequest:setup` writes these when it finds the reason. A run adds to `checks` what an agent had to find out.
 
@@ -241,17 +241,17 @@ Paths 2 and 3 end the same way.
 
 1. **Run.**
 
-   Every ticket that can start, starts, each on its routed agent. With worktrees they run in parallel, and a ticket blocked by another waits until that one has landed. In your checkout one build runs at a time, and a blocked ticket starts once its blocker passed review.
+   Every ticket that can start, starts, each on its routed agent. With worktrees they run in parallel, and a ticket blocked by another waits until that one has landed. In your checkout one build runs at a time, and a blocked ticket starts once its blocker passed review (or, for a piece of a story built in several tickets, once it came back: those are reviewed together at landing).
 
 2. **Review.**
 
-   Each finished ticket gets one independent, read-only review, except a small one filed as a quick fix. It fails on behaviour: the change misses what the ticket says, breaks something, or claims a check that never ran. It also fails on a clear break of a guideline your repository wrote down. Nothing else fails it. A fix after a failed review is read again by one fresh reviewer before the commit question. See [how quality is checked](/guides/quality/).
+   Each finished ticket gets one independent, read-only review, except a small one filed as a quick fix and a piece of a story built in several tickets, which is reviewed with the rest of its story at landing. It fails on behaviour: the change misses what the ticket says, breaks something, or claims a check that never ran. It also fails on a clear break of a guideline your repository wrote down. Nothing else fails it. A fix after a failed review is read again by one fresh reviewer before the commit question. See [how quality is checked](/guides/quality/).
 
    A first failure sends the ticket back once. A second failure of any kind stops it. Claude then fixes it itself or asks you, once.
 
 3. **Land.**
 
-   The reviewed branches are merged into one branch. A story built in more than one ticket first gets three reviews of its whole change (simple, correct, your project's own ways), once, after its last ticket's own review passed. Your project's check runs once on the combined result, because branches that were each fine can break together.
+   The reviewed branches are merged into one branch. A story built in more than one ticket first gets one review of its whole change (simple, correct, your project's own ways), by one reviewer, once, after its last ticket is back. Its tickets are not reviewed one by one, and the board shows them as skipped, not as passed. Your project's check runs once on the combined result, because branches that were each fine can break together.
 
 4. **Prove it for real.**
 

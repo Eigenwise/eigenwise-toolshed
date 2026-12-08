@@ -7,7 +7,7 @@ description: There is no separate quality tool. The review that already runs hol
 
 ## What the review reads
 
-A ticket is one piece of work on the board. Every finished ticket gets one independent, read-only review, except a small one filed as a quick fix. Besides checking that the change does what the ticket says, the reviewer reads three things in your repository:
+A ticket is one piece of work on the board. Every finished ticket gets one independent, read-only review, except a small one filed as a quick fix and a piece of a story built in several tickets, which is reviewed with the rest of its story at landing. Besides checking that the change does what the ticket says, the reviewer reads three things in your repository:
 
 - **Rules files** in `.claude/rules/` that apply to the files the change touched.
 - **A contributing or style page**, if the project has one.

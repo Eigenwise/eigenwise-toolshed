@@ -1,15 +1,24 @@
 import { shortModelName } from './routing'
 import type { Ticket } from './tickets'
+import { REVIEWED_WITH_ITS_STORY_FINDING, WHOLE_CHANGE_REVIEW_DONE_NOTE } from './whole-change-review'
 
-export type ReviewStandingKind = 'none' | 'skipped' | 'passed' | 'passed-on-second-read' | 'failed' | 'fixed-without-second-read'
+export type ReviewStandingKind =
+  | 'none'
+  | 'skipped'
+  | 'story-review-pending'
+  | 'reviewed-with-story'
+  | 'passed'
+  | 'passed-on-second-read'
+  | 'failed'
+  | 'fixed-without-second-read'
 
 export type ReviewStanding = { kind: ReviewStandingKind; finding: string }
 
-type EventKind = 'fail' | 'pass' | 'skipped' | 'fixed' | 'reviewer-returned'
+type EventKind = 'fail' | 'pass' | 'skipped' | 'fixed' | 'reviewer-returned' | 'story-reviewed'
 type Event = { kind: EventKind; finding: string }
 
 type Reading = {
-  outcome: 'none' | 'skipped' | 'passed' | 'failed'
+  outcome: 'none' | 'skipped' | 'story-review-pending' | 'story-reviewed' | 'passed' | 'failed'
   finding: string | undefined
   fixedSinceFail: boolean
   reviewerSinceFail: boolean
@@ -32,6 +41,7 @@ const noteEventOf = (line: string): Event | undefined => {
 const eventOf = (line: string): Event | undefined => {
   const noteEvent = noteEventOf(line)
   if (noteEvent !== undefined) return noteEvent
+  if (WHOLE_CHANGE_REVIEW_DONE_NOTE.test(line)) return { kind: 'story-reviewed', finding: '' }
 
   return REVIEWER_RETURN.test(line) ? { kind: 'reviewer-returned', finding: '' } : undefined
 }
@@ -44,7 +54,8 @@ const afterFix = (reading: Reading): Reading => (reading.outcome === 'failed' ? 
 const READINGS: Record<EventKind, (reading: Reading, event: Event) => Reading> = {
   fail: (_reading, event) => ({ ...START, outcome: 'failed', finding: event.finding }),
   pass: reading => ({ ...reading, outcome: 'passed', reviewerBeforePass: reading.reviewerSinceFail }),
-  skipped: reading => ({ ...reading, outcome: 'skipped' }),
+  skipped: (reading, event) => ({ ...reading, outcome: event.finding.startsWith(REVIEWED_WITH_ITS_STORY_FINDING) ? 'story-review-pending' : 'skipped' }),
+  'story-reviewed': reading => (reading.outcome === 'story-review-pending' ? { ...reading, outcome: 'story-reviewed' } : reading),
   fixed: afterFix,
   'reviewer-returned': reading => ({ ...reading, reviewerSinceFail: true }),
 }
@@ -71,6 +82,8 @@ const failedStanding = (reading: Reading): ReviewStanding => ({
 const STANDING_OF: Record<Reading['outcome'], (reading: Reading) => ReviewStanding> = {
   none: () => ({ kind: 'none', finding: '' }),
   skipped: () => ({ kind: 'skipped', finding: '' }),
+  'story-review-pending': () => ({ kind: 'story-review-pending', finding: '' }),
+  'story-reviewed': () => ({ kind: 'reviewed-with-story', finding: '' }),
   passed: passedStanding,
   failed: failedStanding,
 }
@@ -109,6 +122,8 @@ const failedLine = (finding: string, review: string): string => {
 const SAYING: Record<ReviewStandingKind, (finding: string, review: string) => string> = {
   none: () => '',
   skipped: () => 'The review was skipped.',
+  'story-review-pending': () => 'Not reviewed on its own: its story gets its whole-change review before it lands.',
+  'reviewed-with-story': () => 'Reviewed with its story: the whole change was read.',
   passed: (_finding, review) => `${review} passed.`,
   'passed-on-second-read': (_finding, review) => `${review} passed on a second read, after a fix.`,
   failed: failedLine,
@@ -119,6 +134,8 @@ const SAYING: Record<ReviewStandingKind, (finding: string, review: string) => st
 const VERDICT_REPORTED: Record<ReviewStandingKind, EventKind | undefined> = {
   none: undefined,
   skipped: undefined,
+  'story-review-pending': undefined,
+  'reviewed-with-story': undefined,
   passed: 'pass',
   'passed-on-second-read': 'pass',
   failed: 'fail',
@@ -171,5 +188,5 @@ export const reviewStandingLine = (ticket: Ticket): string => {
 export const reviewReadsAsPassed = (ticket: Ticket): boolean => {
   const { kind } = reviewStandingOf(ticket)
 
-  return kind === 'passed' || kind === 'passed-on-second-read'
+  return kind === 'passed' || kind === 'passed-on-second-read' || kind === 'reviewed-with-story'
 }

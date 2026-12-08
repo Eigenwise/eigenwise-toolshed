@@ -1,6 +1,8 @@
 # Three reviews of the whole change
 
-A story built in more than one build ticket gets three reviews of its whole change, once, on the landing branch, before the verify. Each ticket's own review read its piece; these read the pieces together. They are due once the last build ticket is back and its own review passed or was skipped: the reply to that `review pass:` or `review skipped:` note says so, once per story (`All 3 build tickets of PL-S2 are back and reviewed`). A checkpoint before that lands without them. A story of one build ticket, or a ticket with no story, gets nothing more than its one review.
+The way until 8 December 2026, kept so it can be put back: `SKILL.md` step 3 points at `references/whole-change-review.md` now, and pointing it here again brings these three reviewers back, each with one aim. It does not bring back a review per ticket: the board's skipped note and the due line are the same for both.
+
+A story built in more than one build ticket gets three reviews of its whole change, once, on the landing branch, before the verify. They are due once the last build ticket is back: the reply to its `finish` says so, once per story (`All 3 build tickets of PL-S2 are back`). A checkpoint before that lands without them. A story of one build ticket, or a ticket with no story, gets nothing more than its one review.
 
 ## Start them
 
@@ -17,7 +19,7 @@ Each reports only findings it checked and is sure of, with file and line, what i
 
 ## Join them
 
-One list, most severe first. The same problem in the same place from two reviewers is one finding. Read each against the code before you keep it, and drop one the code shows wrong. The marks above decide, not the reviewer: a fault that is only taste is a judgement call, and a judgement call that breaks a written rule is a fault. Then note `three reviews: <n> faults, <m> judgement calls` on each build ticket of the story: the board reads it, so a landing after the fixes does not run them again.
+One list, most severe first. The same problem in the same place from two reviewers is one finding. Read each against the code before you keep it, and drop one the code shows wrong. The marks above decide, not the reviewer: a fault that is only taste is a judgement call, and a judgement call that breaks a written rule is a fault. Then note `whole-change review: <n> faults, <m> judgement calls` on each build ticket of the story: the board reads it, so a landing after the fixes does not run them again.
 
 ## Faults
 

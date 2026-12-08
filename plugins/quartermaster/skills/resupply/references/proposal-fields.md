@@ -10,3 +10,7 @@
 - `body`: what, why, the exact diff or command, and the one-step rollback
 
 Without the tool, write `.claude/quartermaster/proposals/P-<4 digits>.md` with that frontmatter plus `id`, `status: draft`, `authority: ask` and `created`, and the body below it.
+
+## Struggle and install proposals
+
+A proposal drafted from a struggle theme carries one evidence fingerprint `struggle:` followed by the theme's `about` as it came, with its commas, brackets and line breaks left out and nothing shortened, so `/quartermaster` shows that theme as proposed. A researched install's body lists the candidates, the one chosen and why, its cost, or `unresearched`.
