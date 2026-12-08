@@ -4,7 +4,7 @@
 // SCREENSHOTS-NEEDED.md instead.
 import type { PictureSize } from './browser.mts'
 import * as madeUp from './made-up.mts'
-import { olderToolshedNotice, quartermasterInbox, quartermasterInsights, seedOlderProject, upgradeScan } from './quartermaster-screens.mts'
+import { quartermasterInbox, quartermasterInsights } from './quartermaster-screens.mts'
 import type { InboxDrawings, InsightsDrawings } from './quartermaster-screens.mts'
 import { usagePage } from './usage-page.mts'
 import { boardOnly, minutesLater, opened, sessionWithTheBoard, storyIdOf, ticketIdOf } from './sidequest-screens.mts'
@@ -313,32 +313,6 @@ const insightsPictures = (drawn: InsightsDrawings): Picture[] => [
   },
 ]
 
-const UPGRADE_FOLDERS = { home: 'upgrade/home', project: `upgrade/${madeUp.UPGRADE_PROJECT}` }
-
-function upgradePictures(scratchFolder: string): Picture[] {
-  const home = `${scratchFolder}/${UPGRADE_FOLDERS.home}`
-  const olderProject = `${scratchFolder}/${UPGRADE_FOLDERS.project}`
-  seedOlderProject(olderProject)
-
-  return [
-    {
-      file: 'older-toolshed-notice.png',
-      alt: 'The one notice a project gets when the older Toolshed left things in it, naming them and the command that moves them.',
-      caption: 'Said once, at the first session in a project the older Toolshed left things in.',
-      drawnBy:
-        "The words come from Quartermaster's own notice lines, for a made-up project. Which of the older version's two folders the project holds is found by the pipeline, since the plugin's own session-start look needs the whole host engine. How the app shows a notice is its own; here it is a plain line.",
-      html: olderToolshedNotice(olderProject),
-    },
-    {
-      file: 'upgrade-scan.png',
-      alt: "The upgrade's scan of a made-up project the older version left rules, a map and a plugin in: each leftover with its verdict, the deletion list and the questions.",
-      caption: 'The scan the upgrade starts from: what the older version left, and what happens to each.',
-      drawnBy: "Printed by Quartermaster's own scan script against a made-up project, with the scratch folders shown as ~/projects/trip-notes and ~. The window around it is drawn by the docs.",
-      html: upgradeScan(olderProject, home),
-    },
-  ]
-}
-
 const USAGE_WINDOW = { width: 1440, height: 1900 }
 
 const usagePicture = (scratchFolder: string, story: PlayedStory): Picture => ({
@@ -362,5 +336,5 @@ export async function picturesOf(scratchFolder: string): Promise<Picture[]> {
 
   const insights = await quartermasterInsights(`${scratchFolder}/quartermaster-insights/${madeUp.SIDEQUEST_PROJECT}`, momentAt(story, 'done').now + AFTER_THE_RUN)
 
-  return [...walkThrough, ...upgradePictures(scratchFolder), usagePicture(scratchFolder, story), ...insightsPictures(insights)]
+  return [...walkThrough, usagePicture(scratchFolder, story), ...insightsPictures(insights)]
 }

@@ -2,12 +2,12 @@ import type { EngineInterface, PromptOrigin } from 'claude-code'
 
 import { boardHtml } from '../scripts/board-page.mjs'
 import { configDirectoryOf } from './config-directory.mjs'
-import { boardFileOf, isLedgerFileName, ledgerFoldersOf, rowsSince } from './ledger-files'
+import { boardFileOf, isLedgerFileName, ledgerFolderOf, rowsSince } from './ledger-files'
 import type { LedgerRow } from './ledger-files'
 import { boardWrittenText } from './recording-switch'
 import { homeEnvironmentOf } from './session-ledger'
 
-// The board's longest period, as on the older board; older rows stay in the ledger for the text report.
+// The page's longest period; older rows stay in the ledger for the text report.
 const BOARD_DAYS = 90
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -20,9 +20,9 @@ function readOrEmpty($: EngineInterface, file: string): Promise<string> {
   return $.fs.read(file).catch(() => '')
 }
 
-// Every project's ledgers of the last 90 days, rolled-aside ones and the older plugin's included.
-async function recentRows($: EngineInterface, folders: readonly string[], sinceMs: number): Promise<LedgerRow[]> {
-  const files = (await Promise.all(folders.map(folder => ledgerFilesIn($, folder)))).flat()
+// Every project's ledgers of the last 90 days, rolled-aside ones included.
+async function recentRows($: EngineInterface, folder: string, sinceMs: number): Promise<LedgerRow[]> {
+  const files = await ledgerFilesIn($, folder)
   const texts = await Promise.all(files.map(file => readOrEmpty($, file)))
   return texts.flatMap(text => rowsSince(text, sinceMs))
 }
@@ -49,7 +49,7 @@ export async function boardCommand($: EngineInterface, origin: PromptOrigin): Pr
   const configDirectory = configDirectoryOf(environment)
   if (configDirectory === undefined) return { text: 'observability: no config or home folder found, so there is no usage page' }
   const now = await $.clock.now()
-  const rows = await recentRows($, ledgerFoldersOf(environment), now - BOARD_DAYS * DAY_MS)
+  const rows = await recentRows($, ledgerFolderOf(configDirectory), now - BOARD_DAYS * DAY_MS)
   const file = boardFileOf(configDirectory)
   await $.fs.write(file, boardHtml(rows, now))
   const atThisScreen = isAtThisScreen(origin)

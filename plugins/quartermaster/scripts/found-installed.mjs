@@ -3,15 +3,10 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { configDirectoryOf } from "./config-directory.mjs";
-import { THIS_VERSION, TOOLSHED_MARKETPLACE, toolshedInstallsOf } from "./toolshed-installs.mjs";
-import { isSamePath, readJsonOrEmpty } from "./upgrade-scan.mjs";
+import { isSamePath, readJsonOrEmpty } from "./host-records.mjs";
+import { TOOLSHED_MARKETPLACE, toolshedInstallsOf } from "./toolshed-installs.mjs";
 
 const SCOPES_WITH_A_PROJECT = ["project", "local"];
-
-// The older version under the same name, and this version under its earlier name, are the upgrade's to move, not installs to name.
-export function currentInstallEntries(record) {
-  return toolshedInstallsOf(record).filter((entry) => entry.state === THIS_VERSION);
-}
 
 export function isInstalledHere(entry, project) {
   return SCOPES_WITH_A_PROJECT.includes(entry.scope) && typeof entry.projectPath === "string" && isSamePath(entry.projectPath, project);
@@ -23,12 +18,12 @@ export const undoCommand = (entry) => `claude plugin uninstall ${targetOf(entry)
 
 export function findInstalledHere(configDirectory, project) {
   const record = readJsonOrEmpty(join(configDirectory, "plugins", "installed_plugins.json"));
-  return currentInstallEntries(record).filter((entry) => isInstalledHere(entry, project));
+  return toolshedInstallsOf(record).filter((entry) => isInstalledHere(entry, project));
 }
 
 export function findInstalledForAllProjects(configDirectory) {
   const record = readJsonOrEmpty(join(configDirectory, "plugins", "installed_plugins.json"));
-  return currentInstallEntries(record).filter((entry) => entry.scope === "user");
+  return toolshedInstallsOf(record).filter((entry) => entry.scope === "user");
 }
 
 export const forAllProjectsLine = (entry) => `${targetOf(entry)} is installed for all projects (user scope). Left alone: its undo would remove it from every project`;

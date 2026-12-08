@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { PromptOrigin, PromptSubmitInput } from 'claude-code'
 
 import { addToolCall, carryOverIntoNextTurn, freshRecording, isPersonsOwnPrompt, notePrompt, projectSlug, turnCostSince } from './ledger'
-import { ledgerFoldersOf, olderConfigDirectoryOf, rowsSince, sessionLedgerFile } from './ledger-files'
+import { rowsSince, sessionLedgerFile } from './ledger-files'
 import { boardWrittenText, parseSwitchChoice, recordingStatusText, switchKeyOf } from './recording-switch'
 
 test('a turn costs what the session cost grew by', () => {
@@ -75,7 +75,7 @@ test('a slash command, a hidden prompt or an empty one names nothing either', ()
   expect(isPersonsOwnPrompt(promptFrom({ kind: 'composer' }, '   '))).toBe(false)
 })
 
-test('the switch key is the older plugin’s, so a project it recorded keeps recording', () => {
+test('the switch key stays `track:<project>`, so a project already recording keeps recording', () => {
   expect(switchKeyOf('/work/demo')).toBe('track:/work/demo')
 })
 
@@ -100,16 +100,6 @@ test('a usage page written for someone away from this screen says where it is', 
 test('each session has its own ledger file', () => {
   expect(sessionLedgerFile('/ledger', 'demo-7b8bd8', 'session-1')).toBe('/ledger/demo-7b8bd8.session-1.jsonl')
   expect(sessionLedgerFile('/ledger', 'demo-7b8bd8', 'a/b:c')).toBe('/ledger/demo-7b8bd8.a_b_c.jsonl')
-})
-
-test('the older plugin looked at HOME before USERPROFILE, so both folders are read where they differ', () => {
-  expect(olderConfigDirectoryOf({ HOME: '/home-folder', USERPROFILE: '/profile-folder' })).toBe('/home-folder/.claude')
-  expect(ledgerFoldersOf({ HOME: '/home-folder', USERPROFILE: '/profile-folder' })).toEqual([
-    '/profile-folder/.claude/observability/ledger',
-    '/home-folder/.claude/observability/ledger',
-  ])
-  expect(ledgerFoldersOf({ HOME: '/same', USERPROFILE: '/same/' })).toEqual(['/same/.claude/observability/ledger'])
-  expect(ledgerFoldersOf({ CLAUDE_CONFIG_DIR: '/configured', HOME: '/home-folder' })).toEqual(['/configured/observability/ledger'])
 })
 
 test('rows are read since a time, a line cut short is skipped, and a quality field rides along unread', () => {

@@ -57,7 +57,7 @@ The tickets: `PL-1` Retry a failed upload once before giving up, `PL-2` Show whi
 | 28a | The standing yes, answered and saved | Needs the app | Approve on `P-0002`, the apply skill's turn, and `.claude/settings.local.json` with `Bash(npm run test:import)` under `permissions.allow`. |
 | 29 | The pane once it is saved | Rendered | `29-standing-yes-saved.png` |
 
-Beside the walk-through, the pipeline also draws `older-toolshed-notice.png` (Quartermaster's notice lines for a made-up project the older Toolshed left things in), `upgrade-scan.png` (the upgrade's scan of that project) and `usage-page.png` (Observability's page for `photo-library`, from the same session's turns, with its clock set to UTC so every machine takes the same picture).
+Beside the walk-through, the pipeline also draws `usage-page.png` (Observability's page for `photo-library`, from the same session's turns, with its clock set to UTC so every machine takes the same picture).
 
 The pane pictures draw the terminal's look: a plain Button as its words, any other as `[ label ]`, and a field as its label and its text. The window, the pane's border and the prompt box around them are the docs' own, drawn plainly.
 
@@ -73,9 +73,8 @@ Besides the `a` frames above:
 | 2 | Desktop app | The board pane beside the chat while two agents run, as frame 12: **Now** with two rows and their models, **Next** with one row, and the band above the message box. |
 | 3 | Desktop app | The question opened from **Waits on you**, as frame 18, with the desktop's own buttons. |
 | 4 | Desktop app | The `/quartermaster` pane with one proposal and the desktop's own Approve, Reject, Already handled and Later buttons, as frame 25. |
-| 5 | Desktop app | The older-Toolshed notice as the desktop app shows it. `older-toolshed-notice.png` has its words as a plain line. |
 
-2, 3, 4 and 5 are what a desktop user compares their screen with; the rendered frames cover the terminal.
+2, 3 and 4 are what a desktop user compares their screen with; the rendered frames cover the terminal.
 
 ## Where they go
 

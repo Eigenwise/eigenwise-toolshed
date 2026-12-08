@@ -144,16 +144,6 @@
     "caption": "Approved and saved in .claude/settings.local.json. Nothing waits in the inbox now.",
     "drawnBy": "Rendered from Quartermaster's own pane code, with made-up proposals. The window and the pane's border are the docs' own, a field is drawn as its label and its text, and a progress bar as its label, its figure and a bar under them: the app draws those its own way."
   },
-  "older-toolshed-notice.png": {
-    "alt": "The one notice a project gets when the older Toolshed left things in it, naming them and the command that moves them.",
-    "caption": "Said once, at the first session in a project the older Toolshed left things in.",
-    "drawnBy": "The words come from Quartermaster's own notice lines, for a made-up project. Which of the older version's two folders the project holds is found by the pipeline, since the plugin's own session-start look needs the whole host engine. How the app shows a notice is its own; here it is a plain line."
-  },
-  "upgrade-scan.png": {
-    "alt": "The upgrade's scan of a made-up project the older version left rules, a map and a plugin in: each leftover with its verdict, the deletion list and the questions.",
-    "caption": "The scan the upgrade starts from: what the older version left, and what happens to each.",
-    "drawnBy": "Printed by Quartermaster's own scan script against a made-up project, with the scratch folders shown as ~/projects/trip-notes and ~. The window around it is drawn by the docs."
-  },
   "usage-page.png": {
     "alt": "Observability's usage page for the made-up photo-library project: three days of thumbnail work, then the session named after Let's do PAY-41, with totals, cost per day, the models the sessions and their agents ran on, tools with the four blocked import runs counted as Bash errors, sessions and activity.",
     "caption": "Every turn of every session, totalled per day, model, tool and session.",

@@ -15,7 +15,7 @@ function writeFile(path, text) {
 
 const installEntry = (scope, projectPath, version) => ({ scope, projectPath, installPath: "cache", version });
 
-describe("a plugin of this version found already installed by hand", () => {
+describe("a plugin of ours found already installed by hand", () => {
   let scratch;
   let configDirectory;
   let project;
@@ -35,10 +35,9 @@ describe("a plugin of this version found already installed by hand", () => {
           [`sidequest@${TOOLSHED}`]: [installEntry("local", project, "7.0.0"), installEntry("local", join(scratch, "elsewhere"), "7.0.0")],
           [`live-rules@${TOOLSHED}`]: [installEntry("project", project, "3.0.0")],
           [`codebase-mapper@${TOOLSHED}`]: [installEntry("user", undefined, "3.0.0")],
-          [`quality-gate@${TOOLSHED}`]: [installEntry("local", project, "1.5.1")],
-          [`observability@${TOOLSHED}`]: [installEntry("user", undefined, "1.1.1")],
           [`quartermaster@${TOOLSHED}`]: [installEntry("local", project, "1.1.3")],
-          "sidequest@toolshed-next": [installEntry("local", project, "0.42.4")],
+          "sidequest@a-fork": [installEntry("local", project, "7.0.0")],
+          "unrelated@elsewhere": [installEntry("user", undefined, "1.0.0")],
         },
       }),
     );
@@ -50,9 +49,9 @@ describe("a plugin of this version found already installed by hand", () => {
 
   after(() => rmSync(scratch, { recursive: true, force: true }));
 
-  test("names the installs of this version for this project, and leaves the older version, the earlier name and the rest", () => {
-    const found = findInstalledHere(configDirectory, project).map((entry) => `${entry.name} ${entry.scope}`);
-    assert.deepEqual(found.sort(), ["live-rules project", "sidequest local"]);
+  test("names every install of ours for this project, whatever its version, and leaves other projects and other marketplaces", () => {
+    const found = findInstalledHere(configDirectory, project).map((entry) => `${entry.id} ${entry.scope}`);
+    assert.deepEqual(found.sort(), [`live-rules@${TOOLSHED} project`, `quartermaster@${TOOLSHED} local`, `sidequest@${TOOLSHED} local`]);
   });
 
   test("says how to undo each one", () => {
@@ -67,8 +66,8 @@ describe("a plugin of this version found already installed by hand", () => {
   test("the removed --record flag is ignored: a plugin found already installed leaves no record even when an older outfit passes it", () => {
     const proposalsFolder = join(project, ".claude", "quartermaster", "proposals");
     const lines = runFoundInstalled(["--project", project, "--record"], environment, project);
-    assert.equal(lines.length, 3);
-    assert.match(lines[2], /^codebase-mapper@eigenwise-toolshed is installed for all projects \(user scope\)\. Left alone: its undo would remove it from every project$/);
+    assert.equal(lines.length, 4);
+    assert.match(lines[3], /^codebase-mapper@eigenwise-toolshed is installed for all projects \(user scope\)\. Left alone: its undo would remove it from every project$/);
     assert.deepEqual(readdirSync(proposalsFolder), ["P-0004.md"]);
     assert.equal(existsSync(join(project, ".claude", "quartermaster", "changes")), false);
   });

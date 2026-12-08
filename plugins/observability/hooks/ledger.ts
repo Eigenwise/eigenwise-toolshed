@@ -3,7 +3,7 @@ import type { AgentSpawnResult, ModelUsage, PromptOrigin, PromptSubmitInput, Ses
 import type { ModelTally, Recording, RoutedRun, SpawnRow, SpawnStart, Tokens, ToolTally } from '../types'
 import { joinSpawns } from './spawns'
 
-// Version 1 since the first ledger: rows the older plugin wrote read the same, and a `quality` field it may carry is never read.
+// Version 1 since the first ledger: a `quality` field a row may carry is never read.
 export type TurnRow = {
   v: 1
   at: string

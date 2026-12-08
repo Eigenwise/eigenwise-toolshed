@@ -20,7 +20,7 @@ There is no separate quality plugin. The review that runs on finished work check
 
 ## Install
 
-You need Claude Code 2.1.325 or newer, git, and Node on the PATH (Node 22.5 or newer: the upgrade and the Live Rules audit need it).
+You need Claude Code 2.1.325 or newer, git, and Node on the PATH (Node 22.5 or newer: the Live Rules audit needs it).
 
 ```bash
 claude plugin marketplace add Eigenwise/eigenwise-toolshed
@@ -53,26 +53,17 @@ After that, describe a problem. Sidequest sizes it. Small and exact, it just doe
 
 ## Coming from v1
 
-This is the rewrite that replaced v1 on `main`. It kept the marketplace name, so a normal plugin update moves your `sidequest`, `quartermaster`, `codebase-mapper`, `live-rules` and `observability` to this version. The update changes nothing in your projects.
-
-This version does not read v1's board, rules or map. In each project, run `/quartermaster:upgrade`. It shows what it found and asks before every change. [UPGRADING.md](UPGRADING.md) has the whole path.
-
-- `observability` updates in place: a project that was recording keeps recording, and its history stays.
-- `quality-gate` and `model-gateway` are not in this version.
-- Still wired to `model-gateway`? Leave it installed and switched on until the upgrade has unwired it. Removing it first blocks every prompt in that project.
-- Want to stay on v1? It lives on the [`v1` branch](https://github.com/Eigenwise/eigenwise-toolshed/tree/v1) and is not maintained. Remove the marketplace, add it again as `Eigenwise/eigenwise-toolshed#v1`, and install your plugins again.
-- Installed a plugin from `toolshed-next` as well? Claude Code runs only one copy of a plugin name, with no warning, and lists the skills of both. Uninstall the `toolshed-next` one: `claude plugin uninstall <name>@toolshed-next`.
+- v1 lives on the [`v1` branch](https://github.com/Eigenwise/eigenwise-toolshed/tree/v1) and is not maintained. To stay on it, add the marketplace as `Eigenwise/eigenwise-toolshed#v1` and update your plugins.
+- To move a v1 project, add the marketplace as `Eigenwise/eigenwise-toolshed#quartermaster--v2.13.0`, the last release with `/quartermaster:upgrade`, and update your plugins. Run the upgrade once in the project, then add the marketplace again without the pin and update.
+- A project still wired to v1's `model-gateway` has to be unwired that way before you update. Updated first, its sessions cannot reach a model.
 
 ## Status
-
-This is Toolshed 2. Each plugin keeps its own version number, and those continue from v1's (sidequest 7, quartermaster 2, codebase-mapper 3, live-rules 3, observability 2), so an install's first number says whether it is v1 or this.
 
 Found something wrong? Open an issue on [Eigenwise/eigenwise-toolshed](https://github.com/Eigenwise/eigenwise-toolshed/issues).
 
 ## Longer pages
 
 - Each plugin's own README: [quartermaster](plugins/quartermaster/README.md), [sidequest](plugins/sidequest/README.md), [codebase-mapper](plugins/codebase-mapper/README.md), [live-rules](plugins/live-rules/README.md), [observability](plugins/observability/README.md).
-- [UPGRADING.md](UPGRADING.md): moving a project from v1.
 - [ARCHITECTURE.md](ARCHITECTURE.md): the design contract.
 - [SCOPE.md](SCOPE.md): the bar a new mechanism has to clear. `.out-of-scope/` lists what was decided against, with reasons.
 

@@ -12,18 +12,12 @@ A team project is one with other git authors or a committed `.claude/settings.js
 
 ## A plugin of the same name from another marketplace
 
-`claude plugin list --json` shows the marketplace after the `@`. A plugin with our name from another marketplace (a fork, a copy) is a clash, never an install. Two are not: the older Toolshed, which shares our marketplace name `eigenwise-toolshed` and is told apart by its version, and `toolshed-next`, this version under its earlier name. Both have their own section below, and outfit leaves both to `upgrade`. For any other marketplace: both would load, their skills share one namespace, and the other one's hooks keep firing on our work.
+`claude plugin list --json` shows the marketplace after the `@`. A plugin with our name from another marketplace (a fork, a copy) is a clash, never an install: both would load, their skills share one namespace, and the other one's hooks keep firing on our work.
 
 - Say which plugins clash and at which scope each is enabled.
 - Offer to disable the other one, one plugin at a time: `claude plugin disable <name>@<marketplace> --scope <scope>`.
 - One enabled in the committed settings is the team's. Leave that file alone and disable it at local scope instead, which overrides it for this person only.
 - If they keep the other one, skip our plugin of that name and say so. Never run both.
-
-## The project is on the older version, or on the earlier name
-
-When the exploration prints a line from `upgrade-scan.mjs --line`, say that line as it is, once, in what you found. It is no upgrade: outfit changes nothing about the older plugins or the earlier name, asks nothing about them and carries on with what it was asked. The `upgrade` skill updates or moves them, when the person wants that.
-
-Never install a plugin of ours while an older version of it is installed here (the line says update first), or while it is installed as `<name>@toolshed-next`: both would load. Skip it, say so, and leave it to `upgrade`.
 
 ## A plugin of ours already installed
 

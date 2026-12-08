@@ -33,7 +33,7 @@ A session in a worktree records into the main checkout's ledger, with the main c
 
 ## The usage page
 
-`/usage-page` reads the last 90 days of every recorded project and writes one self-contained page, `<claude config dir>/observability/board.html` (the file keeps the name the older version gave it, so a bookmark still opens it): cost, agent time, tokens and sessions with their trend, plan usage, cost per project and day, models, tools with their errors and denials, tickets, sessions and an activity calendar. Filter by project, period or session name. Cost is the engine's own figure. Nothing is estimated and there are no price tables.
+`/usage-page` reads the last 90 days of every recorded project and writes one self-contained page, `<claude config dir>/observability/board.html` (the file keeps the name `board.html`, so a bookmark still opens it): cost, agent time, tokens and sessions with their trend, plan usage, cost per project and day, models, tools with their errors and denials, tickets, sessions and an activity calendar. Filter by project, period or session name. Cost is the engine's own figure. Nothing is estimated and there are no price tables.
 
 The page is written in one write, only when you ask for it, so a run that ends early never leaves half a page. Typed at the terminal, the command also opens it. Asked from your phone over Remote Control or run by another plugin, it writes the page and answers `observability: usage page written to <file> on this computer; open it there.` A `claude -p` run cannot type a command, so it never writes the page.
 
@@ -59,11 +59,9 @@ When Sidequest is installed and publishes `sidequest.runs`, each spawned agent a
 
 The switch is kept per project in the plugin's own store, under the project's path.
 
-## Coming from version 1
+## Commands
 
-2.0.0 updates version 1 in place. A project that was recording keeps recording, `/track` is the same, and every row version 1 wrote is still read: its one file per project (`<project>-<hash>.jsonl` and its rolled-aside files), also when it sits under `HOME` where that differs from `USERPROFILE`, since version 1 looked at `HOME` first. A `quality` field on an older row is ignored.
-
-Two things changed. The page's command is `/usage-page`, where version 1 called it `/board`: in this version `/board` is the work board's command, and a command name belongs to one plugin. And the page is no longer rebuilt after every turn: it is built when you ask for it.
+The page's command is `/usage-page`, not `/board`: `/board` is the work board's command, and a command name belongs to one plugin. The page is not rebuilt after every turn: it is built when you ask for it.
 
 If another plugin already holds `/track` or `/usage-page` in a session, the status line says so and the other command still works.
 

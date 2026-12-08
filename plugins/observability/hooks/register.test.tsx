@@ -165,7 +165,7 @@ test('nothing is written after recording is switched off again', async ($, on) =
   expect([...files.keys()]).toEqual([])
 })
 
-test('a project the older plugin switched on keeps recording after the update', async ($, on) => {
+test('a project whose switch is already stored under its path keeps recording', async ($, on) => {
   const files = fakeSession(on, { cost: { usd: 0.75 }, store: { 'track:/work/demo': true } })
 
   await finishTurn($, 't1')
@@ -323,16 +323,16 @@ test('a ledger past 3 MiB is rolled aside before the new row', async ($, on) => 
   expect(rowsOf(files).length).toBe(1)
 })
 
-test('a ledger another session or the older plugin wrote is never rewritten', async ($, on) => {
+test('a ledger another session or a per-project file wrote is never rewritten', async ($, on) => {
   const files = fakeSession(on)
-  const olderLedger = `${LEDGER_FOLDER}/demo-7b8bd8.jsonl`
-  const olderRow = `${JSON.stringify({ at: '2026-11-01T00:00:00.000Z' })}\n`
-  files.set(olderLedger, olderRow)
+  const perProjectLedger = `${LEDGER_FOLDER}/demo-7b8bd8.jsonl`
+  const existingRow = `${JSON.stringify({ at: '2026-11-01T00:00:00.000Z' })}\n`
+  files.set(perProjectLedger, existingRow)
   await track($, 'on')
 
   await finishTurn($, 't1')
 
-  expect(files.get(olderLedger)).toBe(olderRow)
+  expect(files.get(perProjectLedger)).toBe(existingRow)
   expect(rowsOf(files).length).toBe(1)
 })
 
@@ -363,7 +363,7 @@ test('a failed ledger write says why, and the next good write clears the status'
   expect(rowsOf(files).length).toBe(1)
 })
 
-const olderRow = (name: string, at: string) => JSON.stringify({ v: 1, at, project: 'demo-7b8bd8', session: name, startedAt: Date.parse(at), name, reason: 'answer', quality: { ccMax: 8 } })
+const perProjectRow = (name: string, at: string) => JSON.stringify({ v: 1, at, project: 'demo-7b8bd8', session: name, startedAt: Date.parse(at), name, reason: 'answer', quality: { ccMax: 8 } })
 
 test('a finished turn never writes the usage page, so a run that ends early leaves no page half written', async ($, on) => {
   const files = fakeSession(on)
@@ -378,7 +378,7 @@ test('a finished turn never writes the usage page, so a run that ends early leav
 test('the usage page from the terminal is written in one write and opened', async ($, on) => {
   const processRuns: string[][] = []
   const files = fakeSession(on, { env: { CLAUDE_CONFIG_DIR: '/cfg', OS: 'Windows_NT' }, processRuns })
-  files.set(`${LEDGER_FOLDER}/demo-7b8bd8.session-1.jsonl`, `${olderRow('Per-session ledger', '2026-11-19T10:00:00.000Z')}\n`)
+  files.set(`${LEDGER_FOLDER}/demo-7b8bd8.session-1.jsonl`, `${perProjectRow('Per-session ledger', '2026-11-19T10:00:00.000Z')}\n`)
 
   expect(await board($, { kind: 'composer' })).toBe(`observability: usage page written to ${BOARD_PATH}`)
   expect(files.get(BOARD_PATH)).toContain('Per-session ledger')
@@ -396,17 +396,16 @@ test('the usage page asked for from a phone, a headless run or a plugin is writt
   expect(processRuns).toEqual([])
 })
 
-test('the usage page reads both ledger forms, and the older plugin’s folder under HOME when USERPROFILE differs', async ($, on) => {
-  const files = fakeSession(on, { env: { HOME: '/home-folder', USERPROFILE: '/profile-folder' } })
-  const olderFolder = '/home-folder/.claude/observability/ledger'
-  files.set(`${olderFolder}/demo-7b8bd8.jsonl`, `${olderRow('Older single ledger', '2026-11-18T10:00:00.000Z')}\n`)
-  files.set(`${olderFolder}/demo-7b8bd8.1762200000000.jsonl`, `${olderRow('Older rolled aside', '2026-11-17T10:00:00.000Z')}\n`)
-  files.set('/profile-folder/.claude/observability/ledger/demo-7b8bd8.session-1.jsonl', `${olderRow('Per-session ledger', '2026-11-19T10:00:00.000Z')}\n`)
+test('the usage page reads per-project, rolled-aside and per-session ledgers', async ($, on) => {
+  const files = fakeSession(on)
+  files.set(`${LEDGER_FOLDER}/demo-7b8bd8.jsonl`, `${perProjectRow('Single ledger', '2026-11-18T10:00:00.000Z')}\n`)
+  files.set(`${LEDGER_FOLDER}/demo-7b8bd8.1762200000000.jsonl`, `${perProjectRow('Rolled aside', '2026-11-17T10:00:00.000Z')}\n`)
+  files.set(`${LEDGER_FOLDER}/demo-7b8bd8.session-1.jsonl`, `${perProjectRow('Per-session ledger', '2026-11-19T10:00:00.000Z')}\n`)
 
-  expect(await board($, { kind: 'sdk' })).toContain('/profile-folder/.claude/observability/board.html')
+  expect(await board($, { kind: 'sdk' })).toContain(BOARD_PATH)
 
-  const page = files.get('/profile-folder/.claude/observability/board.html') ?? ''
-  expect(page).toContain('Older single ledger')
-  expect(page).toContain('Older rolled aside')
+  const page = files.get(BOARD_PATH) ?? ''
+  expect(page).toContain('Single ledger')
+  expect(page).toContain('Rolled aside')
   expect(page).toContain('Per-session ledger')
 })

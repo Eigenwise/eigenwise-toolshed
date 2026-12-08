@@ -183,8 +183,6 @@ The marketplace is \`${marketplace.name}\`. Add it once, then install the plugin
 claude plugin marketplace add Eigenwise/eigenwise-toolshed
 \`\`\`
 
-The marketplace does not list \`model-gateway\`. A project still wired to it needs it installed and switched on until the upgrade has unwired it. The [upgrade guide](/guides/upgrading/) says how.
-
 ${table(
   ['Plugin', 'Version', 'Ships', 'Needs Claude Code', 'What it is'],
   plugins.map((plugin) => [

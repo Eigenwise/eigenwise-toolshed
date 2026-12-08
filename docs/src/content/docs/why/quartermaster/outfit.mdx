@@ -15,7 +15,7 @@ Setting up Claude Code well means choosing plugins, rules and permissions that f
 
 ## Start it
 
-Install Quartermaster from your project folder, then run the skill in a session there. The [quick start](/start/quick-start/) says how to add the marketplace and what to do if you still have the older Toolshed.
+Install Quartermaster from your project folder, then run the skill in a session there. The [quick start](/start/quick-start/) says how to add the marketplace.
 
 ```bash
 claude plugin install quartermaster@eigenwise-toolshed --scope local
@@ -27,7 +27,7 @@ claude plugin install quartermaster@eigenwise-toolshed --scope local
 /quartermaster:outfit
 ```
 
-`/quartermaster:setup` is the same skill under the name earlier versions and their guides use.
+`/quartermaster:setup` is the same skill under another name.
 
 ## What happens
 
@@ -104,6 +104,5 @@ When no command passes, it says so and proposes nothing.
 
 - It never overwrites an existing `.claude/` folder. It adds to it.
 - It never installs our plugin next to a plugin of the same name from another marketplace. Both would load.
-- It never upgrades an older Toolshed by itself. It says the project is on the older version, once, and points at [upgrade](/guides/upgrading/).
 
 </div>

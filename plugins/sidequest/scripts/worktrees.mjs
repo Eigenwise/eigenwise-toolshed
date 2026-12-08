@@ -344,42 +344,7 @@ export function branchVerdicts(repository) {
   });
 }
 
-function subfolders(folder) {
-  try {
-    return readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(folder, entry.name));
-  } catch {
-    return [];
-  }
-}
-
-function gitdirPointerOf(folder) {
-  try {
-    const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(folder, ".git"), "utf8"));
-    return pointer === null ? undefined : resolve(folder, pointer[1].trim());
-  } catch {
-    return undefined;
-  }
-}
-
-function worktreeAdminFolderOf(repository) {
-  const common = runGit(repository.cwd, ["rev-parse", "--git-common-dir"]);
-  return common.exitCode === 0 ? join(resolve(repository.cwd, common.stdout.trim()), "worktrees") : undefined;
-}
-
 const isSamePath = (first, second) => isInside(first, second) && isInside(second, first);
-
-export function unregisteredWorktreeFolders(repository, root) {
-  const adminFolder = worktreeAdminFolderOf(repository);
-  if (adminFolder === undefined) return [];
-  const registered = repository.linked.map((entry) => entry.path);
-  return subfolders(root)
-    .flatMap((folder) => [folder, ...subfolders(folder)])
-    .filter((folder) => !registered.some((path) => isSamePath(path, folder)))
-    .filter((folder) => {
-      const pointer = gitdirPointerOf(folder);
-      return pointer !== undefined && isInside(pointer, adminFolder);
-    });
-}
 
 function walkFolder(folder, found) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -389,59 +354,6 @@ function walkFolder(folder, found) {
     else found.files.push(path);
   }
   return found;
-}
-
-function runGitWithInput(cwd, args, input) {
-  const result = spawnSync("git", args, { cwd, input, encoding: "utf8", maxBuffer: GIT_OUTPUT_LIMIT_BYTES });
-  return { exitCode: result.status ?? 1, stdout: result.stdout ?? "" };
-}
-
-function indexesTheRepositoryLacks(files, repository, hashArguments) {
-  const hashed = runGitWithInput(repository.cwd, ["hash-object", ...hashArguments, "--stdin-paths"], `${files.join("\n")}\n`);
-  if (hashed.exitCode !== 0) return null;
-  const checked = runGitWithInput(repository.cwd, ["cat-file", "--batch-check"], hashed.stdout);
-  if (checked.exitCode !== 0) return null;
-  const answers = checked.stdout.split(/\r?\n/);
-  return new Set(files.flatMap((_, index) => (answers[index]?.endsWith(" missing") ? [index] : [])));
-}
-
-// Files whose content the repository holds neither as it is on disk nor as git would store it. With line ending
-// conversion on, a checked out file differs byte for byte from its own commit, so hashing it raw alone called every
-// text file unknown and no folder was ever safe.
-function filesUnknownToRepository(files, repository) {
-  if (files.length === 0) return [];
-  const lackedAsOnDisk = indexesTheRepositoryLacks(files, repository, ["--no-filters"]);
-  const lackedAsStored = indexesTheRepositoryLacks(files, repository, []);
-  if (lackedAsOnDisk === null || lackedAsStored === null) return null;
-  return files.filter((_, index) => lackedAsOnDisk.has(index) && lackedAsStored.has(index));
-}
-
-function folderFacts(folder, repository) {
-  try {
-    const found = walkFolder(folder, { files: [], links: [] });
-    const ownFiles = found.files.filter((path) => path !== join(folder, ".git"));
-    return { links: found.links, unknownFiles: filesUnknownToRepository(ownFiles, repository), isWhereThisRuns: isInside(repository.cwd, folder) };
-  } catch {
-    return { links: [], unknownFiles: null, isWhereThisRuns: false };
-  }
-}
-
-const FOLDER_KEEP_RULES = [
-  { applies: (facts) => facts.isWhereThisRuns, reason: () => "this command runs inside it" },
-  { applies: (facts) => facts.unknownFiles === null, reason: () => "git could not read its files" },
-  {
-    applies: (facts) => facts.unknownFiles !== null && facts.unknownFiles.length > 0,
-    reason: (facts, folder) => `${facts.unknownFiles.length} file(s) match no commit here, for example ${relative(folder, facts.unknownFiles[0])}`,
-  },
-  { applies: (facts) => facts.links.length > 0, reason: (facts) => `it holds ${facts.links.length} link(s), which are not followed` },
-];
-
-export function folderVerdicts(repository, root) {
-  return unregisteredWorktreeFolders(repository, root).map((path) => {
-    const facts = folderFacts(path, repository);
-    const reasons = FOLDER_KEEP_RULES.filter((rule) => rule.applies(facts)).map((rule) => rule.reason(facts, path));
-    return { path, verdict: reasons.length === 0 ? SAFE : KEEP, reasons };
-  });
 }
 
 function realpathOrUndefined(path) {
@@ -658,13 +570,6 @@ export function renderBranches(branches) {
   return [headline, ...keeps.map((branch) => keepLine(branch.branch, branch))].join("\n");
 }
 
-export function renderFolders(folders) {
-  if (folders.length === 0) return "";
-  const safeCount = folders.filter(isSafe).length;
-  const headline = `${folders.length} worktree folders git does not know: ${safeCount} safe to remove, ${folders.length - safeCount} to keep.`;
-  return [headline, ...folders.map((folder) => (isSafe(folder) ? `safe ${folder.path}` : keepLine(folder.path, folder)))].join("\n");
-}
-
 function branchesDeletedWithWorktrees(worktreeRemovals) {
   return worktreeRemovals.flatMap((removal) => [
     ...(removal.branchDeletion?.isDeleted ? [removal.branch] : []),
@@ -678,35 +583,24 @@ function removeSafeBranches(branches, repository) {
   return branches.filter(isSafe).map((verdict) => ({ branch: verdict.branch, ...deleteBranchSafely(verdict.branch, repository) }));
 }
 
-function removeFolder(path) {
-  try {
-    rmSync(path, { recursive: true });
-    return { path, isRemoved: true };
-  } catch (error) {
-    return { path, isRemoved: false, reason: error.message };
-  }
-}
-
 export function renderBranchRemovals(removals) {
   const refused = removals.filter((removal) => !removal.isDeleted).map((removal) => `kept branch ${removal.branch}: ${removal.reason}`);
   const deletedCount = removals.length - refused.length;
   return [...(deletedCount > 0 ? [`deleted ${countWord(deletedCount, "branch", "branches")}`] : []), ...refused];
 }
 
-const folderRemovalLine = (removal) => (removal.isRemoved ? `removed ${removal.path}` : `kept ${removal.path}: ${removal.reason}`);
-
 function removalsText(report, removals) {
-  const lines = [renderRemovals(report.worktrees, removals.worktrees), ...renderBranchRemovals(removals.branches), ...removals.folders.map(folderRemovalLine)];
+  const lines = [renderRemovals(report.worktrees, removals.worktrees), ...renderBranchRemovals(removals.branches)];
   return lines.filter((line) => line !== "").join("\n");
 }
 
 function printReport(report, removals, options) {
   if (options.isJson) {
-    console.log(JSON.stringify({ ...report, removals: removals.worktrees, branchRemovals: removals.branches, folderRemovals: removals.folders }, null, 2));
+    console.log(JSON.stringify({ ...report, removals: removals.worktrees, branchRemovals: removals.branches }, null, 2));
     return;
   }
   const worktreeSection = [renderTable(report.worktrees), "", summaryLine(report.worktrees), personNamedSafeLine(report.worktrees, options)].join("\n").trimEnd();
-  const sections = [worktreeSection, renderBranches(report.branches), renderFolders(report.folders)];
+  const sections = [worktreeSection, renderBranches(report.branches)];
   console.log(sections.filter((section) => section !== "").join("\n\n"));
   if (options.removesSafe) console.log(["", removalsText(report, removals)].join("\n"));
 }
@@ -715,7 +609,6 @@ const valuesOf = (commandLineArguments, option) =>
   commandLineArguments.filter((argument) => argument.startsWith(option)).map((argument) => argument.slice(option.length));
 
 function readOptions(commandLineArguments) {
-  const root = commandLineArguments.find((argument) => !argument.startsWith("--"));
   return {
     removesSafe: commandLineArguments.includes("--remove-safe"),
     removesPersonNamed: commandLineArguments.includes("--named"),
@@ -725,8 +618,6 @@ function readOptions(commandLineArguments) {
     onlyPaths: valuesOf(commandLineArguments, "--only=").map((path) => resolve(path)),
     isUnasked: commandLineArguments.includes("--unasked"),
     boardFolders: valuesOf(commandLineArguments, "--board=").map((path) => resolve(path)),
-    root: root === undefined ? undefined : resolve(root),
-    isOnlyUnderRoot: commandLineArguments.includes("--only-under-root"),
   };
 }
 
@@ -743,26 +634,19 @@ export function narrowedTo(repository, options) {
   return { ...repository, isNarrowed: true, linked: repository.linked.filter(isNamed), branchPatterns: branches.map((branch) => `refs/heads/${branch}`) };
 }
 
-const isUnderRootWhenAsked = (entry, options) => !options.isOnlyUnderRoot || options.root === undefined || isInside(entry.path, options.root);
-
 const isAmongOnlyWhenAsked = (entry, options) => (options.onlyPaths ?? []).length === 0 || options.onlyPaths.some((path) => isSamePath(path, entry.path));
 
-// The upgrade's home cleanup: a session's own worktrees elsewhere are never judged or removed. The board's sweep names
-// the ones it found no agent using: a worktree made after it looked is never judged or removed. Both judge the way a run
-// with no narrowing does. The branch verdicts still read every linked worktree, so a branch checked out somewhere else
+// The board's sweep names the worktrees it found no agent using: a worktree made after it looked is never judged or
+// removed. It judges the way a run with no narrowing does. The branch verdicts still read every linked worktree, so a branch checked out somewhere else
 // never counts as having none.
 export function linkedWorktreesToJudge(repository, options) {
-  return { ...repository, linked: repository.linked.filter((entry) => isUnderRootWhenAsked(entry, options) && isAmongOnlyWhenAsked(entry, options)) };
+  return { ...repository, linked: repository.linked.filter((entry) => isAmongOnlyWhenAsked(entry, options)) };
 }
 
-// isOnlyUnderRoot is in the answer so a caller can tell this script from an older copy that ignored the flag and
-// would remove safe worktrees anywhere in the repository.
 function readReport(repository, options) {
   return {
-    isOnlyUnderRoot: options.isOnlyUnderRoot && options.root !== undefined,
     worktrees: worktreeVerdicts(linkedWorktreesToJudge(repository, options)),
     branches: options.onlyPaths.length > 0 ? [] : branchVerdicts(repository),
-    folders: options.root === undefined ? [] : folderVerdicts(repository, options.root),
   };
 }
 
@@ -780,7 +664,6 @@ function removeSafe(report, repository, options) {
   return {
     worktrees,
     branches: removeSafeBranches(remainingBranches, repository),
-    folders: report.folders.filter(isSafe).map((verdict) => removeFolder(verdict.path)),
   };
 }
 
@@ -823,7 +706,7 @@ function takeSweepLock(cwd) {
 
 function judgeAndRemove(repository, options) {
   const report = readReport(repository, options);
-  const removals = options.removesSafe ? removeSafe(report, repository, options) : { worktrees: [], branches: [], folders: [] };
+  const removals = options.removesSafe ? removeSafe(report, repository, options) : { worktrees: [], branches: [] };
   const branches = withoutBranches(report.branches, branchesDeletedWithWorktrees(removals.worktrees));
   printReport({ ...report, branches }, removals, options);
 }

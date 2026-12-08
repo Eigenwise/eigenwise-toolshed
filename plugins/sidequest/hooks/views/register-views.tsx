@@ -709,7 +709,7 @@ function paneActions($: EngineInterface): BoardPaneActions {
 const BOARD_COMMAND_TAKEN = `Sidequest: /board already belongs to another plugin in this session. The board still opens with "${OPEN_BOARD_LABEL}" above the message box.`
 
 // A command is one bare name for the whole session, and the host refuses a second plugin that registers it (seen with
-// an older usage plugin that also named a command board). The board has to draw all the same.
+// another plugin that also named a command board). The board has to draw all the same.
 let isBoardCommandOurs = true
 
 async function registerBoardCommand($: EngineInterface): Promise<void> {

@@ -2,7 +2,6 @@
 // the tracker key, the people's words and the numbers. Keep it that way: no real project, person, company or path.
 
 export const SIDEQUEST_PROJECT = 'photo-library'
-export const UPGRADE_PROJECT = 'trip-notes'
 export const TRACKER_KEY = 'PAY'
 export const PIECE_OF_WORK = 'PAY-41'
 export const WORK_BRANCH = 'PAY-41-retry'
@@ -199,16 +198,6 @@ export const STANDING_YES = {
 
 // Quartermaster names a session's event file by the minute the session started, in base 36.
 export const quartermasterSessionTagOn = (day: string): string => Date.parse(`${day}T08:55:00Z`).toString(36)
-
-// What the older Toolshed left in the made-up project the upgrade scans.
-export const OLDER_RULE_FILE = { path: '.claude/live-rules/rules/naming.md', text: "---\nglobs: ['src/**']\n---\nName things by what they hold.\n" }
-export const OLDER_MAP_FILE = { path: '.claude/.codebase-info/INDEX.md', text: '# Map\n\n- src/trips: the trip list and its editor\n' }
-// The older plugins the made-up project had switched on. Their keys name the product's own marketplace, so the
-// scan can recognise them; that name comes from the plugin, not from here.
-export const OLDER_PLUGINS_ON = ['sidequest', 'live-rules', 'codebase-mapper', 'quality-gate']
-export const PROJECT_FILE = { path: 'README.md', text: '# trip-notes\n\nNotes for trips that have not happened.\n' }
-export const MADE_UP_AUTHOR = 'example-author'
-export const MADE_UP_COMMIT_DATE = '2026-11-01T12:00:00Z'
 
 // The usage page shows the same project: three days of thumbnail work before PAY-41, then the PAY-41 session itself,
 // whose turns come from the story. Each earlier session runs from 09:00 to 17:00, so the hand runs fall inside it.

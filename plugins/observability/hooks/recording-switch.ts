@@ -11,7 +11,7 @@ const CHOICES = new Map<string, SwitchChoice>([
 
 export const parseSwitchChoice = (args: string): SwitchChoice | undefined => CHOICES.get(args.trim().toLowerCase())
 
-// The older plugin's key, so a project it recorded keeps recording after the update.
+// The key stays as it is: a project's switch is stored under it, and a new key would switch every project off.
 export const switchKeyOf = (projectRoot: string): string => `track:${projectRoot}`
 
 const NO_LEDGER_PLACE = 'nowhere (no config or home folder found)'

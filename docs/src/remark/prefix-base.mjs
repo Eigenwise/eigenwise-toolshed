@@ -1,5 +1,5 @@
-// The site lives under a folder of the Pages address, so a link written as /guides/upgrading/ has to
-// become /eigenwise-toolshed/guides/upgrading/. Starlight does this for its own sidebar and hero, but
+// The site lives under a folder of the Pages address, so a link written as /guides/routing/ has to
+// become /eigenwise-toolshed/guides/routing/. Starlight does this for its own sidebar and hero, but
 // not for links inside page text, so pages and the generated reference are written without the folder.
 const isSiteLink = (value, base) => typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && value !== base && !value.startsWith(`${base}/`);
 
