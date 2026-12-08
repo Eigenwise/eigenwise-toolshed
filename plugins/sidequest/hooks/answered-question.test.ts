@@ -2,9 +2,9 @@ import { expect, test } from 'claude-code/testing'
 
 import { DEFAULT_BOARD_CONFIG } from './board-config'
 import { answerBoardView } from './board-tool'
-import { answeredByHuman } from './human-answers'
+import { answeredByHuman, ticketsWaitingOnThePerson } from './human-answers'
 import type { BoardFiles } from './store'
-import { newTicket, parseTicket, serializeTicket } from './tickets'
+import { applyTicketPatch, newTicket, parseTicket, serializeTicket } from './tickets'
 import type { Ticket } from './tickets'
 
 const ASKED = '2026-11-25T09:00Z'
@@ -100,4 +100,54 @@ test('the summary says them when several answers wait for a session', () => {
   const second = { ...answeredOnce(), id: 'SQ-4', title: 'Pick a limit' }
 
   expect(summaryOf([answeredOnce(), second])).toContain('nobody has acted on them yet, so act on them or ask again: SQ-3 (Pick a backoff), SQ-4 (Pick a limit).')
+})
+
+// Seen on 8 December 2026: four tickets the person worked with themselves were answered on the board and moved on by
+// the session, and the board drew each question as waiting again. One was answered a second time.
+const takenUp = (): Ticket => applyTicketPatch(answeredOnce(), { status: 'ready' }, LATER)
+
+test('a question the person answered stays off the waiting list once the session moves its ticket on', () => {
+  const reread = parseTicket(serializeTicket(takenUp()))
+
+  expect(ticketsWaitingOnThePerson([reread])).toHaveLength(0)
+  expect(summaryOf([reread])).toContain('0 waiting on you')
+  expect(summaryOf([reread])).not.toContain('Answered on the board')
+})
+
+test('a press from a view that still shows the taken-up question goes on the log and does not make the ticket wait', () => {
+  const pressedAgain = answeredByHuman(takenUp(), 'B. Ten seconds', LATER)
+
+  expect(pressedAgain?.ticket.answerSent).toBeUndefined()
+  expect(ticketsWaitingOnThePerson(pressedAgain === undefined ? [] : [pressedAgain.ticket])).toHaveLength(0)
+})
+
+test('a taken-up question waits on the person again when the session asks anew', () => {
+  const askedAgain = applyTicketPatch(takenUp(), { forYou: 'Question: And how many tries?' }, LATER)
+  const movedBack = applyTicketPatch(takenUp(), { status: 'needs-you' }, LATER)
+
+  expect(ticketsWaitingOnThePerson([askedAgain])).toHaveLength(1)
+  expect(ticketsWaitingOnThePerson([movedBack])).toHaveLength(1)
+})
+
+test('setting an answered ticket aside takes nothing up: it asks again when it comes back', () => {
+  const setAside = applyTicketPatch(answeredOnce(), { status: 'parked' }, LATER)
+  const backAgain = applyTicketPatch(setAside, { status: 'ready' }, LATER)
+
+  expect(setAside.answerTakenAt).toBeUndefined()
+  expect(ticketsWaitingOnThePerson([backAgain])).toHaveLength(1)
+})
+
+test('a taken-up question stays answered through being set aside and brought back', () => {
+  const setAside = applyTicketPatch(takenUp(), { status: 'parked' }, LATER)
+  const backAgain = applyTicketPatch(setAside, { status: 'ready' }, LATER)
+
+  expect(ticketsWaitingOnThePerson([backAgain])).toHaveLength(0)
+})
+
+test('a checkpoint the person answered is theirs again once the session has moved it, until they approve it', () => {
+  const checkpoint = answeredByHuman({ ...waiting, kind: 'review' }, 'Not yet: the retry is missing', ANSWERED)
+  if (checkpoint === undefined) throw new Error('the press wrote nothing')
+  const reworked = applyTicketPatch(applyTicketPatch(checkpoint.ticket, { status: 'doing' }, LATER), { status: 'review' }, LATER)
+
+  expect(ticketsWaitingOnThePerson([reworked])).toHaveLength(1)
 })
