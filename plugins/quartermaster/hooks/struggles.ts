@@ -1,11 +1,13 @@
 import type { ModelCompleteResult, ModelUsage } from 'claude-code'
 
 import type { Observation } from './observations'
-import { joiningPrompt, numberedStruggles, parseJoinAnswer, parseTrailAnswer, themeAsPrinted, themesOf, withObservedStruggles } from './struggle-answers'
+import { joiningPrompt, jsonObjectIn, numberedStruggles, parseJoinAnswer, parseTrailAnswer, themeAsPrinted, themesOf, withObservedStruggles } from './struggle-answers'
 import type { NumberedStruggle, SessionStruggles, Struggle, Theme, ThemeGroup } from './struggle-answers'
-import { groupingHash, isRememberedAsUnreadable, readingsToKeep, rememberedStruggles, trailHash } from './struggle-cache'
-import type { StruggleCache } from './struggle-cache'
-import { READING_MODEL, THEME_JOINING_SYSTEM, THEMES_ARE_DATA, TRAIL_READING_SYSTEM } from './struggle-words'
+import { groupingHash, isRememberedAsUnreadable, readingsToKeep, rememberedReading, trailHash } from './struggle-cache'
+import type { RememberedReading, StruggleCache } from './struggle-cache'
+import { OPPORTUNITIES_ARE_QUOTES, READING_MODEL, THEME_JOINING_SYSTEM, THEMES_ARE_DATA, TRAIL_READING_SYSTEM } from './struggle-words'
+import { opportunitiesForARound, opportunityFromTrail } from './successful-technique'
+import type { OfferedOpportunity, Opportunity } from './successful-technique'
 import { isJsonObject } from './tool-input'
 import { quotableTrail, withQuoteFromTheTrail } from './trail-quotes'
 
@@ -29,6 +31,8 @@ export type StruggleReader = {
   readCache: () => Promise<StruggleCache>
   writeCache: (cache: StruggleCache) => Promise<void>
   recentObservations: () => Promise<readonly Observation[]>
+  /** Every fingerprint the person already answered or a proposal on file already carries. */
+  answeredFingerprints: () => Promise<ReadonlySet<string>>
 }
 
 export type Spent = { modelCalls: number; inputTokens: number; outputTokens: number }
@@ -43,6 +47,9 @@ export type StruggleReading = {
   hadNothing: number
   noAnswer: number
   themes: Theme[]
+  opportunities?: OfferedOpportunity[]
+  /** How many techniques were found again that the person already said yes or no to: left out, so the round can say so. */
+  opportunitiesAnsweredBefore?: number
   spent: Spent
 }
 
@@ -102,10 +109,10 @@ const addUsage = (spent: Spent, usage: ModelUsage): void => {
   spent.outputTokens += usage.output_tokens
 }
 
-type HashedTrail = { trail: Trail; hash: string; recalled: Struggle[] | undefined; isKnownUnreadable: boolean }
+type HashedTrail = { trail: Trail; hash: string; recalled: RememberedReading | undefined; isKnownUnreadable: boolean }
 
 /** `isUnreadable`: the model answered, and the answer was not the JSON asked for, so asking again pays for the same. */
-type TrailReply = { trail: HashedTrail; struggles: Struggle[] | undefined; failure: string | undefined; isUnreadable: boolean }
+type TrailReply = { trail: HashedTrail; struggles: Struggle[] | undefined; opportunity?: Opportunity; failure: string | undefined; isUnreadable: boolean }
 
 type UnansweredReason = Extract<ModelCompleteResult, { isAnswered: false }>['reason']
 
@@ -125,11 +132,24 @@ const quotedFromTheTrail = (trail: Trail, struggles: Struggle[] | undefined): St
   return struggles.map(struggle => withQuoteFromTheTrail(struggle, quotable))
 }
 
+// An answer that names an opportunity and nothing else is readable whether or not the trail bears the opportunity out:
+// one that fails the check is a session with nothing, never a reply to give up on.
+const namesOnlyAnOpportunity = (data: unknown): boolean =>
+  isJsonObject(data) && isJsonObject(data.opportunity) && data.struggles === undefined && data.asked === undefined
+
+const findingsIn = (trail: Trail, answer: string) => {
+  const data = jsonObjectIn(answer)
+  const opportunity = isJsonObject(data) ? opportunityFromTrail(data.opportunity, jsonObjectIn(trail.text)) : undefined
+  const parsed = parseTrailAnswer(answer, data) ?? (namesOnlyAnOpportunity(data) ? [] : undefined)
+
+  return { struggles: quotedFromTheTrail(trail, parsed), opportunity }
+}
+
 const replyOf = (trail: HashedTrail, result: ModelCompleteResult): TrailReply => {
-  const struggles = quotedFromTheTrail(trail.trail, result.isAnswered ? parseTrailAnswer(result.text) : undefined)
+  const { struggles, opportunity } = findingsIn(trail.trail, result.isAnswered ? result.text : '')
   const isMissing = struggles === undefined
 
-  return { trail, struggles, failure: isMissing ? failureOf(result) : undefined, isUnreadable: isMissing && result.isAnswered }
+  return { trail, struggles, opportunity, failure: isMissing ? failureOf(result) : undefined, isUnreadable: isMissing && result.isAnswered }
 }
 
 const causeOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -167,26 +187,34 @@ const collectTrails = async (reader: StruggleReader, projectFolders: readonly st
   return { ...collected, trails: collected.trails.slice(0, MOST_SESSIONS_READ) }
 }
 
-type AnsweredSession = SessionStruggles & { trail: string }
+type AnsweredSession = SessionStruggles & { trail: string; opportunity?: Opportunity }
 
 type Readings = { answered: AnsweredSession[]; replies: TrailReply[]; remembered: number; unreadable: HashedTrail[] }
 
 const hashedTrailOf = (trail: Trail, cache: StruggleCache): HashedTrail => {
   const hash = trailHash(trail.text)
 
-  return { trail, hash, recalled: rememberedStruggles(cache, trail.session, hash), isKnownUnreadable: isRememberedAsUnreadable(cache, trail.session, hash) }
+  return { trail, hash, recalled: rememberedReading(cache, trail.session, hash), isKnownUnreadable: isRememberedAsUnreadable(cache, trail.session, hash) }
 }
 
 const isToBeRead = (trail: HashedTrail): boolean => trail.recalled === undefined && !trail.isKnownUnreadable
 
-const answeredSession = (trail: HashedTrail, struggles: Struggle[] | undefined): AnsweredSession[] =>
-  struggles === undefined ? [] : [{ session: trail.trail.session, trail: trail.hash, struggles }]
+const answeredSession = (trail: HashedTrail, struggles: Struggle[] | undefined, opportunity?: Opportunity): AnsweredSession[] =>
+  struggles === undefined ? [] : [{ session: trail.trail.session, trail: trail.hash, struggles, opportunity }]
+
+const recalledSession = (trail: HashedTrail): AnsweredSession[] => {
+  const reading = trail.recalled
+  if (reading === undefined) return []
+  const opportunity = reading.opportunity && opportunityFromTrail(reading.opportunity, jsonObjectIn(trail.trail.text))
+
+  return answeredSession(trail, reading.struggles, opportunity)
+}
 
 const readOrRecall = async (reader: StruggleReader, trails: readonly Trail[], cache: StruggleCache, spent: Spent): Promise<Readings> => {
   const hashed = trails.map(trail => hashedTrailOf(trail, cache))
-  const remembered = hashed.flatMap(trail => answeredSession(trail, trail.recalled))
+  const remembered = hashed.flatMap(recalledSession)
   const replies = await readInBatches(reader, hashed.filter(isToBeRead), spent)
-  const fresh = replies.flatMap(reply => answeredSession(reply.trail, reply.struggles))
+  const fresh = replies.flatMap(reply => answeredSession(reply.trail, reply.struggles, reply.opportunity))
   const unreadable = [...hashed.filter(trail => trail.isKnownUnreadable), ...replies.filter(reply => reply.isUnreadable).map(reply => reply.trail)]
 
   return { answered: [...remembered, ...fresh], replies, remembered: remembered.length, unreadable }
@@ -228,16 +256,31 @@ const keep = async (reader: StruggleReader, cache: StruggleCache): Promise<void>
   await reader.writeCache(cache).catch(() => undefined)
 }
 
-const readingOf = (trails: ProjectTrails, readings: Readings, observed: Record<string, Struggle[]>, themes: Theme[], spent: Spent): StruggleReading => ({
+type OpportunityFields = Pick<StruggleReading, 'opportunities' | 'opportunitiesAnsweredBefore'>
+
+const foundOpportunities = (answered: readonly AnsweredSession[], answeredBefore: ReadonlySet<string>): OpportunityFields => {
+  const found = answered.flatMap(({ session, opportunity }) => (opportunity ? [{ session, ...opportunity }] : []))
+  const forTheRound = opportunitiesForARound(found, answeredBefore)
+
+  return {
+    ...(forTheRound.offered.length > 0 ? { opportunities: forTheRound.offered } : {}),
+    ...(forTheRound.answeredBefore > 0 ? { opportunitiesAnsweredBefore: forTheRound.answeredBefore } : {}),
+  }
+}
+
+type WhatWasRead = { trails: ProjectTrails; readings: Readings; observed: Record<string, Struggle[]>; answeredBefore: ReadonlySet<string> }
+
+const readingOf = ({ trails, readings, observed, answeredBefore }: WhatWasRead, themes: Theme[], spent: Spent): StruggleReading => ({
   model: READING_MODEL,
   sessionsInWindow: trails.sessionsLookedAt,
   sessionsWithTrail: trails.trails.length,
   observationsAdded: observedCount(observed),
   readNow: readings.replies.length,
   remembered: readings.remembered,
-  hadNothing: readings.answered.filter(reading => reading.struggles.length === 0).length,
+  hadNothing: readings.answered.filter(reading => reading.struggles.length === 0 && !reading.opportunity).length,
   noAnswer: readings.replies.filter(reply => reply.struggles === undefined && !reply.isUnreadable).length + readings.unreadable.length,
   themes,
+  ...foundOpportunities(readings.answered, answeredBefore),
   spent,
 })
 
@@ -262,8 +305,10 @@ const readTrails = async (reader: StruggleReader, trails: ProjectTrails, observe
   const numbered = numberedStruggles(withObservedStruggles(readings.answered, observed))
   const grouping = await groupStruggles(reader, numbered, cache, spent)
   await keep(reader, keptCache(readings, observed, grouping))
+  // Answers that cannot be read hide nothing: the proposal tool still refuses what the person turned down.
+  const answeredBefore = await reader.answeredFingerprints().catch((): ReadonlySet<string> => new Set())
 
-  return { reading: readingOf(trails, readings, observed, themesOf(numbered, grouping.groups), spent) }
+  return { reading: readingOf({ trails, readings, observed, answeredBefore }, themesOf(numbered, grouping.groups), spent) }
 }
 
 /** The struggles of the folders' recent sessions with what the side reading saw live, joined into themes; anything that stops the reading says why instead. */
@@ -283,8 +328,12 @@ const spentWords = (spent: Spent | undefined): string =>
 export const struggleReadingSkipped = (why: string, spent?: Spent): string =>
   `Struggles not read: ${why}.${spentWords(spent)} Go on with the counts.`
 
+const opportunitiesNote = (reading: StruggleReading): { opportunitiesNote?: string } =>
+  reading.opportunities === undefined ? {} : { opportunitiesNote: OPPORTUNITIES_ARE_QUOTES }
+
+// Themes are printed before opportunities: friction that keeps coming back is read first.
 const readingAsPrinted = (reading: StruggleReading): string =>
-  JSON.stringify({ note: THEMES_ARE_DATA, ...reading, themes: reading.themes.map(themeAsPrinted) }, null, 1)
+  JSON.stringify({ note: THEMES_ARE_DATA, ...opportunitiesNote(reading), ...reading, themes: reading.themes.map(themeAsPrinted) }, null, 1)
 
 export const struggleAnswerText = (answer: StruggleAnswer): string =>
   'skipped' in answer ? struggleReadingSkipped(answer.skipped, answer.spent) : readingAsPrinted(answer.reading)
