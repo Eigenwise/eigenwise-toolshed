@@ -20,7 +20,7 @@ There is no separate quality plugin. The review that runs on finished work check
 
 ## Install
 
-You need Claude Code 2.1.325 or newer, git, and Node on the PATH (Node 22.5 or newer: the Live Rules audit needs it).
+You need Claude Code 2.1.325 or newer (2.1.333 for Live Rules), git, and Node on the PATH.
 
 ```bash
 claude plugin marketplace add Eigenwise/eigenwise-toolshed

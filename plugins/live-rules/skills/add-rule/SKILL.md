@@ -1,11 +1,11 @@
 ---
 name: add-rule
-description: Turn "from now on, when X, do Y" into a rule file or project skill. Use when the user states a standing instruction, convention or guardrail.
+description: Turn "from now on, when X, do Y" into a rule file, prompt rule or project skill. Use when the user states a standing instruction, convention or guardrail.
 ---
 
 # Add a rule
 
-Claude Code loads `.claude/rules/*.md` by itself. You write the file and check it. No hook runs.
+Claude Code loads `.claude/rules/*.md` by itself. You write the file and check it. This plugin's in-process hook adds prompt rules and puts rules back after a compaction.
 
 ## 1. Pick the shape
 
@@ -14,15 +14,16 @@ Infer as much as you can from the request. Ask only for what you cannot tell, an
 | Applies | You write | How it loads |
 | --- | --- | --- |
 | Always | `.claude/rules/<name>.md`, no `paths` | At session start, and again after compaction |
-| Files matching a glob | `.claude/rules/<name>.md` with `paths` | When Claude touches a matching file |
+| Files matching a glob | `.claude/rules/<name>.md` with `paths` | On the first touch of a matching file, and again on the first such touch after a compaction |
 | A directory | `.claude/rules/<name>.md` with `paths: ["<dir>/**"]` | Same |
-| A prompt keyword or a procedure to run on request | `.claude/skills/<name>/SKILL.md` | The description is the trigger. The body loads when it is used |
+| A word or phrase in the prompt ("when I say X") | `.claude/prompt-rules/<name>.md` with a `prompt` list | This plugin's hook adds it to a prompt that has one of the words |
+| A procedure to run on request | `.claude/skills/<name>/SKILL.md` | The description is the trigger. The body loads when it is used |
 
-Rules cannot match words in a prompt. A "when I say X" request is always a skill.
+Claude Code itself never reacts to a word in a prompt. A prompt rule works only where this plugin is installed, unlike a native rule, so say that in your report when you write one. A teammate without the plugin gets nothing from it.
 
-A rule that has to hold through a long session gets no `paths`. A path rule sits in the conversation, so compaction summarises it away and it only comes back when a matching file is touched again. Keep always-loaded rules few and short: they cost context on every turn, and a `CLAUDE.md` past about 200 lines is followed less well.
+After a compaction: the host reloads an always-loaded rule at once, and a path rule on the first matching touch after it. This plugin's hook puts every path and prompt rule that was in front of Claude back right after the compaction, at the next tool result or prompt, without waiting for that touch. So a path rule is fine for something that has to hold through a long session, as long as the plugin is installed. Keep always-loaded rules few and short: they cost context on every turn, and a `CLAUDE.md` past about 200 lines is followed less well.
 
-Project scope is the default. Use `~/.claude/rules/` or `~/.claude/skills/` only when the user says user scope or "everywhere". Say which one you used.
+Project scope is the default. Use `~/.claude/rules/` or `~/.claude/skills/` only when the user says user scope or "everywhere". Say which one you used. Prompt rules are project scope only: the hook does not read a `prompt-rules` folder in the home directory.
 
 If the instruction is a hard check (it must never be skipped), tell the user a rule only advises and a hook or CI check enforces. Write the rule anyway, and say so in one line.
 
@@ -45,6 +46,25 @@ paths:
 
 Always-loaded rule: same, with no frontmatter at all.
 
+Prompt rule, in `.claude/prompt-rules/<name>.md`:
+
+```markdown
+---
+prompt:
+  - release
+  - "cut a release"
+---
+# Releases go through the release script
+
+- Run the release script. Never tag by hand.
+```
+
+Rules for the `prompt` list:
+
+- Each entry is a word or phrase. It matches in any case, on whole words only: `ship` does not fire on "relationship".
+- An entry between slashes is a regular expression, matched in any case: `/\bv\d+\.\d+/`.
+- Pick the words the user actually says. A word that turns up in most prompts brings the rule into all of them.
+
 Skill: frontmatter `name` and a `description` under 200 characters that starts with when to use it ("Use when the user asks to cut a release"). The body is the procedure.
 
 Rules for the `paths` list:
@@ -65,7 +85,9 @@ Run the audit on the file you wrote and show the output:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/audit-rules.mjs" --rules .claude/rules --file .claude/rules/<name>.md --table
 ```
 
-The audit needs Node 22.5 or later. Without it, skip this step and say so. For a user-scope rule use `--rules ~/.claude/rules`. Glob matching is skipped there because no project applies.
+For a prompt rule, pass `--file .claude/prompt-rules/<name>.md` with the same `--rules .claude/rules`: the audit reads the prompt rules beside the rules folder.
+
+The audit needs Node. Without it, skip this step and say so. For a user-scope rule use `--rules ~/.claude/rules`. Glob matching is skipped there because no project applies.
 
 A warning about a glob that matches nothing usually means the path is wrong. Fix it and run again. If the user wants a rule for files that do not exist yet, say so and leave it.
 
@@ -73,4 +95,4 @@ For a skill there is nothing to audit. Check that the description reads as a tri
 
 ## 4. Report
 
-Say in two lines: the file path, and when it loads. A new rule file takes effect in the next session, or when Claude next touches a matching file. Tell the user to commit it if they want the team to have it.
+Say in two lines: the file path, and when it loads. A new rule file takes effect in the next session, or when Claude next touches a matching file. A new prompt rule takes effect from the next prompt. Tell the user to commit it if they want the team to have it, and for a prompt rule that teammates need this plugin installed.

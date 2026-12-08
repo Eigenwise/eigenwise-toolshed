@@ -1,6 +1,6 @@
 ---
 title: Live Rules
-description: Write and check the rules files Claude Code loads by itself, without guessing the format.
+description: Write and check the rules files Claude Code loads by itself, and keep them in front of Claude after a compaction.
 ---
 
 import Terminal from '../../../components/Terminal.astro';
@@ -14,13 +14,14 @@ Claude Code loads markdown files from `.claude/rules/` by itself. That is a simp
 
 - A rule with a wrong file pattern loads for nothing, and nothing tells you.
 - A rule with no pattern loads in every session, and every session pays for it.
-- A rule cannot react to a word in your request. That needs a skill, which is a different file in a different place.
+- A rule cannot react to a word in your request. Claude Code has nothing for that.
+- After a compaction, Claude Code often puts a rule for some files back by itself, but not always. When it does not, the rule is gone until Claude touches one of those files again.
 
 So people write a rule, see no effect, and stop trusting rules.
 
 ## What you get
 
-Two skills. The plugin runs no hook and starts no process, because Claude Code does the loading.
+Two skills and a small hook. Claude Code does most of the loading. The hook fills the gaps it leaves, in process, and starts no process.
 
 | Skill | What it does |
 | --- | --- |
@@ -33,13 +34,27 @@ Two skills. The plugin runs no hook and starts no process, because Claude Code d
 | --- | --- |
 | Always | `.claude/rules/<name>.md` |
 | These files, or this folder | The same file, with a `paths` list so it loads only there |
-| When I mention a word | `.claude/skills/<name>/SKILL.md`, because only a skill can react to words |
+| When I mention a word | `.claude/prompt-rules/<name>.md`, with a `prompt` list of the words |
+| When I ask for a procedure | `.claude/skills/<name>/SKILL.md` |
+
+## What the hook keeps in
+
+Claude Code loads a rule for some files on the first touch of a matching file, and again on the first matching touch after a compaction. After a compaction it often restores the rule file itself, but not always. The hook makes it certain, and adds what Claude Code does not do at all:
+
+- **Right after a compaction**, every rule for some files and every prompt rule that was in front of Claude goes back at the next tool result or prompt, without waiting for a matching file. Each subagent gets the same for its own conversation.
+- **A prompt with a rule's word** brings that prompt rule in, once until the next compaction. `ship` does not fire on "relationship".
+- **A rule edited mid-session** is shown again, once, the next time Claude touches one of its files.
+
+The first touch of a matching file adds nothing, because Claude Code loads the rule then. Rules that always load are Claude Code's too. While nothing is owed, Claude reads nothing extra.
+
+Prompt rules live in your project like any rule, but Claude Code does not read their folder, so they work only where this plugin is installed.
 
 ## What it never does
 
 <div class="never">
 
-- It never loads or enforces a rule itself. Claude Code does that.
+- It never enforces a rule. A rule advises; a check in CI enforces.
+- It never adds a copy of a rule Claude Code is loading at that moment.
 - It never writes into your home folder unless you ask for a rule for all your projects.
 
 </div>
@@ -61,4 +76,4 @@ The last line is the one to watch. It is what every session in this project pays
 
 ## Why rules belong in the project
 
-A rule is a file in your repository. Commit it, and it works for a teammate who never installed this plugin. Plugins cannot ship rules, so nothing here depends on the plugin being present later.
+A rule is a file in your repository. Commit it, and it works for a teammate who never installed this plugin. Plugins cannot ship rules, so a rule in `.claude/rules/` never depends on the plugin being present later. A prompt rule does: without the plugin it is a file nobody reads.

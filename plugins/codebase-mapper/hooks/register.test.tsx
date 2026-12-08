@@ -359,7 +359,20 @@ test('after a refresh with no agent running the line is computed at two main tur
   expect(script.statusLines).toEqual([STALE_LINE, STALE_LINE, STALE_LINE])
 })
 
-const runningScout = (id: string): AgentInfo => ({ id, description: 'read the billing area', type: 'Explore', status: 'running' })
+// The engine lists more about an agent since 2.1.330 (kind, token counts, folder); these tests read none of it.
+const listedAgent = (agent: Pick<AgentInfo, 'id' | 'description' | 'type' | 'status'>): AgentInfo => ({
+  kind: 'local_agent',
+  taskStatus: 'running',
+  label: agent.description,
+  startTime: 0,
+  cwd: '/repo',
+  tokenCount: 0,
+  tokenSamples: [],
+  hasRow: true,
+  ...agent,
+})
+
+const runningScout = (id: string): AgentInfo => listedAgent({ id, description: 'read the billing area', type: 'Explore', status: 'running' })
 
 test('a refresh turn that ends with a scout running: the cards written in the next turn clear the line at its end', async ($, on) => {
   const script = statusScriptAnswering(on, [STALE_OUTPUT, STALE_OUTPUT, FRESH_OUTPUT])

@@ -17,9 +17,6 @@
     "plugins/observability/hooks/config-directory.mjs",
     "plugins/observability/scripts/config-directory.mjs"
   ],
-  "rule-files.mjs": [
-    "plugins/live-rules/scripts/rule-files.mjs"
-  ],
   "command-line.mjs": [
     "plugins/live-rules/scripts/command-line.mjs",
     "plugins/quartermaster/scripts/command-line.mjs"
