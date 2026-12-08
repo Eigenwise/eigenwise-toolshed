@@ -466,10 +466,15 @@ const withReplacedValuesLogged = (working: Working, before: Ticket, after: Ticke
 }
 
 // A ticket read as answered from its log goes back to waiting only when the log says something after the answer.
-const withReaskLogged = (working: Working, before: Ticket, after: Ticket): Ticket =>
+const answerLeftWithNoLogLine = (before: Ticket, after: Ticket): boolean =>
   before.answerSent !== undefined && after.answerSent === undefined && after.log.length === before.log.length
-    ? appendLogLine(after, working.stamp, 'asked again after the answer from the board')
-    : after
+
+const withReaskLogged = (working: Working, before: Ticket, after: Ticket): Ticket => {
+  if (!answerLeftWithNoLogLine(before, after)) return after
+  const line = after.answerTakenAt === undefined ? 'asked again after the answer from the board' : 'took up the answer from the board'
+
+  return appendLogLine(after, working.stamp, line)
+}
 
 // A ticket filed as research and patched into the branch's build work takes the key create would have given it.
 const becameBranchWork = (working: Working, before: Ticket, after: Ticket): boolean =>

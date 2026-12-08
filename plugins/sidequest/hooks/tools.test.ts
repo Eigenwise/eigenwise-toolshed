@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { AgentSpawnInput, On, ToolCallResult } from 'claude-code'
 import { outwardRule, RESULT_CONTRACT } from './brief'
 import { otherBranchLines } from './branch-and-issue'
+import { EFFORT_LEVELS } from './routing'
 import type { EffortLevel } from './routing'
 import { newTicket, serializeTicket } from './tickets'
 import type { Ticket } from './tickets'
@@ -1738,8 +1739,17 @@ type AgentCallArgs = { prompt: string; description: string; subagent_type?: stri
 
 // The engine raises agent.spawn while the Agent tool runs, with the call's id, and the agent's loop asks at the call's
 // effort when it named one.
+const isOptionalEffort = (value: unknown): value is EffortLevel | undefined =>
+  value === undefined || EFFORT_LEVELS.some(level => level === value)
+
+const isOptionalRole = (value: unknown): value is string | undefined => value === undefined || typeof value === 'string'
+
+const isAgentCall = (value: Record<string, unknown>): value is AgentCallArgs =>
+  typeof value.prompt === 'string' && typeof value.description === 'string' && isOptionalRole(value.subagent_type) && isOptionalEffort(value.effort)
+
 const standInForAgentTool = ($: Engine, on: On, callsSeen: AgentCallArgs[]): void => {
   on('tool.call', { tool: 'Agent' }, async (_, e) => {
+    if (!isAgentCall(e)) throw new Error('Unexpected Agent call arguments')
     const { prompt, description, subagent_type, effort } = e
     callsSeen.push({ prompt, description, ...(subagent_type ? { subagent_type } : {}), ...(effort ? { effort } : {}) })
     const subagentType = subagent_type ?? 'general-purpose'
@@ -2233,6 +2243,23 @@ test('a ticket moved out of needs-you after the person answered it on the board 
 
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('status: done')
   expect(logOf(files, 'REPO-1')).not.toContain('taken out of')
+})
+
+test('a ticket the person works with themselves, moved on after their answer, keeps it as taken up and is not asked again', async ($, on) => {
+  const answered = lastWeeksTicket('REPO-1', 'needs-you').replace('mode: afk\n', 'mode: hitl\n').replace('category: build\n', 'category: build\nanswerSent: A. Merge it\n')
+  const files = new Map([[`${TICKETS}/REPO-1.md`, answered]])
+  standInForEngine(on, files)
+  recordingPromptContexts(on)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+
+  await typePrompt($, 'go on')
+  await createTickets($, [{ op: 'move', id: 'REPO-1', status: 'ready' }])
+  const waiting = textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view: 'waiting' }))
+
+  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('answerTakenAt: ')
+  expect(files.get(`${TICKETS}/REPO-1.md`)).not.toContain('answerSent: ')
+  expect(logOf(files, 'REPO-1')).not.toContain('asked again')
+  expect(waiting).toContain('Nothing waits on you')
 })
 
 test('an inbox ticket started in a turn nobody typed is started, logged and named to the person', async ($, on) => {

@@ -9,12 +9,17 @@ export type HumanWrite = { ticket: Ticket; sessionLine?: string }
 
 const SETTLED_STATUSES = ['done', 'parked', 'dropped']
 
-export const isCheckpoint = (ticket: Ticket): boolean => ticket.mode === 'hitl' && ticket.kind === 'review'
+export const isCheckpoint = (ticket: Pick<Ticket, 'mode' | 'kind'>): boolean => ticket.mode === 'hitl' && ticket.kind === 'review'
+
+// The session moved the ticket on with the person's answer: its question is settled until the session asks anew. A
+// checkpoint is the exception: it is the person's to look at until they approve it, whatever they said in between.
+export const isAnswerTakenUp = (ticket: Pick<Ticket, 'answerTakenAt' | 'mode' | 'kind'>): boolean =>
+  ticket.answerTakenAt !== undefined && !isCheckpoint(ticket)
 
 // Asked of one ticket with no board at hand: can the person answer or act on it at all. What the board counts as
 // waiting on them is the narrower rule further down.
 export const waitsOnHuman = (ticket: Ticket): boolean =>
-  ticket.status === 'needs-you' || (ticket.mode === 'hitl' && !SETTLED_STATUSES.includes(ticket.status))
+  ticket.status === 'needs-you' || (ticket.mode === 'hitl' && !SETTLED_STATUSES.includes(ticket.status) && !isAnswerTakenUp(ticket))
 
 // Seen in a real run: the board still said it waited on the person minutes after they sent their answer from it. What
 // they sent is with the session from the send on, until the session moves the ticket or asks again.
@@ -30,6 +35,7 @@ const NOT_PLANNED_YET = 'inbox'
 // themselves is theirs once what it waits for is built; until then it is ordinary work on the board.
 const isTurnOfThePerson = (ticket: Ticket, byId: ReadonlyMap<string, Ticket>): boolean =>
   ticket.mode === 'hitl' &&
+  !isAnswerTakenUp(ticket) &&
   ticket.status !== NOT_PLANNED_YET &&
   !SETTLED_STATUSES.includes(ticket.status) &&
   ticket.blockedBy.every(id => BUILT_STATUSES.includes(byId.get(id)?.status ?? ''))
