@@ -56,7 +56,7 @@ import { cameDueNote, nowWaitingNote, waitingAroundWrite } from './waiting-view'
 import type { WaitingAround } from './waiting-view'
 import { planStopNote, planStopOf } from './plan-stop'
 import { turnPhrase } from './whose-words'
-import { isBuildTicket, THREE_REVIEWS_DUE, threeReviewsDueNote } from './whole-change-reviews'
+import { isBuildTicket, WHOLE_CHANGE_REVIEW_DUE, wholeChangeReviewDueNote } from './whole-change-review'
 import type { TurnWords } from './whose-words'
 
 export const OPERATION_NAMES = ['create', 'story', 'patch', 'move', 'note', 'stop', 'drop'] as const
@@ -605,15 +605,15 @@ const noteTicket = (working: Working, operation: JsonRecord): void => {
   const id = textOr(operation, 'id', '')
   const text = textOr(operation, 'text', '')
   changeTicket(working, id, ticket => appendLogLine(ticket, working.stamp, `note ${text}`), `noted ${id}`)
-  sayOnceThatThreeReviewsAreDue(working, id)
+  sayOnceThatTheWholeChangeReviewIsDue(working, id)
 }
 
-// A review verdict is a note, so a note is where the last build ticket of a story can make the three reviews due.
-const sayOnceThatThreeReviewsAreDue = (working: Working, id: string): void => {
+// A review verdict is a note, so a note is where the last build ticket of a story can make the whole-change review due.
+const sayOnceThatTheWholeChangeReviewIsDue = (working: Working, id: string): void => {
   const noted = working.tickets.get(id)
-  const dueLine = noted === undefined ? '' : threeReviewsDueNote(noted, [...working.tickets.values()], working.config)
+  const dueLine = noted === undefined ? '' : wholeChangeReviewDueNote(noted, [...working.tickets.values()], working.config)
   if (noted === undefined || dueLine === '') return
-  working.tickets.set(id, appendLogLine(noted, working.stamp, THREE_REVIEWS_DUE))
+  working.tickets.set(id, appendLogLine(noted, working.stamp, WHOLE_CHANGE_REVIEW_DUE))
   working.notes.push(dueLine)
 }
 

@@ -31,6 +31,15 @@ import type { JsonRecord } from './tool-input'
 import { checkedSinceLastStart, finishedRunWordsOf, NOTHING_WAS_CHECKED, saysNothingWasChecked, SETTLED_NOTE } from './nothing-checked'
 import { statusWords } from './status-words'
 import { wholeReportWords } from './whole-returns'
+import {
+  isReviewedWithItsStory,
+  NO_REVIEW_WAS_STARTED_SAYING,
+  REVIEWED_WITH_ITS_STORY_FINDING,
+  REVIEWED_WITH_THE_STORY_NOTE,
+  REVIEWED_WITH_THE_STORY_SAYING,
+  WHOLE_CHANGE_REVIEW_DUE,
+  wholeChangeReviewDueNote,
+} from './whole-change-review'
 import { cameDueNote, nowWaitingNote, waitingAroundWrite } from './waiting-view'
 import { reviewRouteOf, waveAnswerText, waveEntryFor } from './wave-entry'
 import type { ReviewRoute } from './wave-entry'
@@ -150,6 +159,7 @@ type StartRequest = {
   briefPath?: string
   keptBriefPath?: string
   reviewRoute: ReviewRoute
+  isReviewedWithItsStory: boolean
   whereBuildsRun: WhereBuildsRunNow
   isInItsOwnWorktree: boolean
 }
@@ -187,9 +197,13 @@ const whereTheRunWorksLogPart = (own: OwnWorktree | undefined, isInItsOwnWorktre
   return isInItsOwnWorktree ? IN_ITS_OWN_WORKTREE_LOG_PART : undefined
 }
 
+// A wave's entry is fixed when it starts, so the finish needs to know the entry said no review.
+const reviewedWithItsStoryLogPart = (request: StartRequest): string | undefined =>
+  request.briefPath !== undefined && request.isReviewedWithItsStory ? `wave entry without a review, ${REVIEWED_WITH_ITS_STORY_FINDING}` : undefined
+
 const startLogLine = (request: StartRequest, held: readonly HeldThing[]): string => {
   const { route, categoryReason } = request.start
-  const parts = [`started ${route.role} ${route.model}/${route.effort}`, route.reason, categoryReason, repeatLogPart(request.repeat), whereTheRunWorksLogPart(request.ownWorktree, request.isInItsOwnWorktree), nobodyAskedLogPart(request), ...alongsidePart(held)]
+  const parts = [`started ${route.role} ${route.model}/${route.effort}`, route.reason, categoryReason, repeatLogPart(request.repeat), whereTheRunWorksLogPart(request.ownWorktree, request.isInItsOwnWorktree), nobodyAskedLogPart(request), reviewedWithItsStoryLogPart(request), ...alongsidePart(held)]
   const routed = parts.filter(part => part !== undefined).join('. ')
 
   return request.delivery ? `${routed}. delivery ${JSON.stringify(oneLine(request.delivery))}` : routed
@@ -207,7 +221,7 @@ const keptBriefNote = (ticket: Ticket, request: StartRequest): string =>
 const answerBodyFor = (ticket: Ticket, call: AgentCall, request: StartRequest): string =>
   request.briefPath === undefined
     ? `${agentCallText(call)}${keptBriefNote(ticket, request)}`
-    : waveAnswerText(waveEntryFor(ticket, request.start.route, call, request.briefPath), request.reviewRoute, ticket.what)
+    : waveAnswerText(waveEntryFor(ticket, request.start.route, call, request.briefPath, request.isReviewedWithItsStory), request.reviewRoute, ticket.what)
 
 const briefFileOf = (ticket: Ticket, route: Route, files: BoardFiles, request: StartRequest, parts: BriefParts): { briefFile?: BriefFile } =>
   request.keptBriefPath === undefined ? {} : { briefFile: { ticketId: ticket.id, text: briefTextFor(ticket, route, files.config, parts) } }
@@ -415,6 +429,7 @@ const startRequestOf = (input: JsonRecord, start: StartRoute, facts: StartFacts,
   briefPath: isForWaveIn(input) ? facts.briefPath : undefined,
   keptBriefPath: facts.briefPath,
   reviewRoute,
+  isReviewedWithItsStory: isReviewedWithItsStory(ticket, files.tickets, files.config),
   whereBuildsRun: whereBuildsRunNow(start.route, whereBuildsRunReading(whereBuildsRunAt(files, facts)), input),
   isInItsOwnWorktree: isInItsOwnWorktree(start.route, files, facts),
 })
@@ -575,6 +590,23 @@ const finishWaitingNote = (finished: Ticket, files: BoardFiles, facts: FinishFac
   return `${nowWaitingNote(waiting, tickets, around)}${cameDueNote(cameDue, tickets, around)}`
 }
 
+type StoryReviewWrite = { ticket: Ticket; saying: string }
+
+// The board writes the skip so a ticket nobody reviewed never reads as reviewed, and landing is not held for a review that
+// no longer happens. The last piece back also makes the story's review due, said once.
+const startedWithoutReviewForItsStory = (ticket: Ticket): boolean =>
+  (ticket.log.map(logTextOf).findLast(text => text.startsWith('started ')) ?? '').includes(REVIEWED_WITH_ITS_STORY_FINDING)
+
+const withStoryReview = (finished: Ticket, files: BoardFiles, stamp: string): StoryReviewWrite => {
+  if (finished.status !== 'review') return { ticket: finished, saying: '' }
+  if (!isReviewedWithItsStory(finished, files.tickets, files.config)) return { ticket: finished, saying: startedWithoutReviewForItsStory(finished) ? NO_REVIEW_WAS_STARTED_SAYING : '' }
+  const skipped = appendLogLine(finished, stamp, `note ${REVIEWED_WITH_THE_STORY_NOTE}`)
+  const dueLine = wholeChangeReviewDueNote(skipped, withChangedTickets(files.tickets, [skipped]), files.config)
+  if (dueLine === '') return { ticket: skipped, saying: REVIEWED_WITH_THE_STORY_SAYING }
+
+  return { ticket: appendLogLine(skipped, stamp, WHOLE_CHANGE_REVIEW_DUE), saying: `${REVIEWED_WITH_THE_STORY_SAYING} ${dueLine}` }
+}
+
 export const finishTicket = (input: JsonRecord, files: BoardFiles, stamp: string, facts: FinishFacts = NO_FINISH_FACTS): TicketToolResult => {
   const ticket = findTicket(files, input)
   if (!ticket) return notOnBoard(input)
@@ -583,12 +615,13 @@ export const finishTicket = (input: JsonRecord, files: BoardFiles, stamp: string
   const status = statusAfter(outcome, ticket)
   const isUnchecked = isUncheckedFinish(fields, ticket, status)
   const lines = finishLogLines(fields, outcome, ticket.log, isUnchecked)
-  const finished = lines.reduce((current, line) => appendLogLine(current, stamp, line), applyTicketPatch(ticket, { status, ...chosenBranchPatch(facts.existingBranch) }, stamp))
+  const finishedRun = lines.reduce((current, line) => appendLogLine(current, stamp, line), applyTicketPatch(ticket, { status, ...chosenBranchPatch(facts.existingBranch) }, stamp))
+  const { ticket: finished, saying: storyReviewSaying } = withStoryReview(finishedRun, files, stamp)
   const waitingNote = finishWaitingNote(finished, files, facts, stamp)
   const sameFiles = sameFilesNotice(ticket, facts.overlaps, files.tickets, facts.saidPairs)
   const uncheckedNote = isUnchecked ? UNCHECKED_NOTE : ''
   const runNotes = `${uncheckedNote}${leftOpenNote(finished)}${wholeReportNote(finished, files.folderRead)}`
-  const notes = `${outcomeNote(fields.outcome, outcome)}${resultNote(fields)}${ignoredFieldsNote(input, FINISH_FIELDS)}${verifyNote(ticket, status, files)}${runNotes}${waitingNote}${noticeOnItsOwnLine(sameFiles)}`
+  const notes = `${outcomeNote(fields.outcome, outcome)}${resultNote(fields)}${ignoredFieldsNote(input, FINISH_FIELDS)}${verifyNote(ticket, status, files)}${runNotes}${storyReviewSaying}${waitingNote}${noticeOnItsOwnLine(sameFiles)}`
 
   return {
     answer: { text: finishAnswer(ticket, status, stamp, notes) },

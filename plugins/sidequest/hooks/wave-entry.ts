@@ -22,7 +22,7 @@ type EntryTicket = { id: string; title: string; category: string }
 
 const isOutsideCode = (route: Route): boolean => route.role === 'outside-code-reviewer'
 
-export const waveEntryFor = (ticket: EntryTicket, route: Route, call: RoutedAgent, briefFile: string): WaveEntry => ({
+export const waveEntryFor = (ticket: EntryTicket, route: Route, call: RoutedAgent, briefFile: string, isReviewedWithItsStory: boolean): WaveEntry => ({
   id: ticket.id,
   title: ticket.title,
   briefFile,
@@ -30,7 +30,7 @@ export const waveEntryFor = (ticket: EntryTicket, route: Route, call: RoutedAgen
   ...(call.model === undefined ? {} : { model: call.model }),
   ...(call.effort === undefined ? {} : { effort: call.effort }),
   worktree: call.isolation === 'worktree',
-  review: ticket.category !== 'quick' && !isOutsideCode(route),
+  review: ticket.category !== 'quick' && !isOutsideCode(route) && !isReviewedWithItsStory,
 })
 
 export const reviewRouteOf = (route: Route | undefined): ReviewRoute => ({

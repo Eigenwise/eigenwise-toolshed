@@ -61,3 +61,7 @@ The same area explored from scratch, the same lookups repeated. Heavy `webSearch
 ## 5. Friction
 
 Repeated denials on one safe pattern, corrections clustering on one theme, errors concentrated in one tool, hook errors. Each has a cheap fix, and each only gets back to par. A denial is a deny rule, a hook, a mode that does not ask or the classifier, never the person granting anything: draft an allow rule only from approvals the history shows, as the `outfit` skill says. A command approved at the prompt in 3 separate sessions is a candidate named `approved <program> <hash>`, never the command: ask which command it is before proposing anything. `user-rejected` means the person does not want the action: that is a rule about not doing it. A `permission-rule` label is a host-reported policy block, not proof of which rule or hook made it.
+
+## Where an existing cover would be
+
+`.claude/skills/`, `.claude/rules/`, `CLAUDE.md`, `package.json` scripts or `Makefile`, installed plugins, `.claude/quartermaster/changes/`.
