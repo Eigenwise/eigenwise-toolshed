@@ -23,14 +23,14 @@ const round = (blocked: number, corrections: number, hasRoundOnRecord = true, th
 
 test('the row leads with what got in the way and the candidate, in plain words', () => {
   expect(roundRowSentence(round(4, 3, true, [{ about: 'typed', count: 14 }]))).toBe(
-    'Since the last round: 4 blocked commands, 3 corrections, and one command you typed by hand 14 times.',
+    'Since the last round: 4 recorded tool-denial events, 3 prompts matching a correction pattern, and one command you typed by hand 14 times.',
   )
 })
 
 test('one of a kind is said in the singular, and a kind at zero is left out', () => {
-  expect(roundRowSentence(round(1, 0))).toBe('Since the last round: 1 blocked command.')
-  expect(roundRowSentence(round(0, 1))).toBe('Since the last round: 1 correction.')
-  expect(roundRowSentence(round(1, 1))).toBe('Since the last round: 1 blocked command and 1 correction.')
+  expect(roundRowSentence(round(1, 0))).toBe('Since the last round: 1 recorded tool-denial event.')
+  expect(roundRowSentence(round(0, 1))).toBe('Since the last round: 1 prompt matching a correction pattern.')
+  expect(roundRowSentence(round(1, 1))).toBe('Since the last round: 1 recorded tool-denial event and 1 prompt matching a correction pattern.')
 })
 
 test('a candidate alone is the whole row, and several of a kind are counted', () => {
@@ -41,7 +41,7 @@ test('a candidate alone is the whole row, and several of a kind are counted', ()
 })
 
 test('with no round before, the row says none has run yet', () => {
-  expect(roundRowSentence(round(1, 0, false))).toBe('No round has run here yet. In the last 30 days: 1 blocked command.')
+  expect(roundRowSentence(round(1, 0, false))).toBe('No round has run here yet. In the last 30 days: 1 recorded tool-denial event.')
 })
 
 test('an offer an older build published, with nothing named, still says how many sessions', () => {
@@ -51,12 +51,15 @@ test('an offer an older build published, with nothing named, still says how many
 test("what the trails showed leads the row and the toast in the plugin's words, and the line names only its kind and count", () => {
   const seen = { ...round(4, 0), seen: { kind: 'library-or-framework' as const, sessions: 3, what: 'the props syntax of the component framework' } }
 
-  expect(roundRowSentence(seen)).toBe(`3 sessions struggled with the same thing, in the small model's words: "the props syntax of the component framework". Since the last round: 4 blocked commands.`)
-  expect(roundToast(seen)).toContain(`time for an improvement round. 3 sessions struggled with the same thing, in the small model's words: "the props syntax`)
+  expect(roundRowSentence(seen)).toBe(`The small model flagged a possible issue in 3 sessions: "the props syntax of the component framework". Sources: .claude/quartermaster/private/round-reading.json. Project activity since the last round: 4 recorded tool-denial events.`)
+  expect(roundToast(seen)).toContain(`time for an improvement round. The small model flagged a possible issue in 3 sessions: "the props syntax`)
   const line = offerLine({ round: seen, reviews: [] })
   expect(line).toContain(
-    'something to work on: a reading of the session trails found a struggle worth a round, about how a library or framework is meant to be used, in 3 sessions; and 4 blocked commands since the last round, over 30 sessions worked in',
+    'something to work on: the small model cited excerpts for a possible issue about how a library or framework is meant to be used, in 3 sessions since the last round, over 30 sessions worked in',
   )
+  expect(line).not.toContain('tool-denial')
+  const withPatterns = offerLine({round: {...seen, inTheWay: {blocked: 4, corrections: 6}}, reviews: []})
+  expect(withPatterns).toBe(line)
   expect(line).not.toContain('props syntax')
 })
 
@@ -64,10 +67,10 @@ test('with no plain phrase from the model, the row names the kind in fixed words
   const seenAlone = { ...round(0, 0), seen: { kind: 'tooling' as const, sessions: 1 } }
 
   expect(roundRowSentence(seenAlone)).toBe(
-    '1 session kept struggling with the same thing: tooling: a permission, a hook, a guard or a command. Since the last round: 30 sessions you worked in.',
+    'The small model flagged a possible issue in 1 session. The category is tooling: a permission, a hook, a guard or a command. Sources: .claude/quartermaster/private/round-reading.json. Project activity since the last round: 30 sessions you worked in.',
   )
   expect(offerLine({ round: seenAlone, reviews: [] })).toContain(
-    'something to work on: a reading of the session trails found a struggle worth a round, about tooling: a permission, a hook, a guard or a command, in 1 session since the last round, over 30 sessions worked in',
+    'something to work on: the small model cited excerpts for a possible issue about tooling: a permission, a hook, a guard or a command, in 1 session since the last round, over 30 sessions worked in',
   )
 })
 

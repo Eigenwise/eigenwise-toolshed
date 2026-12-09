@@ -11,7 +11,7 @@ import type { FileSystem, SessionDayTurns, WrittenDayFiles } from './store'
 import { TurnBuffer } from './sensing'
 import { draftDueProposal } from './drafting'
 import { observedFindingOf } from './observed-friction'
-import { readObservations, sessionKeyOf } from './observations'
+import { readObservations } from './observations'
 import type { Observation } from './observations'
 import { hasWaitingProposal, proposalToName } from './proposal-notice'
 import type { ProposalNotice } from './proposal-notice'
@@ -225,7 +225,7 @@ export class SessionMemory {
   }
 
   private observedNow(now: number, lastRoundAt: string | undefined): Pick<RoundSources, 'observed'> {
-    const observed = observedFindingOf(this.observations, sessionKeyOf(this.conversation), now, lastRoundAt)
+    const observed = observedFindingOf(this.observations, this.conversation, now, lastRoundAt)
 
     return observed === undefined ? {} : { observed }
   }

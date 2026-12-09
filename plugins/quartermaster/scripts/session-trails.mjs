@@ -8,6 +8,7 @@ import { createReadStream, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { trailSessionId } from '../hooks/trail-session-id.mjs';
 import { sessionsWithCopies } from './mine-copies.mjs';
 import { boundByOf, configDirectory, parseArguments, parseRecord, projectSlug, selectTranscripts, transcriptDirectories, windowOf } from './mine.mjs';
 import { boundOutput, boundTrail } from './trail-bound.mjs';
@@ -130,7 +131,7 @@ function trailOf(session, privateNames) {
   const conversation = conversationOf(session, privateNames);
   const clip = (limit) => (text) => trailClip(text ?? '', limit, privateNames);
   return boundTrail({
-    session: session.sessionId.slice(0, 8),
+    session: trailSessionId(session.sessionId),
     started: minuteOf(session.firstMs),
     minutes: minutesBetween(session.firstMs, session.lastMs),
     subAgents: session.places.filter((place) => !place.isMain).length,

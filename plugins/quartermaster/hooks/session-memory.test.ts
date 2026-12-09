@@ -159,7 +159,7 @@ const sessionDayFile = (session: string, person: boolean): Record<string, string
   [`${HOME_EVENTS}/${SESSION_TURN_DAY}.${session}.jsonl`]: [
     { kind: 'turn', at: `${SESSION_TURN_DAY}T09:00:00.000Z`, durationMs: 1, toolCount: 1, person },
     { kind: 'turn', at: `${SESSION_TURN_DAY}T09:05:00.000Z`, durationMs: 1, toolCount: 1, person },
-    ...Array.from({ length: 2 }, () => ({ kind: 'denial', at: `${SESSION_TURN_DAY}T09:06:00.000Z`, tool: 'Bash', target: 'gh pr' })),
+    ...Array.from({ length: 2 }, () => ({ kind: 'correction', at: `${SESSION_TURN_DAY}T09:06:00.000Z`, theme: 'scope' })),
   ].map(event => `${JSON.stringify(event)}
 `).join(''),
 })
@@ -191,33 +191,37 @@ test('opening a review leaves both changes due; answering one settles only that 
   forgetStoredProposals()
 })
 
-const dueRoundOf = async (persons: readonly boolean[]) => {
+const roundAfterSessions = async (persons: readonly boolean[]) => {
   const { files } = listingDisk(sessionsOnDisk(persons))
   const memory = new SessionMemory(files, '/repo', HOME_EVENTS, [], 'now')
   await memory.load(NOW)
 
-  return (await memory.offerInSight(NOW, { latersInARow: 0 }, `${HOME_EVENTS}/impressions.jsonl`)).round
+  return memory.roundInSight(NOW, { latersInARow: 0 }, `${HOME_EVENTS}/impressions.jsonl`)
 }
 
-test('sessions nobody typed in make no round due, however many turns and denials they had', async () => {
-  expect(await dueRoundOf([false, false, false, false])).toBeUndefined()
+test('sessions nobody typed in make no round due, however many turns and corrections they had', async () => {
+  const { evidence, offer } = await roundAfterSessions([false, false, false, false])
+  expect(evidence).toMatchObject({ sessions: 0, friction: 0 })
+  expect(offer.round).toBeUndefined()
 })
 
-test('sessions the person typed in make a round due, and a quiet one among them adds nothing', async () => {
-  expect(await dueRoundOf([true, true, true, true, false])).toMatchObject({ sessions: 4, friction: 8 })
+test('only sessions the person typed in contribute to the correction count and the count alone offers nothing', async () => {
+  const { evidence, offer } = await roundAfterSessions([true, true, true, true, false])
+  expect(evidence).toMatchObject({ sessions: 4, friction: 8 })
+  expect(offer.round).toBeUndefined()
 })
 
 test('the friction of a session counts from the turn the person first typed in, the earlier friction with it', async () => {
   const memory = new SessionMemory(listingDisk(sessionsOnDisk([true, true, true])).files, '/repo', HOME_EVENTS, [], 'now')
   await memory.load(NOW)
-  const denial = (): SensedEvent => ({ kind: 'denial', at: '2026-11-16T09:00:00.000Z', tool: 'Bash', target: 'gh pr' })
+  const correction = (): SensedEvent => ({ kind: 'correction', at: '2026-11-16T09:00:00.000Z', theme: 'scope' })
   const turn = (person: boolean): SensedEvent => ({ kind: 'turn', at: '2026-11-16T09:01:00.000Z', durationMs: 1, toolCount: 0, person })
-  const dueRound = async () => (await memory.offerInSight(NOW, { latersInARow: 0 }, `${HOME_EVENTS}/impressions.jsonl`)).round
+  const evidence = async () => (await memory.roundInSight(NOW, { latersInARow: 0 }, `${HOME_EVENTS}/impressions.jsonl`)).evidence
 
-  await memory.flush([...Array.from({ length: 6 }, denial), turn(false)], NOW)
-  const beforePerson = await dueRound()
+  await memory.flush([...Array.from({ length: 6 }, correction), turn(false)], NOW)
+  const beforePerson = await evidence()
   await memory.flush([turn(true)], NOW)
 
-  expect(beforePerson).toBeUndefined()
-  expect((await dueRound())?.friction).toBe(12)
+  expect(beforePerson).toMatchObject({ sessions: 3, friction: 6 })
+  expect(await evidence()).toMatchObject({ sessions: 4, friction: 12 })
 })

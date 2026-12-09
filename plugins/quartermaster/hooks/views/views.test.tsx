@@ -733,14 +733,19 @@ const turnLines = (day: string, count: number): string =>
 const correctionLines = (day: string, count: number): string =>
   Array.from({ length: count }, () => `${JSON.stringify({ kind: 'correction', at: `${day}T09:00:00.000Z`, theme: 'scope' })}\n`).join('')
 
-/** Five sessions a person worked in and six corrections: a round is due, and nothing is noticed. */
+/** Five worked sessions and a saved finding make a round due with no candidate in the inbox. */
 const seedDueRound = (files: Map<string, string>): void => {
   for (let session = 0; session < 5; session++) sessionFile(files, `2026-11-1${session}`, `w${session}`, turnLines(`2026-11-1${session}`, 2))
   sessionFile(files, '2026-11-14', 'stopped', turnLines('2026-11-14', 1) + correctionLines('2026-11-14', 6))
+  const at = '2026-11-14T09:00:00.000Z'
+  files.set(`${QUARTERMASTER_FOLDER}/private/round-reading.json`, JSON.stringify({
+    readAt: at, foundAt: at, finding: { kind: 'test-or-check', what: 'the export check' },
+    sources: [{ session: 'w4', at, source: 'error', quote: 'Expected eight export rows but received seven.' }],
+  }))
 }
 
 const ROUND_RECORD = `${QUARTERMASTER_FOLDER}/round.json`
-const ROUND_SENTENCE = 'No round has run here yet. In the last 30 days: 6 corrections.'
+const ROUND_SENTENCE = 'The small model flagged a possible issue in 1 session: "the export check". Sources: .claude/quartermaster/private/round-reading.json. Project activity in the last 30 days: 6 prompts matching a correction pattern.'
 const ROUND_EXPLAINED =
   'Quartermaster reads what your recent sessions were for and proposes changes to your setup, one at a time. Nothing changes without your yes.'
 const PAUSE_ROW = { plugin: 'quartermaster', component: 'Placed', props: { id: 'round-offer', plugin: 'quartermaster' }, surface: 'terminal' } as const
@@ -808,8 +813,8 @@ test('a due round is the one thing shown at a pause: a row with both buttons, on
 
   const row = await $.ui.mount(PAUSE_ROW)
   expect((await row.find({ type: 'Text', text: /^Quartermaster: time/ }))?.text).toBe('Quartermaster: time for an improvement round')
-  expect((await row.find({ type: 'Text', text: /^No round has run here yet/ }))?.text).toBe(
-    'No round has run here yet. In the last 30 days: 6 corrections and one command you typed by hand 14 times.',
+  expect((await row.find({ type: 'Text', text: /^The small model flagged/ }))?.text).toBe(
+    `${ROUND_SENTENCE.slice(0, -1)} and one command you typed by hand 14 times.`,
   )
   expect((await row.find({ key: 'run-round' }))?.text).toBe('Run the round')
   expect((await row.find({ key: 'round-stop-offers' }))?.text).toBe("Don't offer")
@@ -887,6 +892,8 @@ test('/quartermaster in text lists a due round and how to answer it in words', a
       `- ${ROUND_EXPLAINED} ${ROUND_SENTENCE}`,
       '',
       'Answer in this chat: "run the round", "review" or "later".',
+      '',
+      THEMES_ARE_DATA,
     ].join('\n'),
   )
 })

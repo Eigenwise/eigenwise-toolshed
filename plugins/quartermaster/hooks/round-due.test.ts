@@ -9,6 +9,7 @@ import {
   isSilencedByLater,
   laterSilenceEndsOn,
   mayOfferInSession,
+  mayReadTrailsForARound,
   notInTheFuture,
   offerInSight,
   parseRoundRecord,
@@ -31,7 +32,7 @@ const hoursAgo = (hours: number): string => new Date(NOW - hours * HOUR).toISOSt
 const workedSessions = (count: number, turnsEach = 2): SessionTurns =>
   new Map(Array.from({ length: count }, (_, index) => [`s${index}`, Array.from({ length: turnsEach }, () => '2026-11-14T09:00:00.000Z')]))
 
-const frictionEvents = (count: number, kind: 'denial' | 'correction' | 'interrupt' = 'denial'): SensedEvent[] =>
+const frictionEvents = (count: number, kind: 'denial' | 'correction' | 'interrupt' = 'correction'): SensedEvent[] =>
   Array.from({ length: count }, (): SensedEvent => {
     if (kind === 'denial') return { kind, at: '2026-11-14T09:00:00.000Z', tool: 'Bash', target: 'gh pr' }
 
@@ -53,41 +54,44 @@ test('four sessions with nothing in the way are not a reason for a round', () =>
   expect(isDue(workedSessions(30), frictionEvents(5))).toBe(false)
 })
 
-test('six things in the way with one session are not enough to read', () => {
-  expect(isDue(workedSessions(1), frictionEvents(6))).toBe(false)
-  expect(isDue(workedSessions(3), frictionEvents(9))).toBe(false)
+test('a count of correction signals cannot bypass the worked-session floor for a read', () => {
+  for (const sessions of [1, 3]) {
+    const evidence = roundEvidence(frictionEvents(9), workedSessions(sessions), NO_ROUND_YET, NOTHING_TO_WORK_ON)
+    expect(isRoundDue(evidence, NO_ROUND_YET, NOW)).toBe(false)
+    expect(mayReadTrailsForARound(evidence, NO_ROUND_YET, undefined, NOW)).toBe(false)
+  }
 })
 
-test('a candidate with four sessions is due with nothing in the way', () => {
+test('a candidate with four worked sessions is due even without corrections', () => {
   expect(isDue(workedSessions(4), [], NO_ROUND_YET, TYPED_BY_HAND)).toBe(true)
   expect(isDue(workedSessions(3), [], NO_ROUND_YET, TYPED_BY_HAND)).toBe(false)
 })
 
 const STEPPED_IN_TWICE: RoundSources = {
-  thingsToWorkOn: [],
-  proposalDates: [],
+  ...NOTHING_TO_WORK_ON,
   observed: { kind: 'project-conventions', inThisSession: 2, earlierSessions: 0, about: 'The agent writes a new file where the project keeps one module.' },
 }
 
-test('a conversation where the person had to step in is due in a first session, without waiting for four', () => {
+test('two observed interventions make a round due in the first session, even before its turns are counted', () => {
   expect(isDue(workedSessions(1), [], NO_ROUND_YET, STEPPED_IN_TWICE)).toBe(true)
   expect(isDue(workedSessions(0), [], NO_ROUND_YET, STEPPED_IN_TWICE)).toBe(true)
 })
 
-test('what the conversation showed still waits out the rest after a round, and Don\'t offer', () => {
-  const yesterday = new Date(NOW - 24 * 60 * 60 * 1000).toISOString()
-
-  expect(isDue(workedSessions(1), [], { latersInARow: 0, lastRoundAt: yesterday }, STEPPED_IN_TWICE)).toBe(false)
+test("the first-session observation still respects the rest after a round and Don't offer", () => {
+  expect(isDue(workedSessions(1), [], { latersInARow: 0, lastRoundAt: hoursAgo(24) }, STEPPED_IN_TWICE)).toBe(false)
   expect(isDue(workedSessions(1), [], { latersInARow: 0, offersStopped: true }, STEPPED_IN_TWICE)).toBe(false)
 })
 
-test('a session with one turn is not a session someone worked in', () => {
-  expect(isDue(workedSessions(6, 1), [])).toBe(false)
+test('one-turn sessions do not meet the session floor for a candidate', () => {
+  expect(isDue(workedSessions(6, 1), [], NO_ROUND_YET, TYPED_BY_HAND)).toBe(false)
 })
 
-test('six things in the way with the sessions to read are due, counted over denials and corrections', () => {
-  expect(isDue(workedSessions(4), frictionEvents(6))).toBe(true)
-  expect(isDue(workedSessions(4), [...frictionEvents(3), ...frictionEvents(3, 'correction')])).toBe(true)
+test('six prompts matching a correction pattern allow the regular trail read and give no offer on their own', () => {
+  const evidence = roundEvidence(frictionEvents(6), workedSessions(4), NO_ROUND_YET, NOTHING_TO_WORK_ON)
+  expect(isRoundDue(evidence, NO_ROUND_YET, NOW)).toBe(false)
+  expect(mayReadTrailsForARound(evidence, NO_ROUND_YET, undefined, NOW)).toBe(true)
+  expect(isDue(workedSessions(4), frictionEvents(8, 'denial'))).toBe(false)
+  expect(isDue(workedSessions(4), [...frictionEvents(3, 'denial'), ...frictionEvents(3)])).toBe(false)
   expect(isDue(workedSessions(4), frictionEvents(5))).toBe(false)
 })
 
@@ -95,9 +99,9 @@ test('a turn the person interrupted is how they steer, not friction', () => {
   const interrupted = frictionEvents(14, 'interrupt')
 
   expect(isDue(workedSessions(4), interrupted)).toBe(false)
-  expect(roundEvidence([...interrupted, ...frictionEvents(4), ...frictionEvents(3, 'correction')], workedSessions(0), NO_ROUND_YET, TYPED_BY_HAND)).toEqual({
+  expect(roundEvidence([...interrupted, ...frictionEvents(4, 'denial'), ...frictionEvents(3, 'correction')], workedSessions(0), NO_ROUND_YET, TYPED_BY_HAND)).toEqual({
     sessions: 0,
-    friction: 7,
+    friction: 3,
     inTheWay: { blocked: 4, corrections: 3 },
     thingsToWorkOn: [{ about: 'typed', count: 14 }],
     hasRoundOnRecord: false,
@@ -133,29 +137,29 @@ const DAY = 24 * HOUR
 const turnsAfterRound = (count: number, daysAgo: number): SessionTurns =>
   new Map(Array.from({ length: count }, (_, index) => [`s${index}`, [hoursAgo(daysAgo * 24 - 1), hoursAgo(daysAgo * 24 - 1)]]))
 
-const denialsAfterRound = (count: number, daysAgo: number): SensedEvent[] =>
-  Array.from({ length: count }, () => ({ kind: 'denial', at: hoursAgo(daysAgo * 24 - 1), tool: 'Bash', target: 'gh pr' }))
+const correctionsAfterRound = (count: number, daysAgo: number): SensedEvent[] =>
+  Array.from({ length: count }, () => ({ kind: 'correction', at: hoursAgo(daysAgo * 24 - 1), theme: 'scope' }))
 
 const roundDaysAgo = (days: number): RoundRecord => ({ lastRoundAt: hoursAgo(days * 24), latersInARow: 0 })
 
 test('within 3 days of the last round nothing is due, however much piled up since', () => {
-  expect(isDue(turnsAfterRound(4, 2), denialsAfterRound(6, 2), roundDaysAgo(2))).toBe(false)
-  expect(isDue(turnsAfterRound(9, 2), denialsAfterRound(14, 2), roundDaysAgo(2), TYPED_BY_HAND)).toBe(false)
-  expect(isDue(turnsAfterRound(4, 4), denialsAfterRound(6, 4), roundDaysAgo(4), { ...NOTHING_TO_WORK_ON, proposalDates: [hoursAgo(4 * 24 - 1).slice(0, 10)] })).toBe(true)
+  expect(isDue(turnsAfterRound(4, 2), correctionsAfterRound(6, 2), roundDaysAgo(2))).toBe(false)
+  expect(isDue(turnsAfterRound(9, 2), correctionsAfterRound(14, 2), roundDaysAgo(2), TYPED_BY_HAND)).toBe(false)
+  expect(isDue(turnsAfterRound(4, 4), correctionsAfterRound(6, 4), roundDaysAgo(4), { ...TYPED_BY_HAND, proposalDates: [hoursAgo(4 * 24 - 1).slice(0, 10)] })).toBe(true)
 })
 
 test('a round that drafted a proposal makes the next wait 3 days', () => {
-  const drafted = { ...NOTHING_TO_WORK_ON, proposalDates: [hoursAgo(4 * 24).slice(0, 10)] }
+  const drafted = { ...TYPED_BY_HAND, proposalDates: [hoursAgo(4 * 24).slice(0, 10)] }
 
-  expect(isDue(turnsAfterRound(4, 2.9), denialsAfterRound(6, 2.9), roundDaysAgo(2.9), drafted)).toBe(false)
-  expect(isDue(turnsAfterRound(4, 3.1), denialsAfterRound(6, 3.1), roundDaysAgo(3.1), { ...drafted, proposalDates: [hoursAgo(3.1 * 24).slice(0, 10)] })).toBe(true)
+  expect(isDue(turnsAfterRound(4, 2.9), correctionsAfterRound(6, 2.9), roundDaysAgo(2.9), drafted)).toBe(false)
+  expect(isDue(turnsAfterRound(4, 3.1), correctionsAfterRound(6, 3.1), roundDaysAgo(3.1), { ...drafted, proposalDates: [hoursAgo(3.1 * 24).slice(0, 10)] })).toBe(true)
 })
 
 test('a round that drafted nothing makes the next wait 7 days', () => {
-  const beforeTheRound = { ...NOTHING_TO_WORK_ON, proposalDates: ['2026-10-01'] }
+  const beforeTheRound = { ...TYPED_BY_HAND, proposalDates: ['2026-10-01'] }
 
-  expect(isDue(turnsAfterRound(4, 6), denialsAfterRound(6, 6), roundDaysAgo(6), beforeTheRound)).toBe(false)
-  expect(isDue(turnsAfterRound(4, 8), denialsAfterRound(6, 8), roundDaysAgo(8), beforeTheRound)).toBe(true)
+  expect(isDue(turnsAfterRound(4, 6), correctionsAfterRound(6, 6), roundDaysAgo(6), beforeTheRound)).toBe(false)
+  expect(isDue(turnsAfterRound(4, 8), correctionsAfterRound(6, 8), roundDaysAgo(8), beforeTheRound)).toBe(true)
 })
 
 test("after Don't offer nothing is due whatever piles up, a round started keeps it so, and offering again undoes it", () => {
@@ -271,9 +275,9 @@ test('a change awaiting a verdict is due three worked sessions after it landed',
 })
 
 test('nothing is in sight while a Later silences the offer', () => {
-  const sources = { events: frictionEvents(9), turns: workedSessions(9), changes: [], now: NOW, roundSources: NOTHING_TO_WORK_ON }
+  const sources = { events: frictionEvents(9), turns: workedSessions(9), changes: [], now: NOW, roundSources: TYPED_BY_HAND }
 
-  expect(offerInSight({ ...sources, record: NO_ROUND_YET }).round).toEqual({ sessions: 9, friction: 9, inTheWay: { blocked: 9, corrections: 0 }, thingsToWorkOn: [], hasRoundOnRecord: false, draftedSinceLastRound: true })
+  expect(offerInSight({ ...sources, record: NO_ROUND_YET }).round).toEqual({ sessions: 9, friction: 9, inTheWay: { blocked: 0, corrections: 9 }, thingsToWorkOn: TYPED_BY_HAND.thingsToWorkOn, hasRoundOnRecord: false, draftedSinceLastRound: true })
   expect(offerInSight({ ...sources, record: withLater(NO_ROUND_YET, NOW) })).toEqual({ reviews: [] })
 })
 
@@ -287,10 +291,10 @@ test('the record reads back what was written, and a broken file reads as no roun
 })
 
 test('a proposal date that is not a day does not count as the round having drafted something', () => {
-  const malformed = { ...NOTHING_TO_WORK_ON, proposalDates: ['2026-99-99', 'yesterday', ''] }
+  const malformed = { ...TYPED_BY_HAND, proposalDates: ['2026-99-99', 'yesterday', ''] }
 
-  expect(isDue(turnsAfterRound(4, 6), denialsAfterRound(6, 6), roundDaysAgo(6), malformed)).toBe(false)
-  expect(isDue(turnsAfterRound(4, 8), denialsAfterRound(6, 8), roundDaysAgo(8), malformed)).toBe(true)
+  expect(isDue(turnsAfterRound(4, 6), correctionsAfterRound(6, 6), roundDaysAgo(6), malformed)).toBe(false)
+  expect(isDue(turnsAfterRound(4, 8), correctionsAfterRound(6, 8), roundDaysAgo(8), malformed)).toBe(true)
 })
 
 test('a candidate set aside with Later settles nothing for good: it counts again once the wait is over', () => {

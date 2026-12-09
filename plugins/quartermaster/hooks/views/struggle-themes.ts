@@ -5,6 +5,7 @@ import type { Theme } from '../struggle-answers'
 import { groupingHash } from '../struggle-cache'
 import type { StruggleCache } from '../struggle-cache'
 import { STRUGGLE_KIND_WORDS, THEMES_ARE_DATA } from '../struggle-words'
+import { legacyTrailSessionId } from '../trail-session-id.mjs'
 import { proposalInWordsForAModel } from './inbox'
 import type { ProposalCard } from './inbox'
 
@@ -36,19 +37,42 @@ export const keptThemes = (cache: StruggleCache): Theme[] => {
   return themesOf(numbered, numbered.length < 2 ? [] : keptGroups(cache, joiningPrompt(numbered)))
 }
 
-const newestStart = (theme: Theme, sessionStarts: Readonly<Record<string, number>>): number =>
-  Math.max(0, ...theme.sessions.map(session => sessionStarts[session] ?? 0))
+// A cached reading and an insights summary can straddle the switch to full UUIDs. A short id can supply a date
+// in either direction only when it names a single full id across the two files.
+const startsForThemes = (themes: readonly Theme[], sessionStarts: Readonly<Record<string, number>>): Map<string, number> => {
+  const starts = new Map(Object.entries(sessionStarts))
+  const sessions = new Set([...starts.keys(), ...themes.flatMap(theme => theme.sessions)])
+  const byPrefix = new Map<string, string | undefined>()
+  for (const session of sessions) {
+    const prefix = legacyTrailSessionId(session)
+    if (session !== prefix) byPrefix.set(prefix, byPrefix.has(prefix) ? undefined : session)
+  }
+  byPrefix.forEach((session, prefix) => {
+    if (session === undefined) return
+    const [dated, alias] = starts.has(session) ? [session, prefix] : [prefix, session]
+    const start = starts.get(dated)
+    if (start !== undefined && !starts.has(alias)) starts.set(alias, start)
+  })
+
+  return starts
+}
+
+const newestStart = (theme: Theme, starts: ReadonlyMap<string, number>): number =>
+  Math.max(0, ...theme.sessions.map(session => starts.get(session) ?? 0))
 
 const seenInSeveral = (theme: Theme): number => (theme.sessionCount >= 2 ? 1 : 0)
 
 /** Seen in several sessions first, then the most recent, then the most sessions. */
-export const themesInOrder = (themes: readonly Theme[], sessionStarts: Readonly<Record<string, number>>): Theme[] =>
-  [...themes].sort(
+export const themesInOrder = (themes: readonly Theme[], sessionStarts: Readonly<Record<string, number>>): Theme[] => {
+  const starts = startsForThemes(themes, sessionStarts)
+
+  return [...themes].sort(
     (first, second) =>
       seenInSeveral(second) - seenInSeveral(first) ||
-      newestStart(second, sessionStarts) - newestStart(first, sessionStarts) ||
+      newestStart(second, starts) - newestStart(first, starts) ||
       second.sessionCount - first.sessionCount,
   )
+}
 
 // Compared loosely, so a round that drops a comma or changes a capital still names the same theme.
 const looseWords = (text: string): string =>

@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import { daysToRead, nextRoundReading, readTrailsForARound, writeRoundReading } from './round-reading'
+import { daysToRead, nextRoundReading, readRoundReading, readTrailsForARound, writeRoundReading } from './round-reading'
 import type { RoundReader, RoundReading, TrailReadOutcome } from './round-reading'
 import type { FileSystem } from './store'
 import { READING_MODEL } from './struggle-words'
@@ -33,8 +33,11 @@ export async function readSessionTrailsForARound($: EngineInterface, request: Ro
   const startedAt = await $.clock.now()
   const outcome = await readTrailsForARound(roundReaderOf($, request, startedAt), request.lastRoundAt).catch(() => NO_ANSWER)
   const reading = nextRoundReading(request.previous, outcome, startedAt)
-  await writeRoundReading(request.files, request.cwd, reading).catch(() => undefined)
-
-  if ('worth' in outcome && outcome.worth?.isWorthARound === false) request.onQuiet?.()
-  return reading
+  try {
+    await writeRoundReading(request.files, request.cwd, reading)
+    if ('worth' in outcome && outcome.worth?.isWorthARound === false) request.onQuiet?.()
+    return reading
+  } catch {
+    return (await readRoundReading(request.files, request.cwd)) ?? { readAt: reading.readAt, trailsFailed: true }
+  }
 }

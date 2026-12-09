@@ -191,6 +191,20 @@ test('a command refused five times across two sub-agents is one tooling episode'
   assert.equal(episodes[0].code, undefined);
 });
 
+test('distinct session UUIDs survive a shared eight-character prefix while a nonstandard filename stays clipped', async (context) => {
+  const { root, projectPath, transcriptsFolder, environment } = fixture();
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const first = 'aaaabbbb-0000-4000-8000-000000000001';
+  const second = 'aaaabbbb-0000-4000-8000-000000000002';
+  for (const id of [first, second, 'unusual-private-name']) {
+    writeSession(transcriptsFolder, id, withIds(id, [prompt(0, 'Check the export'), prompt(1, 'Please also check the row counts.')]));
+  }
+
+  const output = await sessionTrails(projectPath, environment, NOW);
+  assert.deepEqual(output.trails.map(trail => trail.session).sort(), [first, second, 'unusual-']);
+  assert.equal(JSON.stringify(output).includes('private-name'), false);
+});
+
 test('a resumed session whose transcripts carry the same records gives one trail that counts each failure once', async (context) => {
   const { root, projectPath, transcriptsFolder, environment } = fixture();
   context.after(() => rmSync(root, { recursive: true, force: true }));

@@ -7,7 +7,7 @@ import type { StruggleCache } from './struggle-cache'
 import { THEME_JOINING_SYSTEM } from './struggle-words'
 import type { Observation } from './observations'
 import { observationsOfTheLastDays, observedStrugglesOf, parseTrailsOutput, readStruggles, struggleAnswerText } from './struggles'
-import { keptThemes } from './views/struggle-themes'
+import { keptThemes, themesInOrder } from './views/struggle-themes'
 import type { ProjectTrails, StruggleReader, StruggleReading, Trail } from './struggles'
 
 const USAGE = { input_tokens: 1000, output_tokens: 50, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
@@ -285,6 +285,28 @@ const observation = (session: string, about: string, evidence: string, at = '202
 })
 
 const GUESSED_DATES = 'The agent guesses how the date library formats a week instead of looking it up.'
+const FIRST_UUID = 'aaaabbbb-0000-4000-8000-000000000001'
+const SECOND_UUID = 'aaaabbbb-0000-4000-8000-000000000002'
+
+test('a live observation adds no extra session to the two distinct same-prefix trails in a theme', async () => {
+  const trails = [FIRST_UUID, SECOND_UUID].map(id => conversationTrail(id, HELPER_CORRECTION))
+  const live = [observation(FIRST_UUID, NEW_HELPER, HELPER_CORRECTION)]
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 2, trails } }, conversationReply, live, joinedBySentence)
+
+  const read = await readingOf(reader)
+  expect(read.themes[0]?.sessions).toEqual([FIRST_UUID, SECOND_UUID])
+  expect(read.themes[0]?.sessionCount).toBe(2)
+  expect(Object.keys(reader.cache.readings)).toEqual([FIRST_UUID, SECOND_UUID])
+})
+
+test('old and new session date keys can order each other when the prefix is unique', () => {
+  const themes = (ids: string[]) => ids.map(session => ({ about: session, kind: 'other' as const, weight: 'inferred' as const, sessionCount: 1, sessions: [session], evidence: [] }))
+  const ordered = (ids: string[], starts: Record<string, number>) => themesInOrder(themes(ids), starts).map(theme => theme.about)
+  expect(ordered(['another', FIRST_UUID], { another: 1, aaaabbbb: 2 })).toEqual([FIRST_UUID, 'another'])
+  expect(ordered(['another', 'aaaabbbb'], { another: 1, [FIRST_UUID]: 2 })).toEqual(['aaaabbbb', 'another'])
+  expect(ordered([FIRST_UUID, SECOND_UUID, 'another'], { another: 1, aaaabbbb: 2 })).toEqual(['another', FIRST_UUID, SECOND_UUID])
+  expect(ordered(['aaaabbbb', 'another'], { another: 1, [FIRST_UUID]: 2, [SECOND_UUID]: 3 })).toEqual(['another', 'aaaabbbb'])
+})
 
 test('three sessions with only a conversation and two live observations of another session join into themes with the right session counts', async () => {
   const trails = ['aaaa1111', 'bbbb2222', 'cccc3333'].map(session => conversationTrail(session, HELPER_CORRECTION))
@@ -453,14 +475,17 @@ test('the same technique written with other capitals and punctuation is the same
   expect((await readingOf(reader)).opportunities?.map(one => one.fingerprint)).toEqual([METHOD_FINGERPRINT])
 })
 
-test('an answer recorded under the session, as the first build named an opportunity, still holds for that session only', async () => {
-  const trails = [exchangeTrail('aaaabbbb', [usefulExchange]), exchangeTrail('bbbbcccc', [usefulExchange])]
-  const reader = fakeReader({ '/repo': { sessionsLookedAt: 2, trails } }, () => answered(JSON.stringify({ opportunity: positive })))
+test('a legacy session answer suppresses all matching UUIDs and the full session answer suppresses only its own', async () => {
+  const trails = [FIRST_UUID, SECOND_UUID, 'bbbbcccc', 'bbbbcccc'].map(id => exchangeTrail(id, [usefulExchange]))
+  const reader = fakeReader({ '/repo': { sessionsLookedAt: 4, trails } }, () => answered(JSON.stringify({ opportunity: positive })))
   reader.answeredBefore = new Set(['opportunity:aaaabbbb'])
 
   const read = await readingOf(reader)
   expect(read.opportunities).toEqual([offered('bbbbcccc')])
   expect(read.opportunitiesAnsweredBefore).toBe(1)
+
+  reader.answeredBefore = new Set([`opportunity:${FIRST_UUID}`])
+  expect((await readingOf(reader)).opportunities).toEqual([offered(SECOND_UUID, 'bbbbcccc')])
 })
 
 test('answers that cannot be read leave the opportunity in the round', async () => {

@@ -14,7 +14,7 @@ export const WHAT_WOULD_HELP = ['rule', 'skill', 'docs-lookup', 'permission', 'h
 
 export type WhatWouldHelp = (typeof WHAT_WOULD_HELP)[number]
 
-/** What the side reading saw going badly, every field checked: `about` plain words, `evidence` a plain quote or ''. */
+/** The model's interpretation and the checked words of the person who just spoke. */
 export type BadlyGoing = { sign: ConversationSign; kind: StruggleKind; about: string; wouldHelp: WhatWouldHelp; evidence: string }
 
 export const REPEATABLE_HELP = ['skill', 'script', 'hook', 'plugin'] as const
@@ -37,14 +37,14 @@ const collapsed = (value: unknown): string => (typeof value === 'string' ? value
 
 type QuoteRule = (quote: string) => boolean
 
-// Without a sign it read as going badly or plain words to name what, it is no observation: nothing to count, nothing to show.
+// The model decides whether intervention was needed. Its exact source must be in the person's latest turn.
 const badlyGoingOf = (value: ToolInput, isKeptQuote: QuoteRule): BadlyGoing | undefined => {
   const sign = signOf(value.sign)
   const about = plainSentenceOrNothing(value.about)
-  if (sign === undefined || about === undefined) return undefined
   const quote = collapsed(value.evidence)
-
-  return { sign, kind: struggleKindOf(value.kind), about, wouldHelp: wouldHelpOf(value.wouldHelp), evidence: isKeptQuote(quote) ? plainQuote(quote) : '' }
+  const evidence = isKeptQuote(quote) ? plainQuote(quote) : ''
+  if (sign === undefined || about === undefined || evidence === '') return undefined
+  return { sign, kind: struggleKindOf(value.kind), about, wouldHelp: wouldHelpOf(value.wouldHelp), evidence }
 }
 
 /** A reading as a file kept it, through the same rules as a fresh answer; its quote was checked against the window when it was made. */
@@ -79,7 +79,8 @@ const repeatableFindingOf = (value: ToolInput, isKeptQuote: QuoteRule): Repeatab
 type AnswerReader = (value: ToolInput, personWords: readonly string[]) => ConversationAnswer | undefined
 
 const readBadly: AnswerReader = (value, personWords) => {
-  const reading = badlyGoingOf(value, isInTheWindow(personWords))
+  const turn = personWords.at(-1) ?? ''
+  const reading = badlyGoingOf(value, quote => quote !== '' && turn.includes(quote))
 
   return reading === undefined ? undefined : { going: 'badly', reading }
 }
@@ -96,8 +97,6 @@ const ANSWER_READERS: ReadonlyMap<unknown, AnswerReader> = new Map<unknown, Answ
   ['repeatable', readRepeatable],
 ])
 
-const answerOf = (value: ToolInput, personWords: readonly string[]): ConversationAnswer | undefined => ANSWER_READERS.get(value.going)?.(value, personWords)
-
 /**
  * The small model's answer read strictly: fine, badly with what it saw, repeatable with what it found, or undefined for
  * anything else. A quote is kept only when the person's words in the window hold it, and then made plain.
@@ -105,5 +104,5 @@ const answerOf = (value: ToolInput, personWords: readonly string[]): Conversatio
 export const parseConversationAnswer = (text: string, personWords: readonly string[]): ConversationAnswer | undefined => {
   const value = jsonObjectIn(text)
 
-  return isJsonObject(value) ? answerOf(value, personWords) : undefined
+  return isJsonObject(value) ? ANSWER_READERS.get(value.going)?.(value, personWords) : undefined
 }

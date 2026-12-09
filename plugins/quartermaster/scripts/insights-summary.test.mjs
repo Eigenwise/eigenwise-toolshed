@@ -75,14 +75,22 @@ test('every number the pane draws is the aggregate number, and the heaviest sess
   assert.deepEqual(summary.cost.correctionThemes, [{ name: 'other', count: 4 }, { name: 'scope', count: 5 }]);
 });
 
-test('each session start is kept under the short id the struggles reading names the session by', () => {
+test('each session start is kept under its trail id even when two UUIDs share a prefix', () => {
+  const first = 'a1b2c3d4-0000-4000-8000-000000000001';
+  const second = 'a1b2c3d4-0000-4000-8000-000000000002';
   const sessions = [
-    session({ sessionId: 'a1b2c3d4-0000-4000-8000-000000000001', started: '2026-11-10T09:00:00.000Z' }),
+    session({ sessionId: first, started: '2026-11-10T09:00:00.000Z' }),
+    session({ sessionId: second, started: '2026-11-11T09:00:00.000Z' }),
+    session({ sessionId: 'unusual-private-name', started: '2026-11-12T09:00:00.000Z' }),
     session({ sessionId: 'e5f6a7b8-0000-4000-8000-000000000002', started: null }),
   ];
   const summary = insightsSummary(aggregate({ sessions }), INSTALLED, NOW);
 
-  assert.deepEqual(summary.sessionStarts, { a1b2c3d4: '2026-11-10T09:00:00.000Z' });
+  assert.deepEqual(summary.sessionStarts, {
+    [first]: '2026-11-10T09:00:00.000Z',
+    [second]: '2026-11-11T09:00:00.000Z',
+    'unusual-': '2026-11-12T09:00:00.000Z',
+  });
 });
 
 test('a quote the patterns placed under a theme comes before one they could not place', () => {
