@@ -166,6 +166,10 @@ export const repeatedApprovals = (events: readonly SensedEvent[]): Candidate[] =
     )
 }
 
+/** A denial can count as activity; seeing it, even repeatedly, does not justify drafting a permission change. */
+export const isActionableCandidate = (candidate: Pick<Candidate, 'kind' | 'target'>): boolean =>
+  candidate.kind !== 'permission' || candidate.target.startsWith('approved ')
+
 export const repeatedDenials = (events: readonly SensedEvent[]): Candidate[] =>
   groupByTarget(denialSightings(events))
     .filter(group => group.sightings.length >= REPEATED_DENIALS)

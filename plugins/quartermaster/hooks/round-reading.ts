@@ -1,5 +1,7 @@
 import type { ModelCompleteResult } from 'claude-code'
 
+import { resolveSources, sourcesInTrail, storedSources } from './round-sources'
+import type { RoundSource } from './round-sources'
 import { plainPhraseOrNothing } from './plain-words'
 import { jsonObjectIn, struggleKindOf } from './struggle-answers'
 import type { Struggle } from './struggle-answers'
@@ -18,9 +20,9 @@ import type { ToolInput } from './tool-input'
  * When the trails were last read for a round, whether the trail script failed then, and the last finding worth a round
  * with when it was found: a later no or failure keeps it, so a reading never takes away an offer it made.
  */
-export type RoundReading = { readAt: string; trailsFailed?: true; finding?: TrailFinding; foundAt?: string }
+export type RoundReading = { readAt: string; trailsFailed?: true; finding?: TrailFinding; foundAt?: string; sources?: RoundSource[] }
 
-export type RoundWorth = { isWorthARound: false } | { isWorthARound: true; finding: TrailFinding }
+export type RoundWorth = { isWorthARound: false } | { isWorthARound: true; finding: TrailFinding; sources: RoundSource[] }
 
 /** A failed trail script is told apart from a read that found nothing, so it is tried again sooner. */
 export type TrailReadOutcome = { trailsFailed: true } | { worth: RoundWorth | undefined }
@@ -53,27 +55,20 @@ const parsedJson = (text: string): unknown => {
 
 const isMoment = (value: unknown): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value))
 
-const sessionsOf = (value: unknown, mostSessions: number): number | undefined =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.min(mostSessions, Math.floor(value)) : undefined
-
 const whatOf = (value: unknown): Pick<TrailFinding, 'what'> => {
   const what = plainPhraseOrNothing(value)
 
   return what === undefined ? {} : { what }
 }
 
-/** Only the fields asked for, each checked: a `what` that is not a plain short phrase is dropped and the fixed words stand alone. */
-export const trailFindingOf = (value: unknown, mostSessions: number): TrailFinding | undefined => {
-  if (!isJsonObject(value)) return undefined
-  const sessions = sessionsOf(value.sessions, mostSessions)
+const findingFrom = (value: ToolInput, sources: readonly RoundSource[]): TrailFinding =>
+  ({ kind: struggleKindOf(value.kind), sessions: sources.length, ...whatOf(value.what) })
 
-  return sessions === undefined ? undefined : { kind: struggleKindOf(value.kind), sessions, ...whatOf(value.what) }
-}
+const findingOf = (value: ToolInput): Pick<RoundReading, 'finding' | 'foundAt' | 'sources'> => {
+  const sources = storedSources(value.sources, MOST_SESSIONS_READ)
+  if (sources.length === 0 || !isMoment(value.foundAt) || !isJsonObject(value.finding)) return {}
 
-const findingOf = (value: ToolInput): Pick<RoundReading, 'finding' | 'foundAt'> => {
-  const finding = trailFindingOf(value.finding, MOST_SESSIONS_READ)
-
-  return finding === undefined || !isMoment(value.foundAt) ? {} : { finding, foundAt: value.foundAt }
+  return { finding: findingFrom(value.finding, sources), foundAt: value.foundAt, sources }
 }
 
 const trailsFailedOf = (value: ToolInput): Pick<RoundReading, 'trailsFailed'> => (value.trailsFailed === true ? { trailsFailed: true } : {})
@@ -173,21 +168,21 @@ export const sessionsForTheRead = (trails: readonly Trail[], cache: StruggleCach
   trails.flatMap(trail => sessionForTheRead(trail, cache))
 
 /** The reply as a yes with its checked finding or a no; undefined for anything that is not the JSON asked for. */
-export const parseRoundWorth = (text: string, sessionsRead: number): RoundWorth | undefined => {
+export const parseRoundWorth = (text: string, available: readonly RoundSource[]): RoundWorth | undefined => {
   const value = jsonObjectIn(text)
   if (!isJsonObject(value) || typeof value.worth !== 'boolean') return undefined
   if (!value.worth) return { isWorthARound: false }
-  const finding = trailFindingOf(value, sessionsRead)
+  const sources = resolveSources(value.sources, available)
 
-  return finding === undefined ? undefined : { isWorthARound: true, finding }
+  return sources.length === 0 ? undefined : { isWorthARound: true, finding: findingFrom(value, sources), sources }
 }
 
 const NOT_WORTH_A_ROUND: RoundWorth = { isWorthARound: false }
 
-const askTheModel = async (reader: RoundReader, sessions: readonly SessionForTheRead[]): Promise<RoundWorth | undefined> => {
-  const result = await reader.complete(ROUND_WORTH_SYSTEM, JSON.stringify({ sessions }))
+const askTheModel = async (reader: RoundReader, sessions: readonly SessionForTheRead[], sources: readonly RoundSource[]): Promise<RoundWorth | undefined> => {
+  const result = await reader.complete(ROUND_WORTH_SYSTEM, JSON.stringify({ sessions, sources: sources.map((source, index) => ({ id: index + 1, ...source })) }))
 
-  return result.isAnswered ? parseRoundWorth(result.text, sessions.length) : undefined
+  return result.isAnswered ? parseRoundWorth(result.text, sources) : undefined
 }
 
 const worthOfTheTrails = async (reader: RoundReader, trails: readonly Trail[], lastRoundAt: string | undefined): Promise<RoundWorth | undefined> => {
@@ -195,7 +190,10 @@ const worthOfTheTrails = async (reader: RoundReader, trails: readonly Trail[], l
   if (!isWorthAQuickRead(fresh, lastRoundAt)) return NOT_WORTH_A_ROUND
   const sessions = sessionsForTheRead(fresh, await reader.readCache().catch((): StruggleCache => ({ readings: {} })))
 
-  return sessions.length === 0 ? NOT_WORTH_A_ROUND : askTheModel(reader, sessions)
+  const included = new Set(sessions.map(sitting => sitting.session))
+  const sources = fresh.filter(trail => included.has(trail.session)).flatMap(trail => sourcesInTrail(trail, lastRoundAt))
+
+  return sources.length === 0 ? NOT_WORTH_A_ROUND : askTheModel(reader, sessions, sources)
 }
 
 /** One trail run and at most one model call: a failed script says so, a model that gave no answer is no worth, and a model that throws throws. */
@@ -206,19 +204,16 @@ export const readTrailsForARound = async (reader: RoundReader, lastRoundAt: stri
   return { worth: await worthOfTheTrails(reader, project.trails, lastRoundAt) }
 }
 
-const keptFinding = (previous: RoundReading | undefined): Pick<RoundReading, 'finding' | 'foundAt'> =>
-  previous?.finding === undefined || previous.foundAt === undefined ? {} : { finding: previous.finding, foundAt: previous.foundAt }
+const keptFinding = (previous: RoundReading | undefined): Pick<RoundReading, 'finding' | 'foundAt' | 'sources'> =>
+  previous?.sources?.length ? { finding: previous.finding, foundAt: previous.foundAt, sources: previous.sources } : {}
 
-const foundNow = (outcome: TrailReadOutcome): TrailFinding | undefined =>
-  'worth' in outcome && outcome.worth?.isWorthARound === true ? outcome.worth.finding : undefined
-
-/** A yes is the new finding; a no, no answer or a failed script keep the one before, so an offer it made stays. */
+/** A verified finding survives a later no or timeout until the round starts. Legacy findings have no source receipts. */
 export const nextRoundReading = (previous: RoundReading | undefined, outcome: TrailReadOutcome, now: number): RoundReading => {
   const readAt = new Date(now).toISOString()
-  const finding = foundNow(outcome)
-  const failed: Pick<RoundReading, 'trailsFailed'> = 'trailsFailed' in outcome ? { trailsFailed: true } : {}
+  if ('trailsFailed' in outcome) return { readAt, trailsFailed: true, ...keptFinding(previous) }
+  if (outcome.worth?.isWorthARound !== true) return { readAt, ...keptFinding(previous) }
 
-  return finding === undefined ? { readAt, ...failed, ...keptFinding(previous) } : { readAt, finding, foundAt: readAt }
+  return { readAt, finding: outcome.worth.finding, sources: outcome.worth.sources, foundAt: readAt }
 }
 
 /** At most one reading per load of the plugin: the pause that starts it closes it for the rest of the load. */

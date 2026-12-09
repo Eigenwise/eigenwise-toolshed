@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { RepeatableFinding } from './conversation-answers'
 import { privateNamesOf } from './conversation-masking'
 import type { SessionMemory } from './session-memory'
+import type { ObservationFiles } from './observations'
 import { readTheConversation } from './side-reading'
 import type { ConversationReader } from './side-reading'
 import { readRoundRecord } from './store'
@@ -35,7 +36,13 @@ function conversationReaderOf($: EngineInterface): ConversationReader {
 export async function readTheConversationAside($: EngineInterface, session: SessionMemory, typedPrompt: string): Promise<RepeatableFinding | undefined> {
   const now = await $.clock.now()
   if ((await readRoundRecord(session.files, session.cwd, now)).offersStopped === true) return undefined
-  const request = { files: session.files, cwd: session.cwd, conversation: session.conversation, typedPrompt, now }
+  const files: ObservationFiles = {
+    ...session.files,
+    version: async path => (await $.fs.stat(path)).version,
+    readBytes: path => $.fs.read(path, { as: 'bytes' }),
+    writeAtVersion: async (path, data, version) => (await $.fs.write(path, data, { ifVersion: version })).isSet,
+  }
+  const request = { files, cwd: session.cwd, conversation: session.conversation, typedPrompt, now }
   const seen = await readTheConversation(conversationReaderOf($), request)
   if (seen.observation !== undefined) session.noteObservation(seen.observation)
 

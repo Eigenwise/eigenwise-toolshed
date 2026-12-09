@@ -1,5 +1,6 @@
 import { plainQuote, MOST_QUOTE_CHARACTERS } from './plain-quote'
 import { isJsonObject } from './tool-input'
+import { legacyTrailSessionId } from './trail-session-id.mjs'
 
 /** Both excerpts come from one bounded exchange. The outcome is something the person reported, not an estimate of future benefit. */
 export type Opportunity = { technique: string; outcome: string }
@@ -75,9 +76,12 @@ export const opportunityFingerprint = (technique: string): string => `${OPPORTUN
 const fingerprintOfItsSession = (session: string): string => `${OPPORTUNITY_EVIDENCE}${session}`
 
 const isAnsweredBefore = (found: SessionOpportunity, answered: ReadonlySet<string>): boolean =>
-  answered.has(opportunityFingerprint(found.technique)) || answered.has(fingerprintOfItsSession(found.session))
+  answered.has(opportunityFingerprint(found.technique)) ||
+  answered.has(fingerprintOfItsSession(found.session)) ||
+  answered.has(fingerprintOfItsSession(legacyTrailSessionId(found.session)))
 
 const withSession = (offered: OfferedOpportunity, session: string): OfferedOpportunity => {
+  if (offered.sessions.includes(session)) return offered
   const sessions = [...offered.sessions, session]
 
   return { ...offered, sessions, weight: sessions.length >= SESSIONS_THAT_ATTEST ? 'attested' : 'inferred' }

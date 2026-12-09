@@ -5,6 +5,7 @@
 // Usage: node insights-summary.mjs [project path] [--all-projects] [--days 30] [--sessions 40]
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { trailSessionId } from '../hooks/trail-session-id.mjs';
 import { configDirectory, mine, parseArguments } from './mine.mjs';
 import { maskedClip } from './mine-text.mjs';
 import { pluginWasUsed, skillWasUsed } from './insights-carried.mjs';
@@ -99,14 +100,10 @@ function windowSummary(aggregate) {
   };
 }
 
-// The struggles reading names a session by the first characters of its id, as the trail script prints it, and keeps no
-// day: the pane orders the struggle themes by how recent their sessions are from this.
-const TRAIL_SESSION_LENGTH = 8;
-
 const hasStart = (session) => typeof session.sessionId === 'string' && typeof session.started === 'string';
 
 export function sessionStarts(sessions) {
-  return Object.fromEntries(sessions.filter(hasStart).map((session) => [session.sessionId.slice(0, TRAIL_SESSION_LENGTH), session.started]));
+  return Object.fromEntries(sessions.filter(hasStart).map((session) => [trailSessionId(session.sessionId), session.started]));
 }
 
 /** What the pane draws, from one mining aggregate and what is installed. `installed` holds plugin and skill names. */

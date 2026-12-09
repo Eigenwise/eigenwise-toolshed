@@ -1,4 +1,4 @@
-import { fingerprintOf, isRejectedCandidate, wholeKindFingerprint } from '../detectors'
+import { fingerprintOf, isActionableCandidate, isRejectedCandidate, wholeKindFingerprint } from '../detectors'
 import { isHandledPastItsWindow } from '../proposals'
 import type { Proposal } from '../proposals'
 import { SHOW_IN_HINT } from '../show-in-hint.mjs'
@@ -122,7 +122,7 @@ const KINDS_WITH_A_FIX_TO_OFFER: readonly string[] = ['script', 'permission', 'r
 export const noticedCandidates = (candidates: readonly Candidate[], records: Records): Candidate[] => {
   const settled = new Set([...proposedFingerprints(records), ...records.rejected, ...(records.setAsideForNow ?? [])])
 
-  return candidates.filter(candidate => KINDS_WITH_A_FIX_TO_OFFER.includes(candidate.kind) && !isRejectedCandidate(candidate, settled))
+  return candidates.filter(candidate => KINDS_WITH_A_FIX_TO_OFFER.includes(candidate.kind) && isActionableCandidate(candidate) && !isRejectedCandidate(candidate, settled))
 }
 
 /** A noticed approval's row in the pane: only the drawn pane names the whole command, never the text a model reads. */

@@ -19,29 +19,29 @@ export const WHAT_ROUND_LATER_DOES = `Later: no reminder for a day, longer each 
 export const WHAT_REVIEW_BUTTONS_DO = 'Review checks whether the change helped, so you can keep it, improve it or roll it back.'
 
 const KINDS_IN_THE_WAY: readonly (readonly [keyof InTheWay, string, string])[] = [
-  ['blocked', 'blocked command', 'blocked commands'],
-  ['corrections', 'correction', 'corrections'],
+  ['blocked', 'recorded tool-denial event', 'recorded tool-denial events'],
+  ['corrections', 'prompt matching a correction pattern', 'prompts matching a correction pattern'],
 ]
 
 const kindParts = (inTheWay: InTheWay): string[] =>
   KINDS_IN_THE_WAY.filter(([kind]) => inTheWay[kind] > 0).map(([kind, one, many]) => `${inTheWay[kind]} ${inTheWay[kind] === 1 ? one : many}`)
 
-const ABOUT_ONE: Readonly<Record<ThingToWorkOn['about'], (times: number) => string>> = {
+type ActionableThing = Exclude<ThingToWorkOn['about'], 'blocked'>
+
+const ABOUT_ONE: Readonly<Record<ActionableThing, (times: number) => string>> = {
   typed: times => `one command you typed by hand ${times} times`,
   failed: times => `one failure that came back ${times} times`,
   approved: times => `one command you approved ${times} times`,
-  blocked: times => `one command Claude was blocked on ${times} times`,
 }
 
-const ABOUT_MANY: Readonly<Record<ThingToWorkOn['about'], (kinds: number) => string>> = {
+const ABOUT_MANY: Readonly<Record<ActionableThing, (kinds: number) => string>> = {
   typed: kinds => `${kinds} commands you typed by hand again and again`,
   failed: kinds => `${kinds} failures that keep coming back`,
   approved: kinds => `${kinds} commands you keep approving`,
-  blocked: kinds => `${kinds} commands Claude keeps being blocked on`,
 }
 
 const thingPhrases = (things: readonly ThingToWorkOn[]): string[] =>
-  (['typed', 'failed', 'approved', 'blocked'] as const).flatMap(about => {
+  (['typed', 'failed', 'approved'] as const).flatMap(about => {
     const ofThatKind = things.filter(thing => thing.about === about)
     const [first] = ofThatKind
     if (first === undefined) return []
@@ -63,36 +63,33 @@ export const thingsToWorkOnWords = (round: RoundEvidence): string =>
 const sinceForThePerson = (round: RoundEvidence): string =>
   round.hasRoundOnRecord ? 'Since the last round' : 'No round has run here yet. In the last 30 days'
 
+const projectActivityWindow = (round: RoundEvidence): string =>
+  round.hasRoundOnRecord ? 'Project activity since the last round' : 'Project activity in the last 30 days'
+
 const asSentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
 
-const sessionsThatStruggled = (finding: TrailFinding): string =>
-  finding.sessions === 1 ? '1 session kept struggling with the same thing' : `${finding.sessions} sessions struggled with the same thing`
-
-const inTheModelsWords = (what: string): string => `, in the small model's words: "${what}".`
-
-/**
- * Built by the plugin from the finding's checked fields. The model's phrase is checked again here, whatever a file
- * kept, and shown only as its words in quotes: plain letters can still read as an order, so it is never a bare sentence.
- */
+/** The private receipts identify what was seen. Connecting it into one possible issue is the reader's judgement. */
 export const findingForThePerson = (finding: TrailFinding): string => {
   const what = plainPhraseOrNothing(finding.what)
+  const theme = what === undefined ? `. The category is ${STRUGGLE_KIND_WORDS[finding.kind]}` : `: "${what}"`
 
-  return what === undefined ? asSentence(`${sessionsThatStruggled(finding)}: ${STRUGGLE_KIND_WORDS[finding.kind]}`) : `${sessionsThatStruggled(finding)}${inTheModelsWords(what)}`
+  return `The small model flagged a possible issue in ${counted(finding.sessions, 'session')}${theme}. Sources: .claude/quartermaster/private/round-reading.json.`
 }
 
 const steppedIn = (observed: ObservedFinding): string =>
   observed.inThisSession >= 2
-    ? 'In this conversation you had to step in more than once'
-    : `You had to step in here and in ${counted(observed.earlierSessions, 'earlier session')} about the same kind of thing`
+    ? 'The small model flagged a possible issue in more than one of your turns here'
+    : `The small model flagged a similar issue here and in ${counted(observed.earlierSessions, 'earlier session')}`
 
 /**
- * Fixed words that say the person had to step in, and the side reading's sentence only as its words in quotes, checked
+ * Fixed words that identify a model finding, and the side reading's sentence only as its words in quotes, checked
  * again here whatever the file kept: a sentence that is not plain words gives way to the fixed words for its kind.
  */
 export const observedForThePerson = (observed: ObservedFinding): string => {
   const about = plainSentenceOrNothing(observed.about)
 
-  return about === undefined ? asSentence(`${steppedIn(observed)}: ${STRUGGLE_KIND_WORDS[observed.kind]}`) : `${steppedIn(observed)}, in the small model's words: "${asSentence(about)}"`
+  const description = about === undefined ? asSentence(STRUGGLE_KIND_WORDS[observed.kind]) : `"${asSentence(about)}"`
+  return `${steppedIn(observed)}: ${description} Sources: .claude/quartermaster/private/observations.json.`
 }
 
 const sentenceThen = (sentence: string | undefined): string => (sentence === undefined ? '' : `${sentence} `)
@@ -108,7 +105,9 @@ export const roundRowSentence = (round: RoundEvidence): string => {
   // What the conversation showed can bring the offer in a first session, where a count of sessions would read "0 sessions you worked in".
   if (words === '' && round.observed !== undefined) return seen.trimEnd()
 
-  return `${seen}${sinceForThePerson(round)}: ${words === '' ? `${counted(round.sessions, 'session')} you worked in` : words}.`
+  const scope = round.seen === undefined ? sinceForThePerson(round) : projectActivityWindow(round)
+
+  return `${seen}${scope}: ${words === '' ? `${counted(round.sessions, 'session')} you worked in` : words}.`
 }
 
 const whereSteppedIn = (observed: ObservedFinding): string =>
@@ -117,20 +116,21 @@ const whereSteppedIn = (observed: ObservedFinding): string =>
 const observedForTheModel = (round: RoundEvidence): string[] =>
   round.observed === undefined
     ? []
-    : [`a side reading of the conversation saw the person step in, about ${STRUGGLE_KIND_WORDS[round.observed.kind]}, ${whereSteppedIn(round.observed)}`]
+    : [`the small model cited a passage from the person for a possible issue about ${STRUGGLE_KIND_WORDS[round.observed.kind]}, ${whereSteppedIn(round.observed)}`]
 
 // Trails and conversations hold whatever anyone wrote, so Claude reads fixed words only: the kind and the count, never the model's phrase.
 const seenForTheModel = (round: RoundEvidence): string[] => [
   ...observedForTheModel(round),
   ...(round.seen === undefined
     ? []
-    : [`a reading of the session trails found a struggle worth a round, about ${STRUGGLE_KIND_WORDS[round.seen.kind]}, in ${counted(round.seen.sessions, 'session')}`]),
+    : [`the small model cited excerpts for a possible issue about ${STRUGGLE_KIND_WORDS[round.seen.kind]}, in ${counted(round.seen.sessions, 'session')}`]),
 ]
 
 export const hasAReadingsFinding = (round: RoundEvidence): boolean => round.seen !== undefined || round.observed !== undefined
 
 const countedForTheModel = (round: RoundEvidence): string[] => {
-  const words = thingsToWorkOnWords(round)
+  // The pane can show independent activity totals. Only an actionable signal belongs in Claude's reason for this offer.
+  const words = toldInAList(thingPhrases(round.thingsToWorkOn ?? []))
   if (words === '' && hasAReadingsFinding(round)) return []
 
   return [words === '' ? 'something to work on' : words]

@@ -3,10 +3,9 @@ import type { ModelCompleteResult, ModelUsage, SessionMessage, Timer } from 'cla
 import { parseConversationAnswer } from './conversation-answers'
 import type { ConversationAnswer, RepeatableFinding } from './conversation-answers'
 import { conversationWindow } from './conversation-window'
-import { MOST_OBSERVATIONS, observationsPath, readObservations, serializeObservations, sessionKeyOf } from './observations'
-import type { Observation, Observations } from './observations'
-import { keepPrivateFolderOutOfGit } from './store'
-import type { FileSystem } from './store'
+import { MOST_OBSERVATIONS, observationsPath, parseObservations, writeUpdatedObservations } from './observations'
+import type { Observation, ObservationFiles, Observations } from './observations'
+import { keepPrivateFolderOutOfGit, readIfPresent } from './store'
 import { CONVERSATION_READING_SYSTEM } from './struggle-words'
 
 /** What reading the conversation needs from the host; each part may throw, and a throw means no observation. */
@@ -16,14 +15,14 @@ export type ConversationReader = {
   complete: (system: string, prompt: string) => Promise<ModelCompleteResult>
 }
 
-export type SideReadingRequest = { files: FileSystem; cwd: string; conversation: string; typedPrompt: string; now: number }
+export type SideReadingRequest = { files: ObservationFiles; cwd: string; conversation: string; typedPrompt: string; now: number }
 
 const listed = (observation: Observation | undefined): Observation[] => (observation === undefined ? [] : [observation])
 
 const isTheSameSeenAgain = (earlier: Observation, observation: Observation): boolean =>
-  earlier.session === observation.session && (earlier.about === observation.about || (observation.evidence !== '' && earlier.evidence === observation.evidence))
+  earlier.session === observation.session && earlier.at === observation.at && earlier.evidence === observation.evidence
 
-// The window slides one prompt at a time, so the next reading sees the same correction again: it is one time the person stepped in.
+// Only the latest person turn can now supply a quote. Separate prompts can genuinely repeat the same correction.
 export const newObservationOf = (kept: Observations, observation: Observation | undefined): Observation | undefined =>
   observation !== undefined && kept.observations.some(earlier => isTheSameSeenAgain(earlier, observation)) ? undefined : observation
 
@@ -40,14 +39,15 @@ export const withSideReading = (kept: Observations, usage: ModelUsage, observati
 /** The observation as it was kept: undefined when it repeats one this session already holds. */
 const recordSideReading = async (request: SideReadingRequest, usage: ModelUsage, observation: Observation | undefined): Promise<Observation | undefined> => {
   await keepPrivateFolderOutOfGit(request.files, request.cwd)
-  const kept = await readObservations(request.files, request.cwd)
-  await request.files.write(observationsPath(request.cwd), serializeObservations(withSideReading(kept, usage, observation)))
+  const original = await readIfPresent(request.files, observationsPath(request.cwd))
+  const kept = parseObservations(original)
+  await writeUpdatedObservations(request.files, request.cwd, original, withSideReading(kept, usage, observation))
 
   return newObservationOf(kept, observation)
 }
 
 const observationOf = (answer: ConversationAnswer | undefined, request: SideReadingRequest): Observation | undefined =>
-  answer?.going === 'badly' ? { session: sessionKeyOf(request.conversation), at: new Date(request.now).toISOString(), ...answer.reading } : undefined
+  answer?.going === 'badly' ? { session: request.conversation, at: new Date(request.now).toISOString(), ...answer.reading } : undefined
 
 /** What one reading saw: the conversation going badly, as kept, or something repeatable to look up, never both. */
 export type SideReadingSeen = { observation: Observation | undefined; finding: RepeatableFinding | undefined }
@@ -62,8 +62,8 @@ export async function readTheConversation(reader: ConversationReader, request: S
   const result = await reader.complete(CONVERSATION_READING_SYSTEM, window.text)
   const answer = result.isAnswered ? parseConversationAnswer(result.text, window.personWords) : undefined
   const observation = observationOf(answer, request)
-  // A file that cannot be written still leaves the observation to count in this session.
-  const kept = await recordSideReading(request, result.usage, observation).catch(() => observation)
+  // The offer links to the private observations file, so an unwritten observation cannot support it.
+  const kept = await recordSideReading(request, result.usage, observation).catch(() => undefined)
 
   return { observation: kept, finding: answer?.going === 'repeatable' ? answer.finding : undefined }
 }

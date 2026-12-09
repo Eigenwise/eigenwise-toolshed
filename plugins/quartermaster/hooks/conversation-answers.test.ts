@@ -57,10 +57,16 @@ test('an about with a folder path keeps the last name, and one a little long is 
   )
 })
 
-test('a quote the window does not hold is dropped and the observation stays', () => {
-  const answer = parseConversationAnswer(badly({ evidence: 'you never listen to me' }), WINDOW)
+test('a badly reading needs actual words from the newest person turn', () => {
+  for (const evidence of ['', 'you never listen to me', 'please plan first', '***']) {
+    expect(parseConversationAnswer(badly({ evidence }), ['please plan first', 'I told you to show me a plan. ***'])).toBeUndefined()
+  }
+})
 
-  expect(answer?.going === 'badly' ? answer.reading.evidence : 'not badly').toBe('')
+test('a separately reported problem next to an upheld guard keeps its real words without a phrase list', () => {
+  for (const correction of ['No, keep the guard, but you still broke the build twice.', 'Stop, the rule is correct, but the build is still red.', 'No, use our existing integration folder; I already asked for that.']) {
+    expect(parseConversationAnswer(badly({evidence:correction}), [correction])?.going).toBe('badly')
+  }
 })
 
 const repeatable = (fields: Record<string, unknown>): string =>

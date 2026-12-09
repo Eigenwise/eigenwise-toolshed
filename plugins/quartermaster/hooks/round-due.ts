@@ -1,3 +1,4 @@
+import { isActionableCandidate } from './detectors'
 import type { Candidate } from './detectors'
 import type { SensedEvent } from './events'
 import { isSetAsideForNow } from './impressions'
@@ -8,7 +9,6 @@ import { isJsonObject, numberField, stringField } from './tool-input'
 import type { ToolInput } from './tool-input'
 
 export const SESSIONS_FOR_A_ROUND = 4
-export const FRICTION_FOR_A_ROUND = 6
 export const SESSIONS_BEFORE_A_REVIEW = 3
 // A session with one turn is a question asked in passing; two or more is a session someone worked in.
 const TURNS_IN_A_WORKED_SESSION = 2
@@ -101,17 +101,14 @@ export const notInTheFuture = (record: RoundRecord, now: number): RoundRecord =>
 export const sessionsWorkedInSince = (turns: SessionTurns, since: string | undefined): number =>
   [...turns.values()].filter(times => times.filter(at => isAfter(at, since)).length >= TURNS_IN_A_WORKED_SESSION).length
 
-// An interrupt is how a person steers, and a failing test is work: neither is friction. Mining still reads interrupts.
-const FRICTION_KINDS: readonly string[] = ['denial', 'correction']
-
-/** Permission denials and corrections. */
+// A denied tool can be a policy working as intended. It stays in the activity totals but cannot trigger a round by itself.
 export const frictionSince = (events: readonly SensedEvent[], since: string | undefined): number =>
-  events.filter(event => FRICTION_KINDS.includes(event.kind) && isAfter(event.at, since)).length
+  events.filter(event => event.kind === 'correction' && isAfter(event.at, since)).length
 
 const countOfKindSince = (events: readonly SensedEvent[], kind: string, since: string | undefined): number =>
   events.filter(event => event.kind === kind && isAfter(event.at, since)).length
 
-/** The same friction split by kind, so the offer can say what got in the way. They add up to `friction`. */
+/** Independent recorded event totals. A denial by itself says nothing about whether the boundary was unwanted. */
 export const inTheWaySince = (events: readonly SensedEvent[], since: string | undefined): InTheWay => ({
   blocked: countOfKindSince(events, 'denial', since),
   corrections: countOfKindSince(events, 'correction', since),
@@ -136,7 +133,7 @@ const aboutOf = (candidate: Candidate): ThingToWorkOn['about'] => {
  */
 export const thingsToWorkOn = (candidates: readonly Candidate[], settled: ReadonlySet<string>): ThingToWorkOn[] =>
   candidates
-    .filter(candidate => candidate.kind !== 'retire' && !settled.has(candidate.fingerprint))
+    .filter(candidate => candidate.kind !== 'retire' && isActionableCandidate(candidate) && !settled.has(candidate.fingerprint))
     .map(candidate => ({ about: aboutOf(candidate), count: candidate.count }))
 
 /** What no round can work on yet: answered by a proposal, or set aside with Later until that wait runs out. */
@@ -166,8 +163,9 @@ export const roundEvidence = (events: readonly SensedEvent[], turns: SessionTurn
   ...observedOf(sources),
 })
 
+// A correction-pattern count is activity. The read can establish whether a person actually had to step in.
 const hasSomethingToWorkOn = (evidence: RoundEvidence): boolean =>
-  evidence.friction >= FRICTION_FOR_A_ROUND || (evidence.thingsToWorkOn ?? []).length > 0 || evidence.seen !== undefined || evidence.observed !== undefined
+  (evidence.thingsToWorkOn ?? []).length > 0 || evidence.seen !== undefined || evidence.observed !== undefined
 
 const roundRestHours = (evidence: RoundEvidence): number => (evidence.draftedSinceLastRound === false ? EMPTY_ROUND_REST_HOURS : ROUND_REST_HOURS)
 
