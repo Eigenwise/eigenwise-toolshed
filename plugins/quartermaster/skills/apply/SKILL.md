@@ -37,13 +37,15 @@ Then `operation: update` with `id` and `status: applied`. That also saves what e
 
 ## 4. Run its check
 
-Run the proposal's `expect` check now if it can run now (a command exits 0, a file parses, a rule loads). Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it. A new or changed skill, agent or plugin manifest is always checked with:
+Test the behavior you just changed if it can be checked now. A script entry can be run, a file can be parsed, a rule can load. This is the change's immediate functional check, even when its `expect` measures something else over future sessions. Checking unrelated tooling or just reading back the edit does not test that behavior. Run each command alone and exactly as written: one command per call, with no `cd`, `&&`, `;`, pipe or loop around it. A new or changed skill, agent or plugin manifest is always checked with:
 
 ```sh
 claude plugin validate <plugin or skill folder>
 ```
 
-Fix a validation failure in the file you just wrote. If it still fails, roll back (step 6) and report.
+If you ran the changed behavior, call `operation: record-check` with its `id` and the final `result: passed` or `failed` before reporting or rolling back. This includes a run you called a sanity check: when you add a script entry and then run that script, its exit status is the receipt. An `expect` such as fewer failed runs next week still goes to review. The tool keeps the UTC day and the outcome. By hand, keep the same `apply-check: YYYY-MM-DD passed` or `failed` field in the proposal frontmatter. With no functional check run, leave the field absent.
+
+Fix a validation failure in the file you just wrote. If it still fails, record the failed result when it was the proposal's own check, then roll back (step 6) and report.
 
 Checks that need future sessions (a skill gets invoked, a command stops being typed) belong to the `review` skill. Say roughly when there will be enough sessions to read them.
 

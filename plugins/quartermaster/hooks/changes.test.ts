@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { planRollback } from './changes'
+import { isChangeRecord, planRollback } from './changes'
 import { FIRST_BACKOFF_DAYS, mayOfferNow, nextOffer } from './impressions'
 import type { Impression } from './impressions'
 
@@ -96,4 +96,11 @@ test('an offer is allowed again once the wait is over', async () => {
 
   expect(mayOfferNow('script:npm run', impressions, START + 2 * DAY_MS)).toBe(false)
   expect(mayOfferNow('script:npm run', impressions, START + 3 * DAY_MS)).toBe(true)
+})
+
+test('a change record whose time is not text is no change record, so a number is never read as a year', () => {
+  const record = { id: 'C-0001', proposal: 'P-0001', created: '2026-11-10T08:30:00.000Z', files: [] }
+
+  expect(isChangeRecord(record)).toBe(true)
+  expect(isChangeRecord({ ...record, created: 123 })).toBe(false)
 })

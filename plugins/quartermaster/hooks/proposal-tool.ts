@@ -303,6 +303,16 @@ const rollback = async (input: ToolInput, workspace: Workspace): Promise<ToolAns
   return problem === undefined ? rollBack(proposal, workspace) : refuse(problem)
 }
 
+const recordCheck = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
+  const proposal = await loadProposal(workspace, stringField(input, 'id'))
+  if (typeof proposal === 'string') return refuse(proposal)
+  if (proposal.status !== 'applied') return refuse(`${proposal.id} must be applied before recording its check`)
+  const outcome = stringOr(input, 'result', '')
+  if (!['passed', 'failed'].includes(outcome)) return refuse('record-check needs result passed or failed')
+  if (proposal.applyCheck !== undefined) return answer(`${proposal.id} already has its apply check: ${proposal.applyCheck}.`)
+  return saved(workspace, { ...proposal, applyCheck: `${today(workspace)} ${outcome}` }, 'apply check recorded')
+}
+
 const show = async (id: string, workspace: Workspace): Promise<ToolAnswer> => {
   const proposal = await loadProposal(workspace, id)
 
@@ -354,6 +364,7 @@ const OPERATIONS: Readonly<Record<string, (input: ToolInput, workspace: Workspac
   update,
   decide,
   'record-change': recordChange,
+  'record-check': recordCheck,
   rollback,
   list,
   'round-later': roundLater,

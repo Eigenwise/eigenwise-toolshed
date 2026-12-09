@@ -149,7 +149,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 const quotedTitle = (change: ChangeToReview): string => JSON.stringify(cutTitleForALine(oneLine(change.title)))
 
 export const reviewRowSentence = (change: ChangeToReview): string =>
-  `${change.title} (${change.id}) has had ${SESSIONS_BEFORE_A_REVIEW} sessions since it landed and no verdict yet.`
+  `${change.title} (${change.id}) has had at least ${SESSIONS_BEFORE_A_REVIEW} worked sessions since it landed and no verdict yet.`
 
 /** The pane's sentences for what is due, for where nothing draws the pane. */
 export const dueInWords = (offer: Offer): DueInWords => ({
@@ -167,7 +167,7 @@ const roundPart = (round: RoundEvidence): string =>
   `an improvement round is due in this project because there is something to work on: ${roundCountsForTheModel(round)}, and nothing was analysed yet`
 
 const reviewPart = (reviews: readonly ChangeToReview[]): string =>
-  `a change it applied is ready for a review: ${reviewNames(reviews)}, ${SESSIONS_BEFORE_A_REVIEW} sessions since it landed and no verdict`
+  `a change it applied is ready for a review: ${reviewNames(reviews)}, at least ${SESSIONS_BEFORE_A_REVIEW} worked sessions since it landed and no verdict`
 
 const whenRound = <T>(offer: Offer, value: (round: RoundEvidence) => T): T[] => (offer.round === undefined ? [] : [value(offer.round)])
 

@@ -47,6 +47,7 @@ export type Proposal = {
   body: string
   answered?: string
   reason?: string
+  applyCheck?: string
 }
 
 /**
@@ -170,6 +171,7 @@ export const proposalProblems = (proposal: Proposal): string[] => [
 const answerLines = (proposal: Proposal): string[] => [
   ...(proposal.answered === undefined ? [] : [`answered: ${proposal.answered}`]),
   ...(proposal.reason === undefined ? [] : [`reason: ${proposal.reason.replace(/\s+/g, ' ').trim()}`]),
+  ...(proposal.applyCheck === undefined ? [] : [`apply-check: ${proposal.applyCheck}`]),
 ]
 
 export const serializeProposal = (proposal: Proposal): string =>
@@ -231,9 +233,10 @@ const enumProblems = (frontmatter: Frontmatter): string[] => [
 
 const countFrom = (text: string): number => (text.trim() === '' ? Number.NaN : Number(text))
 
-const answerOn = (frontmatter: Frontmatter): Pick<Proposal, 'answered' | 'reason'> => ({
+const answerOn = (frontmatter: Frontmatter): Pick<Proposal, 'answered' | 'reason' | 'applyCheck'> => ({
   ...(frontmatter.answered === undefined ? {} : { answered: frontmatter.answered }),
   ...(frontmatter.reason === undefined ? {} : { reason: frontmatter.reason }),
+  ...(/^\d{4}-\d{2}-\d{2} (passed|failed)$/.test(frontmatter['apply-check'] ?? '') ? { applyCheck: frontmatter['apply-check'] } : {}),
 })
 
 const proposalFrom = (frontmatter: Frontmatter, body: string): Proposal | undefined => {

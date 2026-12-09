@@ -3,7 +3,7 @@ import { AUTHORITIES, PROPOSAL_KINDS, PROPOSAL_STATUSES } from './proposals'
 export const EVIDENCE_TOOL = {
   name: 'evidence',
   description:
-    'What Quartermaster has noticed in this project over the last 30 days: each candidate with its fingerprint, count and a plain sentence ("ran `npm run` by hand 14 times over 3 days"), the skills that ran and how often, the shell command prefixes run most by hand, the most common tool failures (a shell failure is named after the command that failed; a call the person rejected and exit 1 from grep, rg, diff, test or git diff are not failures; a fix candidate from a shell failure needs the same error of the setup to repeat, such as a command not found, a permission or a missing file, not a failing test, lint or build, and never a command name alone) and the most common permission denials. Counts only, never raw events. Candidates the human rejected are left out. Read it before drafting a proposal. Pass since to count only from a date on, like when a change landed.',
+    'What Quartermaster has noticed in this project over the last 30 days: each candidate with its fingerprint, count and a plain sentence ("ran `npm run` by hand 14 times over 3 days"), the skills that ran and how often, the shell command prefixes run most by hand, the most common tool failures (a shell failure is named after the command that failed; a call the person rejected and exit 1 from grep, rg, diff, test or git diff are not failures; a fix candidate from a shell failure needs the same error of the setup to repeat, such as a command not found, a permission or a missing file, not a failing test, lint or build, and never a command name alone) and the most common permission denials. Counts only, never raw events. Candidates the human rejected are left out. Read it before drafting a proposal. Pass since for counts from when a change landed, including the number of worked sessions and whether the review threshold is met.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -44,7 +44,7 @@ export const PROPOSAL_TOOL = {
     properties: {
       operation: {
         type: 'string',
-        enum: ['create', 'update', 'decide', 'record-change', 'rollback', 'list', 'round-later', 'round-started', 'round-offers', 'show-insights', 'show-in'],
+        enum: ['create', 'update', 'decide', 'record-change', 'record-check', 'rollback', 'list', 'round-later', 'round-started', 'round-offers', 'show-insights', 'show-in'],
         description: 'What to do. Every operation but create, list, round-later, round-started, round-offers, show-insights and show-in needs id.',
       },
       id: {
@@ -81,6 +81,11 @@ export const PROPOSAL_TOOL = {
       body: {
         type: 'string',
         description: 'create or update: markdown with what, why, the exact diff or command, and how to roll it back.',
+      },
+      result: {
+        type: 'string',
+        enum: ['passed', 'failed'],
+        description: 'record-check only: the final outcome of the applied proposal’s own check when it actually ran. Only its UTC day and outcome are retained.',
       },
       status: {
         type: 'string',

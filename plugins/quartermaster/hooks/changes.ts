@@ -128,6 +128,6 @@ const isTouchedFile = (value: unknown): value is TouchedFile =>
 
 export const isChangeRecord = (value: unknown): value is ChangeRecord =>
   isJsonObject(value) &&
-  hasStringFields(value, ['id', 'proposal']) &&
+  hasStringFields(value, ['id', 'proposal', 'created']) &&
   Array.isArray(value.files) &&
   value.files.every(isTouchedFile)

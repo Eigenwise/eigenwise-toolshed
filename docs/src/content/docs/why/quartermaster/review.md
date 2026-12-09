@@ -34,18 +34,21 @@ Each applied change sits on one of four rungs.
 | **exercised** | It was used after it landed. A skill ran. A rule's files were worked on. A permitted command ran with no prompt. |
 | **useful** | Its check moved the right way from the baseline. |
 
-Review records the evidence through **exercised** and marks a change **useful** when you agree to keep it.
+Review records the evidence through **exercised**. With measured improvement and your agreement it marks the change **useful**. You can also keep a change on something you saw yourself. Your decision closes the review and the measured rung stays where the evidence puts it.
 
 ## What you are asked
 
-Only where the evidence says something.
+Since 9 December 2026 the review reads the same worked-session count as the pane. Two main turns must finish after the change in each counted conversation, and a person must have started a turn there. The session that applied it can count. A missing or unreadable landing time falls back to midnight UTC on the proposal's creation day.
+
+The proposal also shows the outcome Claude reported for its own check, and the UTC day, when the check ran at application. An older proposal or one with a check that needs future sessions can have no recorded outcome. A passing check then is separate from evidence of later use.
 
 | What the evidence shows | What review recommends |
 | --- | --- |
 | Used, and the check moved the right way | Keep |
 | Used, and the check is flat or worse | Improve, with one line on what to change. Or roll back. |
-| Never used after enough sessions | A failed trial. It offers the rollback. |
-| Fewer than three sessions since the change | Too early. It is listed as waiting and you are asked nothing. |
+| A reliable measure covered the opportunities and showed zero uses after three worked sessions | It offers rollback. |
+| The available count covers several scripts or misses how the change is used | Later use is unknown. The review stays open for evidence or your explicit decision. |
+| Fewer than three worked sessions since the change | It shows the count and waits. |
 
 Each question is worded so that "yes" accepts the recommendation.
 
