@@ -99,6 +99,107 @@ const runCommand = ($: Engine, agentId?: string) => $.tool.call({ tool: 'Bash', 
 const typePrompt = ($: Engine, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
 const compact = ($: Engine, agentId?: string) => $.session.compact({ trigger: 'auto', messages: SUMMARY_ONLY, ...(agentId === undefined ? {} : { agentId }) })
 
+const NATIVE_API_RULE = `Contents of ${API_RULE_PATH}:\n\n# API\nKeep handlers thin.\n`
+
+test('a native path-rule attachment after a shell read is remembered only for the loop that received it', async ($, on) => {
+  const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE })
+  on('prompt.attachment', (_, e) => ({ text: e.text }))
+  await typePrompt($, 'look around')
+  const attachment = await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text: NATIVE_API_RULE, agentId: 'scout' })
+  expect(attachment.text).toBe(NATIVE_API_RULE)
+  await compact($)
+  await compact($, 'scout')
+  await typePrompt($, 'carry on')
+  expect(project.promptContexts).toEqual([undefined, undefined])
+  expect((await runCommand($, 'scout')).context).toEqual([API_AFTER_COMPACTION])
+  expect((await runCommand($, 'scout')).context).toBe(undefined)
+})
+
+test('a different attachment type, plugin text, a foreign source and paths named only inside a rule are ignored', async ($, on) => {
+  const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE, [ALWAYS_RULE_PATH]: 'Project style.' })
+  on('prompt.attachment', (_, e) => ({ text: e.text }))
+  await typePrompt($, 'look around')
+  await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'plugin', event: 'tool.call' }, text: NATIVE_API_RULE })
+  await $.prompt.attachment({ type: 'file', origin: { kind: 'engine' }, text: NATIVE_API_RULE })
+  for (const text of [NATIVE_API_RULE.replace('/repo/', '/elsewhere/'), `Contents of ${ALWAYS_RULE_PATH}:\n\n${NATIVE_API_RULE}`, NATIVE_API_RULE.replace('/repo/', './')]) {
+    await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text })
+  }
+  await compact($)
+  await typePrompt($, 'carry on')
+  expect(project.promptContexts).toEqual([undefined, undefined])
+})
+
+test('a native scoped rule a downstream hook suppresses does not enter the ledger', async ($, on) => {
+  const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE })
+  on('prompt.attachment', { type: 'nested_memory' }, () => ({ text: null }))
+  await typePrompt($, 'look around')
+  const seen = await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text: NATIVE_API_RULE })
+  expect(seen.text).toBe(null)
+  await compact($)
+  await typePrompt($, 'carry on')
+  expect(project.promptContexts).toEqual([undefined, undefined])
+})
+
+test('a scoped rule that Claude reattaches after compaction needs no second copy from Live Rules', async ($, on) => {
+  const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE })
+  on('prompt.attachment', (_, e) => ({ text: e.text }))
+  await typePrompt($, 'look around')
+  await readFile($, '/repo/src/api/users.ts')
+  await compact($)
+  await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text: NATIVE_API_RULE })
+  await typePrompt($, 'carry on')
+  expect(project.promptContexts).toEqual([undefined, undefined])
+})
+
+test('if Claude restores one of two owed rules, the next prompt carries only the other', async ($, on) => {
+  const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE, [RELEASE_RULE_PATH]: RELEASE_RULE })
+  on('prompt.attachment', (_, e) => ({ text: e.text }))
+  await typePrompt($, 'prepare the release')
+  await readFile($, '/repo/src/api/users.ts')
+  await compact($)
+  await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text: NATIVE_API_RULE })
+  await typePrompt($, 'carry on')
+  expect(project.promptContexts).toEqual([[RELEASE_FOR_PROMPT], [RELEASE_AFTER_COMPACTION]])
+})
+
+test('a newly attached rule includes an external edit once, without an extra changed notice on Read', async ($, on) => {
+  const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE })
+  on('prompt.attachment', (_, e) => ({ text: e.text }))
+  await typePrompt($, 'look around')
+  project.files.set(API_RULE_PATH, API_RULE_EDITED)
+  await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text: NATIVE_API_RULE.replace('thin.', 'thinner.') })
+  await typePrompt($, 'look again')
+  expect((await readFile($, '/repo/src/api/users.ts')).context).toBe(undefined)
+})
+
+test('an attachment whose text was redacted does not cause the raw rule to be restored after compaction', async ($, on) => {
+  const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE })
+  on('prompt.attachment', (_, e) => ({ text: e.text.replace('Keep handlers thin.', '[redacted]') }))
+  await typePrompt($, 'look around')
+  const seen = await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text: NATIVE_API_RULE })
+  expect(seen.text?.includes('[redacted]')).toBe(true)
+  await compact($)
+  await typePrompt($, 'carry on')
+  expect(project.promptContexts).toEqual([undefined, undefined])
+})
+
+test('when recording a native attachment throws, the engine still delivers its original text exactly once', async ($, on) => {
+  let attempts = 0
+  let deliveries = 0
+  on('session.root', () => {
+    attempts++
+    throw new Error('test project root is unavailable')
+  })
+  on('prompt.attachment', (_, e) => {
+    deliveries++
+    return { text: e.text }
+  })
+  const delivered = await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text: NATIVE_API_RULE })
+  expect(attempts).toBe(1)
+  expect(deliveries).toBe(1)
+  expect(delivered.text).toBe(NATIVE_API_RULE)
+})
+
 test('the first touch of a matching file adds nothing: the host loads that rule itself', async ($, on) => {
   standInForEngine(on, { [API_RULE_PATH]: API_RULE })
 

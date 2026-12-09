@@ -2,11 +2,11 @@ import type { EngineInterface, Frozen, PromptSubmitInput, Register, SessionCompa
 
 import { groundAfterToolCall, groundAtPrompt } from './grounding'
 import type { Grounding } from './grounding'
-import { afterCompaction, afterSwap, EMPTY_LEDGER, isOwingRules, isSwapWithinConversation, withPromptUndone } from './ledger'
+import { afterCompaction, afterSwap, EMPTY_LEDGER, isOwingRules, isSwapWithinConversation, withGrounded, withPromptUndone } from './ledger'
 import type { LoopLedger } from './ledger'
 import { isUnreadableIn, loadProjectRules } from './project-rules'
 import type { LoadedRuleFiles, ProjectFiles } from './project-rules'
-import { isRuleFileWrite, projectRelativePath, touchedFilePath } from './touched-file'
+import { attachedRulePath, isRuleFileWrite, projectRelativePath, touchedFilePath } from './touched-file'
 
 type LoadedRules = LoadedRuleFiles & { projectRoot: string }
 
@@ -55,6 +55,14 @@ const touchedByCall = (e: Frozen<ToolCallInput>, result: ToolCallResult): string
 const relativeTouch = (projectRoot: string, touched: string | undefined): string | undefined =>
   touched === undefined ? undefined : projectRelativePath(projectRoot, touched)
 
+const rememberAttachedRule = async ($: EngineInterface, path: string, loop: string): Promise<void> => {
+  // An external editor may have changed the rule since the last prompt. Only changed entries are read again.
+  const loaded = await rulesForToolCall($, true)
+  const file = projectRelativePath(loaded.projectRoot, path)
+  const rule = loaded.rules.find(candidate => candidate.kind === 'paths' && candidate.file === file)
+  if (rule !== undefined) ledgers.set(loop, withGrounded(ledgerOf(loop), [rule]))
+}
+
 const blocksAfterToolCall = async ($: EngineInterface, e: Frozen<ToolCallInput>, result: ToolCallResult): Promise<readonly string[]> => {
   isRuleFileWrittenSinceListing ||= isRuleFileWrite(e)
   const loop = loopOf(e.agentId)
@@ -83,6 +91,17 @@ const withToolContext = (result: ToolCallResult, blocks: readonly string[]): Too
 const replacedConversation = (e: Frozen<SessionCompactInput>, compacted: SessionCompactResult): boolean => e.trigger !== 'precompute' && compacted.skip === undefined
 
 export const register: Register = on => {
+  // Claude itself loads scoped rules for some shell reads. Its own attachment tells us exactly which rule reached
+  // which conversation. Leave this first copy to Claude, even when the action has no structured file argument.
+  on('prompt.attachment', { type: 'nested_memory' }, async ($, e, next) => {
+    const rendered = await next(e)
+    if (e.origin.kind !== 'engine' || rendered.text !== e.text) return rendered
+    const path = attachedRulePath(e.text)
+    if (path !== undefined) await rememberAttachedRule($, path, loopOf(e.agentId))
+
+    return rendered
+  }).catch(($, e, next) => next(e))
+
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     if (result.deny !== undefined) return result

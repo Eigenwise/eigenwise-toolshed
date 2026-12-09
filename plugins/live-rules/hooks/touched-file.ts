@@ -26,6 +26,16 @@ export const isRuleFileWrite = (input: ToolInput): boolean => {
 
 const isAbsolute = (path: string): boolean => path.startsWith('/') || DRIVE_PATH.test(path)
 
+// For native nested_memory attachments the engine renders the rule's absolute path on the first line.
+// Only that heading identifies the source. A quoted path in a rule's body or in shell output cannot select a rule.
+export const attachedRulePath = (text: string): string | undefined => {
+  const heading = /^Contents of ([^\r\n]+):\r?\n/.exec(text)
+  if (heading === null) return undefined
+  const path = forwardSlashes(heading[1] ?? '')
+
+  return isAbsolute(path) && path.includes(`/${RULES_FOLDER}/`) ? path : undefined
+}
+
 // A Windows drive and its folder names ignore case, so C:\Repo and c:\repo are one folder.
 const isInsideFolder = (file: string, folder: string): boolean =>
   DRIVE_PATH.test(folder) ? file.toLowerCase().startsWith(`${folder.toLowerCase()}/`) : file.startsWith(`${folder}/`)

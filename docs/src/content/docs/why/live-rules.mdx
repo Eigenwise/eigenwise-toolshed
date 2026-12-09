@@ -39,13 +39,13 @@ Two skills and a small hook. Claude Code does most of the loading. The hook fill
 
 ## What the hook keeps in
 
-Claude Code loads a rule for some files on the first touch of a matching file, and again on the first matching touch after a compaction. After a compaction it often restores the rule file itself, but not always. The hook makes it certain, and adds what Claude Code does not do at all:
+Claude Code loads a scoped rule when it recognizes a matching file access. That includes reading one file with `cat`. Live Rules records the rule Claude Code attached to that conversation. Printing the same file name with `echo` does not load it. After compaction Claude Code sometimes restores a rule itself. The hook makes restoration certain for rules it recorded, and adds what Claude Code does not do on its own.
 
 - **Right after a compaction**, every rule for some files and every prompt rule that was in front of Claude goes back at the next tool result or prompt, without waiting for a matching file. Each subagent gets the same for its own conversation.
 - **A prompt with a rule's word** brings that prompt rule in, once until the next compaction. `ship` does not fire on "relationship".
 - **A rule edited mid-session** is shown again, once, the next time Claude touches one of its files.
 
-The first touch of a matching file adds nothing, because Claude Code loads the rule then. Rules that always load are Claude Code's too. While nothing is owed, Claude reads nothing extra.
+The first touch of a matching file adds nothing, because Claude Code loads the rule then. Rules that always load are Claude Code's too. While nothing is owed, Claude reads nothing extra. After a compaction the hook leaves out a rule Claude Code itself put back once the compaction was done. A first shell read after a compaction can bring both the hook's copy and Claude Code's.
 
 Prompt rules live in your project like any rule, but Claude Code does not read their folder, so they work only where this plugin is installed.
 
@@ -54,7 +54,6 @@ Prompt rules live in your project like any rule, but Claude Code does not read t
 <div class="never">
 
 - It never enforces a rule. A rule advises; a check in CI enforces.
-- It never adds a copy of a rule Claude Code is loading at that moment.
 - It never writes into your home folder unless you ask for a rule for all your projects.
 
 </div>
