@@ -9,6 +9,7 @@ import { rejectedFingerprints } from './rejections'
 import { appendDayEvents, emptyDayFilesBeforeWindow, eventsByDay, isPersonsTurnEvent, keepRecordsOutOfGit, projectEventsDirectory, readChange, readImpressions, readProposals, readRejections } from './store'
 import type { FileSystem, SessionDayTurns, WrittenDayFiles } from './store'
 import { TurnBuffer } from './sensing'
+import { addSessionTurns, sessionTurnsOf, turnsInPersonSessions } from './session-turns'
 import { draftDueProposal } from './drafting'
 import { observedFindingOf } from './observed-friction'
 import { readObservations } from './observations'
@@ -52,10 +53,6 @@ const isAwaitingAVerdict = (proposal: Proposal): boolean =>
 
 const turnTimesOf = (events: readonly SensedEvent[]): string[] => events.flatMap(event => (event.kind === 'turn' ? [event.at] : []))
 
-const addTurns = (turns: Map<string, string[]>, session: string, times: readonly string[]): void => {
-  turns.set(session, [...(turns.get(session) ?? []), ...times])
-}
-
 const approvedCommandsIn = (events: readonly SensedEvent[]): Set<string> =>
   new Set(events.flatMap(event => (event.kind === 'shell-command' && event.source === 'approved' ? [event.command] : [])))
 
@@ -75,8 +72,7 @@ export class SessionMemory {
   private skillsThereAllWindow: readonly string[] = []
   private rejected = new Set<string>()
   private approvedCommands = new Set<string>()
-  private readonly sessionTurns = new Map<string, string[]>()
-  private readonly sessionsWithPersonTurn = new Set<string>()
+  private completedTurns = sessionTurnsOf([])
   // Events of sessions nobody typed in, which a round's due count leaves out. Matched by reference: an event carries no session.
   private readonly quietEvents = new Set<SensedEvent>()
   private ownQuietEvents: SensedEvent[] = []
@@ -124,7 +120,7 @@ export class SessionMemory {
     this.approvedCommands = approvedCommandsIn(this.window)
     this.reachesBeforeWindow = evidence.history.reachesBeforeWindow
     this.sessionFiles = evidence.history.sessionFiles ?? []
-    for (const day of evidence.history.sessionDayTurns) addTurns(this.sessionTurns, day.session, day.turnTimes)
+    this.completedTurns = sessionTurnsOf(evidence.history.sessionDayTurns)
     this.noteQuietSessions(evidence.history.sessionDayTurns)
     // Past the window nothing reads them, and they may hold whole commands: kept means kept 30 days.
     await emptyDayFilesBeforeWindow(this.files, evidence.history.filesBeforeWindow)
@@ -136,18 +132,17 @@ export class SessionMemory {
   }
 
   private noteQuietSessions(days: readonly SessionDayTurns[]): void {
-    for (const day of days) if (day.hasPersonTurn) this.sessionsWithPersonTurn.add(day.session)
     for (const day of days) {
-      if (!this.sessionsWithPersonTurn.has(day.session)) day.events.forEach(event => this.quietEvents.add(event))
+      if (!this.completedTurns.withPerson.has(day.session)) day.events.forEach(event => this.quietEvents.add(event))
     }
   }
 
   private noteOwnEvents(events: readonly SensedEvent[]): void {
     if (events.some(isPersonsTurnEvent)) {
-      this.sessionsWithPersonTurn.add(this.conversation)
+      this.completedTurns.withPerson.add(this.conversation)
       this.ownQuietEvents.forEach(event => this.quietEvents.delete(event))
       this.ownQuietEvents = []
-    } else if (!this.sessionsWithPersonTurn.has(this.conversation)) {
+    } else if (!this.completedTurns.withPerson.has(this.conversation)) {
       events.forEach(event => this.quietEvents.add(event))
       this.ownQuietEvents.push(...events)
     }
@@ -155,8 +150,8 @@ export class SessionMemory {
 
   /** What a round's due count reads: the turns and the friction of sessions the person typed in. */
   private dueSources(): { events: SensedEvent[]; turns: Map<string, string[]> } {
-    const isPersons = this.sessionsWithPersonTurn.has(this.conversation) || this.buffer.hasPersonPrompt()
-    const turns = new Map([...this.sessionTurns].filter(([session]) => this.sessionsWithPersonTurn.has(session)))
+    const isPersons = this.completedTurns.withPerson.has(this.conversation) || this.buffer.hasPersonPrompt()
+    const turns = turnsInPersonSessions(this.completedTurns)
 
     return { events: [...this.window.filter(event => !this.quietEvents.has(event)), ...(isPersons ? this.buffer.pending() : [])], turns }
   }
@@ -205,7 +200,8 @@ export class SessionMemory {
     const known = this.landedAt.get(proposal.id)
     if (known !== undefined) return known
     const record = await readChange(this.files, this.cwd, proposal.id).catch(() => undefined)
-    const landed = record?.created ?? `${proposal.created}T00:00:00.000Z`
+    const time = Date.parse(record?.created ?? '')
+    const landed = Number.isFinite(time) ? new Date(time).toISOString() : `${proposal.created}T00:00:00.000Z`
     this.landedAt.set(proposal.id, landed)
 
     return landed
@@ -304,7 +300,7 @@ export class SessionMemory {
     const firstDay = firstDayOfWindow(now)
     this.window = [...this.window, ...events].filter(event => event.at.slice(0, 10) >= firstDay)
     for (const command of approvedCommandsIn(events)) this.approvedCommands.add(command)
-    addTurns(this.sessionTurns, this.conversation, turnTimesOf(events))
+    addSessionTurns(this.completedTurns.turns, this.conversation, turnTimesOf(events))
     this.noteOwnEvents(events)
     const errors: string[] = []
     for (const [day, dayEvents] of eventsByDay(events)) {

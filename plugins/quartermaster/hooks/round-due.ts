@@ -222,10 +222,12 @@ export const laterSilenceEndsOn = (record: RoundRecord): string | undefined =>
 export const mayOfferInSession = (record: RoundRecord, isShownInThisLoad: boolean, now: number): boolean =>
   !isSilencedByLater(record, now) && (isShownInThisLoad || hoursSince(record.lastOfferAt, now) >= offerRestHours(record))
 
+export const hasEnoughSessionsForReview = (worked: number): boolean => worked >= SESSIONS_BEFORE_A_REVIEW
+
 /** Of the changes still awaiting a verdict, offer those with three worked sessions since they landed. */
 export const changesToReview = (changes: readonly AppliedChange[], turns: SessionTurns): ChangeToReview[] =>
   changes
-    .filter(change => sessionsWorkedInSince(turns, change.landedAt) >= SESSIONS_BEFORE_A_REVIEW)
+    .filter(change => hasEnoughSessionsForReview(sessionsWorkedInSince(turns, change.landedAt)))
     .map(change => ({ id: change.id, title: change.title }))
 
 export type OfferSources = {

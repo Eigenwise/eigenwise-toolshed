@@ -388,6 +388,29 @@ test('the proposal tool creates, approves, records a change and rolls it back', 
   expect(files.get('/repo/.claude/quartermaster/proposals/P-0001.md')?.includes('status: rolled-back')).toBe(true)
 })
 
+for (const result of ['passed', 'failed']) {
+  test(`an apply check keeps only the outcome ${result} and its day, through edits and rollback`, async ($, on) => {
+    const files = await startSession($, on)
+    const call = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__quartermaster__proposal', id: 'P-0001', ...input })
+    await call({ operation: 'create', kind: 'script', target: 'build', expect: 'build succeeds', baseline: 1, body: 'Run the build.' })
+    expect((await call({ operation: 'record-check', result })).deny).toContain('must be applied')
+    await call({ operation: 'decide', decision: 'approve' })
+    await call({ operation: 'record-change', files: ['package.json'] })
+    await call({ operation: 'update', status: 'applied' })
+    const before = textOf(await call({ operation: 'list' }))
+    expect(before).not.toContain('apply-check:')
+    expect((await call({ operation: 'record-check', result: 'unknown' })).deny).toContain('passed or failed')
+    expect((await call({ operation: 'record-check', result, output: 'private log', day: '1900-01-01' })).deny).toBeUndefined()
+    const after = textOf(await call({ operation: 'list' }))
+    expect(after.replace(`apply-check: 2026-11-16 ${result}\n`, '')).toEqual(before)
+    expect(after).toContain(`apply-check: 2026-11-16 ${result}\n`)
+    expect(textOf(await call({ operation: 'record-check', result: result === 'passed' ? 'failed' : 'passed' }))).toContain('already has its apply check')
+    await call({ operation: 'update', body: 'Preserve the check.' })
+    await call({ operation: 'rollback' })
+    expect(files.get('/repo/.claude/quartermaster/proposals/P-0001.md')).toContain(`apply-check: 2026-11-16 ${result}\n`)
+  })
+}
+
 test('the records folder ignores itself, and a team that removed that choice keeps it', async ($, on) => {
   const files = await startSession($, on)
   const call = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__quartermaster__proposal', ...input })
@@ -445,6 +468,35 @@ test('events go to the folder CLAUDE_CONFIG_DIR names, not to the home folder', 
   expect(written.every(path => path.startsWith('/elsewhere/claude/quartermaster/events/repo/'))).toBe(true)
 })
 
+test('review reports worked sessions after the change, joining resumed sessions and excluding unattended work', async ($, on) => {
+  const files = await startSession($, on)
+  const day = '2026-11-16'
+  const since = day + 'T09:00:00.000Z'
+  const addTurns = (tag: string, session: string, minutes: readonly number[], person: boolean) => {
+    const events = minutes.map(minute => ({
+      kind: 'turn', session, person, at: new Date(Date.parse(since) + minute * 60_000).toISOString(),
+      toolCount: 1, durationMs: 1,
+    }))
+    files.set(`${HOME_EVENTS}/${day}.${tag}.jsonl`, events.map(event => JSON.stringify(event)).join('\n') + '\n')
+  }
+  const evidence = async (after: string) => textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence', since: after }))
+  addTurns('old', 'before-the-change', [-2, 0], true)
+  addTurns('auto', 'unattended', [1, 2, 3], false)
+  addTurns('one', 'one-prompt', [1], true)
+  addTurns('first', 'worked-first', [1, 2], true)
+  addTurns('resume1', 'worked-resumed', [1], true)
+  addTurns('resume2', 'worked-resumed', [3], false)
+
+  const waiting = await evidence(since)
+  expect(waiting).toContain('2 sessions. Review threshold of 3: not met.')
+  expect(waiting).not.toContain('worked-resumed')
+
+  addTurns('third', 'worked-third', [1, 2], true)
+  const ready = await evidence('2026-11-16T10:00:00.000+01:00')
+  expect(ready).toContain('3 sessions. Review threshold of 3: met.')
+  expect(await evidence(day + 'T09:02:00.000Z')).toContain('0 sessions. Review threshold of 3: not met.')
+})
+
 test('evidence since a date counts only what came after it', async ($, on) => {
   const files = await startSession($, on, beneath => {
     beneath('tool.call', () => ({ result: 'ok', text: '' }))
@@ -466,6 +518,7 @@ test('evidence since a date counts only what came after it', async ($, on) => {
       'Typed by hand: npm test 1',
       'Failures: none',
       'Denials: none',
+      'Worked sessions after this change in the last 30 days: 0 sessions. Review threshold of 3: not met.',
     ].join('\n'),
   )
   expect(refused.deny).toBe('quartermaster: since must be an ISO date like 2026-11-01, not last week')
@@ -716,6 +769,7 @@ test('every operation of both tools answers with a result the host accepts', asy
     await proposal({ operation: 'decide', id: 'P-0001', decision: 'approve' }),
     await proposal({ operation: 'record-change', id: 'P-0001', files: ['package.json'] }),
     await proposal({ operation: 'update', id: 'P-0001', status: 'applied' }),
+    await proposal({ operation: 'record-check', id: 'P-0001', result: 'passed' }),
     await proposal({ operation: 'rollback', id: 'P-0001' }),
     await proposal({ operation: 'round-later' }),
     await proposal({ operation: 'round-started' }),
@@ -1254,16 +1308,38 @@ test('an applied change three sessions old with no verdict is offered for a revi
     seedSessionsWithCandidate(3)(seeded)
   })
   await typePrompt($, 'what is next')
+  const evidence = textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence', since: '2026-11-09T12:00:00.000Z' }))
+  expect(evidence).toContain('3 sessions. Review threshold of 3: met.')
 
   expect(contexts).toEqual([
     [
-      'Quartermaster: a change it applied is ready for a review: P-0007 "Add a script for: npm run build", 3 sessions since it landed and no verdict. ' +
+      'Quartermaster: a change it applied is ready for a review: P-0007 "Add a script for: npm run build", at least 3 worked sessions since it landed and no verdict. ' +
         "Once the person's current ask is handled, offer the review to them in one line, and say it is also in /quartermaster. " +
         'Act only when they answer in words or bring it up: on a yes, run /quartermaster:review for the review. ' +
         ON_A_NO,
     ],
   ])
 })
+
+for (const [created, since, due] of [
+  ['2026-11-10T09:30:00+01:00', '2026-11-10T08:30:00.000Z', true],
+  ['2026-11-10T08:30:00-01:00', '2026-11-10T09:30:00.000Z', false],
+  ['invalid', '2026-11-09T00:00:00.000Z', true],
+] as const) {
+  test(`review eligibility agrees with the evidence tool for landing time ${created}`, async ($, on) => {
+    const contexts: (readonly string[] | undefined)[] = []
+    await startSession($, on, recordingContexts(contexts), seeded => {
+      seeded.set('/repo/.claude/quartermaster/proposals/P-0007.md',
+        '---\nid: P-0007\nkind: script\ntarget: npm run build\nstatus: applied\nauthority: ask\nevidence: [script:build]\nexpect: runs\nbaseline: 4\ncreated: 2026-11-09\n---\n\nAdd it.\n')
+      seeded.set('/repo/.claude/quartermaster/changes/C-0007/change.json', JSON.stringify({ id: 'C-0007', proposal: 'P-0007', created, files: [] }))
+      seedWorkedSessions(3)(seeded)
+    })
+    await typePrompt($, 'what is next')
+    const evidence = textOf(await $.tool.call({ tool: 'mcp__quartermaster__evidence', since }))
+    expect(evidence).toContain(due ? '3 sessions. Review threshold of 3: met.' : '2 sessions. Review threshold of 3: not met.')
+    expect(contexts.flat().some(line => line?.includes('ready for a review'))).toBe(due)
+  })
+}
 
 test("a correction in the person's words is recorded with its theme and without the text, and an interrupt is recorded", async ($, on) => {
   const files = await startSession($, on, beneath => {

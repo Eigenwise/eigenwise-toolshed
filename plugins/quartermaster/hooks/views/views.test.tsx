@@ -870,7 +870,7 @@ test('an applied change three sessions old is a review row in the pane, and Revi
   expect(lastStatus(world)).toBe(undefined)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  expect((await ui.find({ type: 'Text', text: /^Add a script for/ }))?.text).toBe('Add a script for: npm run build (P-0007) has had 3 sessions since it landed and no verdict yet.')
+  expect((await ui.find({ type: 'Text', text: /^Add a script for/ }))?.text).toBe('Add a script for: npm run build (P-0007) has had at least 3 worked sessions since it landed and no verdict yet.')
   await ui.press({ key: 'run-review' })
 
   expect(world.ran).toEqual(['/quartermaster:review '])

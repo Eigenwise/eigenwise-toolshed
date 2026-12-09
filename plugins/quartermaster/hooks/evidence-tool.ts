@@ -1,7 +1,9 @@
 import { EVIDENCE_WINDOW_DAYS, detectCandidates, withoutRejected } from './detectors'
 import type { Candidate } from './detectors'
 import type { SensedEvent } from './events'
-import { evidenceText, summarizeEvidence } from './evidence'
+import { counted, evidenceText, summarizeEvidence } from './evidence'
+import { hasEnoughSessionsForReview, SESSIONS_BEFORE_A_REVIEW, sessionsWorkedInSince } from './round-due'
+import { sessionTurnsOf, turnsInPersonSessions } from './session-turns'
 import { rejectedFingerprints } from './rejections'
 import { projectEventsDirectory, readEventsSince, readRejections } from './store'
 import type { FileSystem, StoredHistory } from './store'
@@ -51,5 +53,11 @@ export const answerEvidence = async (sources: EvidenceSources, since?: string): 
   const { history, candidates } = await currentEvidence(sources)
   const summary = summarizeEvidence(eventsFrom(history.events, sinceTime), candidates, EVIDENCE_WINDOW_DAYS)
 
-  return { text: evidenceText(summary, since) }
+  const text = evidenceText(summary, since)
+  if (since === undefined) return { text }
+
+  const turns = turnsInPersonSessions(sessionTurnsOf(history.sessionDayTurns))
+  const worked = sessionsWorkedInSince(turns, new Date(sinceTime).toISOString())
+  const threshold = hasEnoughSessionsForReview(worked) ? 'met' : 'not met'
+  return { text: text + `\nWorked sessions after this change in the last ${EVIDENCE_WINDOW_DAYS} days: ${counted(worked, 'session')}. Review threshold of ${SESSIONS_BEFORE_A_REVIEW}: ${threshold}.` }
 }
