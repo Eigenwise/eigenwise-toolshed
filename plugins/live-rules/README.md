@@ -22,10 +22,10 @@ It needs Claude Code 2.1.333 or newer.
 
 ## How rules load
 
-Checked against the Claude Code 2.1.325 binary, with the loading seen again in real sessions on 2.1.339:
+The loading behavior was checked on Claude Code 2.1.325 and 2.1.339. The shell-read and compaction checks ran on 2.1.333 and 2.1.340. Claude Code documents the loading under [path-specific rules](https://code.claude.com/docs/en/memory#path-specific-rules).
 
 - A file in `.claude/rules/` with no `paths` key loads at session start and again after a compaction. The host does all of that itself.
-- A `paths` key makes it conditional. The host loads it on the first touch of a matching file, and again on the first matching touch after a compaction. After a compaction the host often restores a loaded rule file itself, but not always. The hook makes it certain.
+- A `paths` key makes a rule conditional. Claude Code loads it on a matching file access, including `cat src/order.ts`. After compaction the host sometimes restores it. Live Rules makes restoration certain for the rules it recorded.
 - The value is a list, or one comma separated string, and braces expand (`src/**/*.{ts,tsx}`).
 - Matching uses gitignore rules, relative to the folder that holds `.claude`, in any case. A pattern with no slash matches at any depth, a leading `/` anchors it, and a directory name covers everything under it. `*` and `**` match names that start with a dot: `*.yml` loads for `.github/ci.yml`. A trailing `/` means a folder, `#` starts a comment, and `!` takes a match back, the last matching pattern in the list winning.
 - A trailing `/**` is dropped. An empty list, or a list of only `**`, means always loaded.
@@ -34,14 +34,14 @@ Checked against the Claude Code 2.1.325 binary, with the loading seen again in r
 
 ## What the hook adds
 
-One in-process hooks module on `tool.call`, `prompt.submit`, `session.compact`, `session.load` and `session.end`. Every hook passes the event on unchanged if anything in it fails.
+The in-process module handles `tool.call`, `prompt.attachment`, `prompt.submit`, `session.compact`, `session.load` and `session.end`. It records the scoped rule Claude Code attached. If another plugin rewrites or removes a shell-read attachment, Live Rules leaves that attachment to it. Printing a path with `echo` records nothing. Every hook passes the event through on failure.
 
-- **Right after a compaction.** Every path or prompt rule that was in front of Claude in that conversation loop is put back at the first tool result or prompt after the compaction, whichever comes first, in one block with the rule's current text. It does not wait for a matching file to be touched. If that first tool call touches a matching file itself and does not fail, the host loads that rule then and the block leaves it out. A rule that cannot be read then stays owed; a deleted one is let go. A later matching touch makes the host load its copy again, the accepted cost.
+- **After compaction.** Each recorded path or prompt rule goes back in one block with its current text at the next prompt or tool result, whichever comes first. It does not wait for a matching file. The block omits a scoped rule Claude Code reattached after compaction completed, or one covered by a successful first `Read`, `Edit`, `Write` or `NotebookEdit`. A first shell read can carry both copies. Unreadable rules get another try. Deleted rules drop out.
 - **A prompt rule.** When a prompt has one of the rule's words, the rule rides along with the prompt. Once per compaction: a second matching prompt adds nothing.
 - **An edited rule.** When a file is touched whose path rule changed since it was loaded, the new text comes with the tool result, once.
 - **The first touch of a matching file adds nothing**: the host loads the rule then. Always-loaded rules and the codebase map are left to the host and the map's plugin.
 
-Each conversation loop keeps its own record: the main conversation, and each subagent by its id. A rewind or a branch clears what each loop has in front of it; a resume or `/clear` empties every record. Rules come from the session's project root, which a shell `cd` does not move. At each prompt the two rule folders are listed, and a rule file is read only when it is new or its time or size moved, so an edited rule applies from the next prompt. A tool call lists nothing unless rules are owed or Claude just wrote a rule file, and a call that failed counts as no touch. While nothing is owed and no prompt rule matches, Claude reads nothing extra. The record lives in the module, so a plugin reload starts it empty.
+The main conversation and each subagent keep separate records. A rewind or branch clears the current view. A resume, `/clear` or plugin reload clears the records. Rule paths use the project's root even after a shell `cd`. The plugin lists the rule folders at each prompt and native rule attachment, and rereads only new or changed files. A tool call refreshes the list when rules are owed or Claude Code wrote a rule file. A failed call counts as no touch. While nothing is owed and no prompt rule matches, Claude reads nothing extra.
 
 ## Prompt rules
 
