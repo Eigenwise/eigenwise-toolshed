@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 Apply exactly one proposal: the id in the argument. No id means ask for one and stop.
 
+A round (`/quartermaster:resupply`) follows these same steps for each proposal the person said to write now, one at a time. There the id comes from the round's `write` answer, never from the round having started.
+
 All calls below go to `mcp__quartermaster__proposal`. When that tool is missing (the mod is not loaded), say so and do each step by hand on the files under `.claude/quartermaster/`.
 
 ## 1. Load and check the status
@@ -19,7 +21,7 @@ Refuse unless its status is `accepted`. Say the status you saw and the next move
 
 ## 2. Record before writing
 
-`operation: record-change` with `id` and `files`: every file the change will touch, including ones it creates. It saves each file's prior bytes under `.claude/quartermaster/changes/C-<n>/` and notes which files are new. Do this BEFORE any write. If it fails, stop and report: an unrecorded change cannot be rolled back.
+`operation: record-change` with `id` and `files`: every file the change will touch, including ones it creates. While a round is open it refuses a change the person has not said to write (their typing this command or pressing Apply is that word, and the round keeps it), and for one they said to write in the round, a file they were not shown or one that changed since they saw it: show the change as it would be now and ask again, with the round's `step: write`. It saves each file's prior bytes under `.claude/quartermaster/changes/C-<n>/` and notes which files are new. Do this BEFORE any write. If it fails, stop and report: an unrecorded change cannot be rolled back.
 
 By hand: copy each existing target to `changes/C-<n>/prior/<index>.txt` and write `changes/C-<n>/change.json` with `id`, `proposal`, `created`, and `files` (each `path`, `existed`, and `prior` when it existed).
 

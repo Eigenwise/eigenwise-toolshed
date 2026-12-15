@@ -1,4 +1,4 @@
-import { fingerprintOf, wholeKindFingerprint } from './detectors'
+import { wholeKindFingerprint } from './detectors'
 import {
   STATUS_TRANSITIONS,
   canMove,
@@ -7,6 +7,7 @@ import {
   isProposalKind,
   isProposalStatus,
   nextProposalId,
+  proposalFingerprints,
   proposalProblems,
   serializeProposal,
 } from './proposals'
@@ -15,26 +16,29 @@ import { rejectedFingerprints } from './rejections'
 import type { Rejection } from './rejections'
 import { REST_DAYS_AFTER_A_ROUND, SESSIONS_FOR_A_ROUND, laterSilenceEndsOn, withLater, withOffersStopped, withRoundStarted } from './round-due'
 import {
+  OVERTAKEN_RECORD,
   addRejections,
   applyRollback,
   changeRoundRecord,
   hasChangeRecord,
   proposalFileNames,
   readChange,
-  readProposal,
+  readHeldProposal,
   readProposals,
   readRejections,
   recordImpression,
   recordWrittenFiles,
+  refusedWhenOvertaken,
   snapshotChange,
   writeProposal,
 } from './store'
-import type { FileSystem, RollbackOutcome } from './store'
-import { numberOr, stringField, stringListField, stringListOr, stringOr } from './tool-input'
+import type { RollbackOutcome, VersionedFiles } from './store'
+import { shownScopeProblem } from './round-store'
+import { numberOr, stringField, stringListOr, stringOr } from './tool-input'
 import { counted } from './evidence'
 import type { ToolInput } from './tool-input'
 
-export type Workspace = { files: FileSystem; cwd: string; impressionsPath: string; now: number }
+export type Workspace = { files: VersionedFiles; cwd: string; impressionsPath: string; now: number }
 
 /** `neverAgainError` is set when a rejection was kept on the proposal but its never-again line could not be written. */
 export type ToolAnswer = { deny: string } | { text: string; neverAgainError?: string }
@@ -45,17 +49,15 @@ const answer = (text: string): ToolAnswer => ({ text })
 
 const today = (workspace: Workspace): string => new Date(workspace.now).toISOString().slice(0, 10)
 
-const proposalFingerprints = (proposal: Pick<Proposal, 'kind' | 'target' | 'evidence'>): string[] => [
-  fingerprintOf(proposal.kind, proposal.target),
-  ...proposal.evidence,
-]
+/** A proposal as it was read, with the version its file stood at: what is written back lands only on that version. */
+type Held = { proposal: Proposal; version: number }
 
-const loadProposal = async (workspace: Workspace, id: string | undefined): Promise<Proposal | string> => {
+const loadProposal = async (workspace: Workspace, id: string | undefined): Promise<Held | string> => {
   if (id === undefined) return 'id is required, like P-0007'
-  const parsed = await readProposal(workspace.files, workspace.cwd, id)
+  const { parsed, version } = await readHeldProposal(workspace.files, workspace.cwd, id)
   if (parsed === undefined) return `there is no proposal ${id}`
 
-  return 'proposal' in parsed ? parsed.proposal : `${id} does not parse: ${parsed.problems.join('; ')}`
+  return 'proposal' in parsed ? { proposal: parsed.proposal, version } : `${id} does not parse: ${parsed.problems.join('; ')}`
 }
 
 const moveProblem = (proposal: Proposal, to: ProposalStatus): string | undefined =>
@@ -63,12 +65,16 @@ const moveProblem = (proposal: Proposal, to: ProposalStatus): string | undefined
     ? undefined
     : `${proposal.id} is ${proposal.status} and cannot become ${to}; from ${proposal.status} it can become ${STATUS_TRANSITIONS[proposal.status].join(', ') || 'nothing'}`
 
-const saved = async (workspace: Workspace, proposal: Proposal, what: string): Promise<ToolAnswer> => {
+const changedMeanwhile = (id: string): string =>
+  `${id} was changed by another session a moment ago, so nothing was written here. Read it again (operation: list, id: ${id}) and do this only if it still applies`
+
+// Written only while the file stands as it was read: an answer another session gave in between is never written over.
+const saved = async (workspace: Workspace, version: number, proposal: Proposal, what: string): Promise<ToolAnswer> => {
   const problems = proposalProblems(proposal)
   if (problems.length > 0) return refuse(problems.join('; '))
-  await writeProposal(workspace.files, workspace.cwd, proposal)
+  const hasLanded = await writeProposal(workspace.files, workspace.cwd, proposal, version)
 
-  return answer(`${proposal.id} ${what}, status ${proposal.status}.`)
+  return hasLanded ? answer(`${proposal.id} ${what}, status ${proposal.status}.`) : refuse(changedMeanwhile(proposal.id))
 }
 
 const editedFields = (proposal: Proposal, input: ToolInput): Proposal => ({
@@ -107,14 +113,37 @@ const rejectedAmong = async (workspace: Workspace, proposal: Proposal): Promise<
   return [wholeKindFingerprint(proposal.kind), ...proposalFingerprints(proposal)].filter(fingerprint => rejected.has(fingerprint))
 }
 
-const create = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
+const draftProblem = async (workspace: Workspace, draft: Proposal): Promise<string | undefined> => {
+  const rejected = await rejectedAmong(workspace, draft)
+  if (rejected.length > 0) return `the human already rejected ${rejected.join(', ')}; see rejected.md`
+  const problems = proposalProblems(draft)
+
+  return problems.length > 0 ? problems.join('; ') : undefined
+}
+
+/** The answer, or undefined when another session took the id between the look at the folder and the write. */
+const createUnderNextId = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer | undefined> => {
   const id = nextProposalId(await proposalFileNames(workspace.files, workspace.cwd))
   const draft = draftFrom(input, id, today(workspace))
   if (typeof draft === 'string') return refuse(draft)
-  const rejected = await rejectedAmong(workspace, draft)
-  if (rejected.length > 0) return refuse(`the human already rejected ${rejected.join(', ')}; see rejected.md`)
+  const problem = await draftProblem(workspace, draft)
+  if (problem !== undefined) return refuse(problem)
+  const hasLanded = await writeProposal(workspace.files, workspace.cwd, draft, 0)
 
-  return saved(workspace, draft, 'created')
+  return hasLanded ? answer(`${draft.id} created, status ${draft.status}.`) : undefined
+}
+
+const CREATE_ATTEMPTS = 5
+
+// A new proposal is written only where no file stands, so two sessions that draft at the same moment never share an
+// id: the one that came second takes the next id.
+const create = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
+  for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt += 1) {
+    const created = await createUnderNextId(input, workspace)
+    if (created !== undefined) return created
+  }
+
+  return refuse(OVERTAKEN_RECORD)
 }
 
 /** These moves carry a contract (a reason kept in rejected.md, restored files), so update cannot make them. */
@@ -134,15 +163,16 @@ const statusChangeProblem = (proposal: Proposal, status: unknown): string | unde
 }
 
 const update = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
-  const proposal = await loadProposal(workspace, stringField(input, 'id'))
-  if (typeof proposal === 'string') return refuse(proposal)
+  const held = await loadProposal(workspace, stringField(input, 'id'))
+  if (typeof held === 'string') return refuse(held)
+  const { proposal, version } = held
   const status = stringField(input, 'status')
   const problem = statusChangeProblem(proposal, status)
   if (problem !== undefined) return refuse(problem)
   const next = editedFields(proposal, input)
   if (status === 'applied') await recordWrittenFiles(workspace.files, workspace.cwd, proposal.id)
 
-  return saved(workspace, isProposalStatus(status) ? { ...next, status } : next, 'updated')
+  return saved(workspace, version, isProposalStatus(status) ? { ...next, status } : next, 'updated')
 }
 
 const answeredInWords = (reason: string | undefined, workspace: Workspace): Pick<Proposal, 'answered' | 'reason'> => {
@@ -152,12 +182,12 @@ const answeredInWords = (reason: string | undefined, workspace: Workspace): Pick
 }
 
 // A yes given in a round is the approval: the proposal is accepted and keeps the day and the person's words.
-const approve = async (proposal: Proposal, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
+const approve = async ({ proposal, version }: Held, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
   const problem = moveProblem(proposal, 'accepted')
   if (problem !== undefined) return refuse(problem)
   const accepted: Proposal = { ...proposal, status: 'accepted', ...answeredInWords(reason, workspace) }
 
-  return saved(workspace, accepted, 'approved')
+  return saved(workspace, version, accepted, 'approved')
 }
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -179,10 +209,10 @@ const rejectedWithoutNeverAgain = (id: string, neverAgainError: string): ToolAns
   neverAgainError,
 })
 
-const reject = async (proposal: Proposal, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
+const reject = async ({ proposal, version }: Held, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
   const problem = rejectionProblem(proposal, reason)
   if (problem !== undefined) return refuse(problem)
-  const declined = await saved(workspace, { ...proposal, status: 'declined' }, 'rejected and kept in rejected.md')
+  const declined = await saved(workspace, version, { ...proposal, status: 'declined' }, 'rejected and kept in rejected.md')
   if ('deny' in declined) return declined
   const neverAgainError = await neverAgainWritten(workspace, neverAgainLines(proposal, reason, workspace))
 
@@ -195,27 +225,27 @@ const wordsOrDefault = (reason: string | undefined, fallback: string): string =>
   return words ? words : fallback
 }
 
-const neverThisKind = async (proposal: Proposal, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
+const neverThisKind = async ({ proposal, version }: Held, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
   const problem = moveProblem(proposal, 'declined')
   if (problem !== undefined) return refuse(problem)
   const words = wordsOrDefault(reason, `never this kind, answered on ${proposal.id}`)
   const closed: Proposal = { ...proposal, status: 'declined', answered: today(workspace), reason: words }
-  const declined = await saved(workspace, closed, `declined, with every ${proposal.kind} proposal in this project from now on`)
+  const declined = await saved(workspace, version, closed, `declined, with every ${proposal.kind} proposal in this project from now on`)
   if ('deny' in declined) return declined
   const neverAgainError = await neverAgainWritten(workspace, [{ fingerprint: wholeKindFingerprint(proposal.kind), reason: words, date: today(workspace) }])
 
   return neverAgainError === undefined ? declined : rejectedWithoutNeverAgain(proposal.id, neverAgainError)
 }
 
-const markHandled = async (proposal: Proposal, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
+const markHandled = async ({ proposal, version }: Held, reason: string | undefined, workspace: Workspace): Promise<ToolAnswer> => {
   const problem = moveProblem(proposal, 'handled')
   if (problem !== undefined) return refuse(problem)
   const closed: Proposal = { ...proposal, status: 'handled', ...answeredInWords(reason, workspace) }
 
-  return saved(workspace, closed, 'closed as already handled, not remembered as never again')
+  return saved(workspace, version, closed, 'closed as already handled, not remembered as never again')
 }
 
-const later = async (proposal: Proposal, workspace: Workspace): Promise<ToolAnswer> => {
+const later = async ({ proposal }: Held, workspace: Workspace): Promise<ToolAnswer> => {
   const at = new Date(workspace.now).toISOString()
   for (const fingerprint of proposalFingerprints(proposal)) {
     await recordImpression(workspace.files, workspace.cwd, workspace.impressionsPath, { at, fingerprint, kind: 'not-now' })
@@ -224,7 +254,7 @@ const later = async (proposal: Proposal, workspace: Workspace): Promise<ToolAnsw
   return answer(`${proposal.id} stays ${proposal.status}; asked again later.`)
 }
 
-type Decide = (proposal: Proposal, input: ToolInput, workspace: Workspace) => Promise<ToolAnswer>
+type Decide = (held: Held, input: ToolInput, workspace: Workspace) => Promise<ToolAnswer>
 
 const DECISIONS: ReadonlyMap<string, Decide> = new Map<string, Decide>([
   ['approve', (proposal, input, workspace) => approve(proposal, stringField(input, 'reason'), workspace)],
@@ -235,13 +265,13 @@ const DECISIONS: ReadonlyMap<string, Decide> = new Map<string, Decide>([
 ])
 
 const decide = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
-  const proposal = await loadProposal(workspace, stringField(input, 'id'))
-  if (typeof proposal === 'string') return refuse(proposal)
+  const held = await loadProposal(workspace, stringField(input, 'id'))
+  if (typeof held === 'string') return refuse(held)
   const decision = DECISIONS.get(stringField(input, 'decision') ?? '')
 
   return decision === undefined
     ? refuse('decision must be approve, reject, never-this-kind, handled or later')
-    : decision(proposal, input, workspace)
+    : decision(held, input, workspace)
 }
 
 const changeProblem = (proposal: Proposal, paths: readonly string[]): string | undefined => {
@@ -250,19 +280,33 @@ const changeProblem = (proposal: Proposal, paths: readonly string[]): string | u
   return paths.length === 0 ? 'files must list every file the change will touch' : undefined
 }
 
-const recordChange = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
-  const proposal = await loadProposal(workspace, stringField(input, 'id'))
-  if (typeof proposal === 'string') return refuse(proposal)
-  const paths = stringListField(input, 'files') ?? []
+const alreadyRecorded = (proposal: Proposal): string =>
+  `${changeIdFor(proposal.id)} is already recorded for ${proposal.id}; recording again would save the edited files over the originals. If its write was interrupted, the originals are safe as saved: finish the change from the proposal, then update ${proposal.id} to applied`
+
+// The look above found no record, and the write found one, or found a saved original that is not the file as it is now.
+const heldElsewhere = (proposal: Proposal): string =>
+  `${changeIdFor(proposal.id)} was not recorded for ${proposal.id}: another session recorded this change a moment ago, or one of its files changed after its original was saved. Nothing was saved over the originals, so do not write this change from here. Read ${proposal.id} again (operation: list, id: ${proposal.id})`
+
+// Read from the files at this moment, in this order: an answer still missing, a change already recorded, then a change that is no longer what the person was shown.
+const recordProblem = async (proposal: Proposal, paths: readonly string[], workspace: Workspace): Promise<string | undefined> => {
   const problem = changeProblem(proposal, paths)
+  if (problem !== undefined) return problem
+  if (await hasChangeRecord(workspace.files, workspace.cwd, proposal.id)) return alreadyRecorded(proposal)
+  const scope = await shownScopeProblem(workspace.files, workspace.cwd, proposal, paths, workspace.now)
+
+  return scope === undefined ? undefined : `${proposal.id} is not written: ${scope}`
+}
+
+const recordChange = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
+  const held = await loadProposal(workspace, stringField(input, 'id'))
+  if (typeof held === 'string') return refuse(held)
+  const { proposal } = held
+  const paths = stringListOr(input, 'files', [])
+  const problem = await recordProblem(proposal, paths, workspace)
   if (problem !== undefined) return refuse(problem)
-  if (await hasChangeRecord(workspace.files, workspace.cwd, proposal.id)) {
-    return refuse(
-      `${changeIdFor(proposal.id)} is already recorded for ${proposal.id}; recording again would save the edited files over the originals`,
-    )
-  }
   const created = new Date(workspace.now).toISOString()
   const record = await snapshotChange(workspace.files, workspace.cwd, proposal.id, paths, created)
+  if (record === undefined) return refuse(heldElsewhere(proposal))
 
   return answer(
     `${record.id} saved ${counted(paths.length, 'file')} as they are now. Make the change, then update ${proposal.id} to applied.`,
@@ -286,37 +330,42 @@ const rollbackAnswer = (proposal: Proposal, outcome: RollbackOutcome): string =>
         ...outcome.leftAlone,
       ].join('\n\n')
 
-const rollBack = async (proposal: Proposal, workspace: Workspace): Promise<ToolAnswer> => {
+const statusNotSaved = (proposal: Proposal): string =>
+  ` Its files are restored, but ${proposal.id} was changed by another session meanwhile and still reads ${proposal.status}: read it again and update it to rolled-back.`
+
+const rollBack = async ({ proposal, version }: Held, workspace: Workspace): Promise<ToolAnswer> => {
   const record = await readChange(workspace.files, workspace.cwd, proposal.id)
   if (record === undefined) return refuse(`${proposal.id} has no change record to roll back`)
   const outcome = await applyRollback(workspace.files, workspace.cwd, record)
-  if (outcome.leftAlone.length === 0) await writeProposal(workspace.files, workspace.cwd, { ...proposal, status: 'rolled-back' })
+  if (outcome.leftAlone.length > 0) return answer(rollbackAnswer(proposal, outcome))
+  const hasLanded = await writeProposal(workspace.files, workspace.cwd, { ...proposal, status: 'rolled-back' }, version)
 
-  return answer(rollbackAnswer(proposal, outcome))
+  return answer(`${rollbackAnswer(proposal, outcome)}${hasLanded ? '' : statusNotSaved(proposal)}`)
 }
 
 const rollback = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
-  const proposal = await loadProposal(workspace, stringField(input, 'id'))
-  if (typeof proposal === 'string') return refuse(proposal)
-  const problem = moveProblem(proposal, 'rolled-back')
+  const held = await loadProposal(workspace, stringField(input, 'id'))
+  if (typeof held === 'string') return refuse(held)
+  const problem = moveProblem(held.proposal, 'rolled-back')
 
-  return problem === undefined ? rollBack(proposal, workspace) : refuse(problem)
+  return problem === undefined ? rollBack(held, workspace) : refuse(problem)
 }
 
 const recordCheck = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
-  const proposal = await loadProposal(workspace, stringField(input, 'id'))
-  if (typeof proposal === 'string') return refuse(proposal)
+  const held = await loadProposal(workspace, stringField(input, 'id'))
+  if (typeof held === 'string') return refuse(held)
+  const { proposal, version } = held
   if (proposal.status !== 'applied') return refuse(`${proposal.id} must be applied before recording its check`)
   const outcome = stringOr(input, 'result', '')
   if (!['passed', 'failed'].includes(outcome)) return refuse('record-check needs result passed or failed')
   if (proposal.applyCheck !== undefined) return answer(`${proposal.id} already has its apply check: ${proposal.applyCheck}.`)
-  return saved(workspace, { ...proposal, applyCheck: `${today(workspace)} ${outcome}` }, 'apply check recorded')
+  return saved(workspace, version, { ...proposal, applyCheck: `${today(workspace)} ${outcome}` }, 'apply check recorded')
 }
 
 const show = async (id: string, workspace: Workspace): Promise<ToolAnswer> => {
-  const proposal = await loadProposal(workspace, id)
+  const held = await loadProposal(workspace, id)
 
-  return typeof proposal === 'string' ? refuse(proposal) : answer(serializeProposal(proposal))
+  return typeof held === 'string' ? refuse(held) : answer(serializeProposal(held.proposal))
 }
 
 const list = async (input: ToolInput, workspace: Workspace): Promise<ToolAnswer> => {
@@ -377,5 +426,5 @@ export const runProposalOperation = async (input: ToolInput, workspace: Workspac
 
   return operation === undefined
     ? refuse(`operation must be one of ${Object.keys(OPERATIONS).join(', ')}`)
-    : operation(input, workspace)
+    : refusedWhenOvertaken(operation(input, workspace), refuse)
 }

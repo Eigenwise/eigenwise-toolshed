@@ -4,6 +4,8 @@ Quartermaster sets up a workspace and then keeps improving it with you.
 It reads how your sessions went for you: what you had to correct, repeat or ask for every time, where the agent kept failing, and what you keep doing by hand. Then it proposes one change at a time with the evidence behind it, and applies it only when you say yes.
 Later it checks whether the change got used, and offers to roll back the ones that didn't.
 
+Quartermaster 3.4 requires Claude Code 2.1.337 or newer for safe saves across sessions. Check with `claude --version`.
+
 ```bash
 claude plugin marketplace add Eigenwise/eigenwise-toolshed
 ```
@@ -92,17 +94,17 @@ Two settings, in `/config` under Quartermaster: Lookups a day (`lookupsPerDay`, 
 
 ## The verbs
 
-A resupply round is a round of improvement proposals.
+A resupply round is one round of improvement, start to finish: `/quartermaster:resupply` is the one command to know. The others are its parts on their own.
 
 | Skill | Does |
 | --- | --- |
 | `/quartermaster:outfit` | Sets up the workspace. Explores the project and mines your history first, names any plugin of ours it finds already installed and leaves it alone with no record, then asks one section at a time, each with a recommended answer: plugins, routing and where builds run, rules, permission rules, codebase map. What you approve in one section is written under one record. |
 | `/quartermaster:setup` | The same as `outfit`, under the name earlier versions and their guides use. You type it; Claude never starts it. |
-| `/quartermaster:resupply` | Runs a resupply round when you ask, or press Draft a fix: mines your past sessions for what the work was for, scores the last round, checks against existing skills and rules, researches what could end in an install, has a second reader try to knock the findings down once, then brings up to seven findings with a yes or no each. Your yes there is the approval: each becomes an accepted proposal with your words on it, waiting for nothing but `/quartermaster:apply`, which you or the session start. |
-| `/quartermaster:apply` | Applies one accepted proposal by id. Records prior bytes first, makes exactly that change, runs its check, tells you the rollback. You or `/quartermaster` start it, never the model. |
+| `/quartermaster:resupply` | The whole round in one command, in one place. It reads your past sessions once, opens the round in `/quartermaster` (text where no pane can be drawn) with what got in the way, what has improved and what needs you, judges the changes made earlier by the review rules, checks against existing skills and rules, researches what could end in an install, has a second reader try to knock the findings down once, then brings one recommendation per issue, up to seven. Your yes is the approval. Writing is a second answer: it shows what each approved change would write and asks whether to write the selected ones now or leave them approved, writes only those, one at a time by the apply steps, and ends with one result. Typed again it resumes the open round with every answer kept, also from a subfolder. With a candidate fingerprint (Draft a fix) it drafts for that one line only. |
+| `/quartermaster:apply` | Applies one accepted proposal by id. Records prior bytes first, makes exactly that change, runs its check, tells you the rollback. It starts on your word only: typed by you, the Apply button, or your "write it now" in a round, which follows the same steps. |
 | `/quartermaster:inspect` | Read-only health check: is each Toolshed plugin installed, loaded in this session and actually used; are routing killers set (`CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, a blocking `availableModels`); is the agent teams switch (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`) on in the project settings, the local settings, the home settings or this session's environment, said in one line with what it does to an agent's return, every file to take the line out of by hand (or keep it, for agent teams used on purpose) and whether git tracks the file; did any hook get cancelled, named. It lists only this project's plugin rows, with enabled as it is in that project's folder. |
-| `/quartermaster:review` | The verdict pass. For each applied change, was it used since and did its check move? Asks keep, improve or roll back only where there's evidence either way. |
-| `/quartermaster:insights` | Opens How the work went in the `/quartermaster` pane (text where no pane can be placed), after writing a fresh summary of your recent sessions; `all` for every project. Claude Code's own `/insights` writes a report that ends at the suggestion; this view sits where you answer, and the next look shows whether a change was used. |
+| `/quartermaster:review` | The verdict pass on earlier changes only. For each applied change, was it used since and did its check move? Asks keep, improve or roll back only where there's evidence either way. A round does the same pass as its second step. |
+| `/quartermaster:insights` | The quick look, read-only: opens How the work went in the `/quartermaster` pane (text where no pane can be placed) from a summary of your recent sessions, reading them again only when they changed; `all` for every project, the only look across projects. Claude Code's own `/insights` writes a report that ends at the suggestion; this view sits where you answer, and one command (`/quartermaster:resupply`) takes it from there. |
 | `/quartermaster:report` | Drafts a sanitized upstream issue when the friction comes from a shipped plugin. Searches existing issues first. You send it. |
 
 ### The mining pass

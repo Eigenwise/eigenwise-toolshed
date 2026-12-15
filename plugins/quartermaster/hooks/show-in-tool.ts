@@ -57,3 +57,12 @@ export async function runShowIn($: EngineInterface, input: ToolInput, files: Fil
 
   return choice === undefined ? look($, files, cwd, can) : record($, files, cwd, choice, can)
 }
+
+/** A round is drawn in the pane unless the person chose another place for rounds, or no pane can be drawn here. */
+export async function roundGoesToThePane($: EngineInterface, files: FileSystem, cwd: string): Promise<boolean> {
+  const canDrawPane = hasSomeoneToTell(await $.session.surfaces())
+  const stored = parseShowIn(await readIfPresent(files, showInPath(cwd)).catch(() => undefined))
+  const shown = whereShown({ stored, published: await publishedChoice($), canDrawPane, canPublish: false })
+
+  return shown.isKnown ? shown.place === 'pane' : canDrawPane
+}

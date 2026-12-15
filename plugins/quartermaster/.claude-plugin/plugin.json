@@ -1,11 +1,11 @@
 {
   "name": "quartermaster",
-  "version": "3.3.1",
+  "version": "3.4.0",
   "description": "Notices what you keep doing by hand, proposes one fix at a time, applies it when you say yes, and checks later whether it helped.",
   "license": "MIT",
   "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
   "author": { "name": "Eigenwise" },
-  "engines": { "claude-code": ">=2.1.325" },
+  "engines": { "claude-code": ">=2.1.337" },
   "types": "./types/index.d.ts",
   "userConfig": {
     "lookupsPerDay": {

@@ -7,6 +7,8 @@ description: Judge Quartermaster changes already applied, from the evidence sinc
 
 For each applied change, separate what worked when it was applied, what was observed later, and what the person decides.
 
+This skill judges earlier changes only. A whole round (`/quartermaster:resupply`) does these same steps as its second step, so never run both for one question.
+
 Quartermaster offers a change for review after three worked sessions if its proposal still has no verdict. Claude hears the offer beside a first prompt, and `/quartermaster` shows a Review button. When someone answers for one change and leaves another open, the unanswered one stays eligible for the next offer. A person can also ask for a review at any time. When the person says no to the offer, record it with the proposal tool's `round-later`.
 
 ## 1. Gather

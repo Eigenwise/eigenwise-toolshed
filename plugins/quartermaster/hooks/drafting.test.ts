@@ -7,6 +7,7 @@ import { draftDueProposal, draftsDirectoryFor } from './drafting'
 import type { DraftingSources } from './drafting'
 import { parseProposal } from './proposals'
 import { forgetStoredProposals } from './store'
+import { withCountedVersions } from './disk-in-memory'
 import type { DirectoryEntry, FileSystem } from './store'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
@@ -46,7 +47,7 @@ const unusedSkill = (name: string): Candidate => ({
 })
 
 const sourcesFor = (disk: Disk, cwd: string, candidates: readonly Candidate[], overrides: Partial<DraftingSources> = {}): DraftingSources => ({
-  files: fileSystemOf(disk),
+  files: withCountedVersions(fileSystemOf(disk)),
   cwd,
   candidates,
   impressionsPath: `/home/.claude/quartermaster/events/${cwd.slice(1)}/impressions.jsonl`,

@@ -218,7 +218,11 @@
       },
       {
         "file": "scripts/insights-summary.mjs",
-        "what": "Runs the mining and writes `.claude/quartermaster/private/insights.json`, the small summary How the work went in `/quartermaster` draws. Numbers, names and a clipped, masked quote; on this machine only. `--all-projects` for every project."
+        "what": "Writes `.claude/quartermaster/private/insights.json`, the small summary How the work went in `/quartermaster` draws, reading the sessions again only when they changed since the last look. Numbers, names and a clipped, masked quote; on this machine only. `--all-projects` for every project."
+      },
+      {
+        "file": "scripts/round-look.mjs",
+        "what": "The one look a round takes: reads the project's recent sessions once, prints the mining aggregate and writes the summary the pane draws from that same reading. A second look at the same sessions reads none of them again (`look.reused`), and what it keeps (`.claude/quartermaster/private/evidence-snapshot.json`) stays on this machine. From a subfolder it reads the project the folder belongs to. `[project path] [--days 30] [--sessions 40]`."
       },
       {
         "file": "scripts/round-page.mjs",

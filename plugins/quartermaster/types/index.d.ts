@@ -29,6 +29,8 @@ export type QuartermasterProposalCard = {
   body: string
   answered?: string
   reason?: string
+  /** The day and outcome of the check Claude ran when it applied the change, like `2026-12-01 passed`; absent when none was recorded. */
+  applyCheck?: string
 }
 
 /**
@@ -44,8 +46,14 @@ export type QuartermasterRecords = {
   setAsideUntil?: Record<string, string>
 }
 
-/** Which detail the inbox pane shows: a proposal, a noticed line or How the work went; none set means the list. */
-export type QuartermasterInboxView = { proposal?: string; candidate?: string; insights?: boolean }
+/** Which detail the inbox pane shows: a proposal, a noticed line, How the work went or the open round; none set means the list. */
+export type QuartermasterInboxView = { proposal?: string; candidate?: string; insights?: boolean; round?: boolean }
+
+/**
+ * The open improvement round, as far as a drawing needs it to redraw: which one, where it stands, and when it last
+ * changed. Its findings and the person's words stay in `.claude/quartermaster/private/round-open.json`.
+ */
+export type QuartermasterOpenRound = { id: string; stage: string; changed: number; isClosed: boolean } | null
 
 /** What the person has typed so far as the reason for rejecting the proposal on screen. */
 export type QuartermasterRejectionReason = string
@@ -112,6 +120,7 @@ declare module 'claude-code' {
       candidates: QuartermasterCandidate[]
       records: QuartermasterRecords
       view: QuartermasterInboxView
+      openRound: QuartermasterOpenRound
       rejectionReason: QuartermasterRejectionReason
       reasonIsKept: QuartermasterReasonIsKept
       pressProblem: QuartermasterPressProblem

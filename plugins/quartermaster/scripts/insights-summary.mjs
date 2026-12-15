@@ -6,7 +6,9 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { trailSessionId } from '../hooks/trail-session-id.mjs';
-import { configDirectory, mine, parseArguments } from './mine.mjs';
+import { minedOnce } from './evidence-snapshot.mjs';
+import { configDirectory, parseArguments } from './mine.mjs';
+import { projectHomeOf } from './project-home-of.mjs';
 import { maskedClip } from './mine-text.mjs';
 import { pluginWasUsed, skillWasUsed } from './insights-carried.mjs';
 import { readInstalledSkills, readSwitchedOnPlugins } from './insights-installed.mjs';
@@ -126,13 +128,19 @@ export function readInstalled(environment, projectPath, allProjects) {
   return { plugins: readSwitchedOnPlugins(config, projectPath, allProjects), skills: readInstalledSkills(config, projectPath, allProjects) };
 }
 
-export async function writeInsights(projectPath, environment, nowMs, options = {}) {
-  const aggregate = await mine(projectPath, environment, nowMs, options);
-  const summary = insightsSummary(aggregate, readInstalled(environment, projectPath, options.allProjects === true), nowMs);
+/** Writes the summary of an aggregate already mined, so a round's one reading serves the pane too. `madeAt` is when the sessions were read. */
+export function writeInsightsFrom(aggregate, projectPath, environment, madeAt, options = {}) {
+  const summary = insightsSummary(aggregate, readInstalled(environment, projectPath, options.allProjects === true), madeAt);
   keepRecordsOutOfGit(projectPath);
   keepPrivateFolderOutOfGit(projectPath);
   writeInto(path.join(projectPath, INSIGHTS_FILE), `${JSON.stringify(summary, null, 2)}\n`);
   return summary;
+}
+
+/** Reads the sessions only when they changed since the last look; the same sessions give the same summary without a scan. */
+export async function writeInsights(projectPath, environment, nowMs, options = {}, scan = undefined) {
+  const { aggregate, made } = await minedOnce(projectPath, environment, nowMs, options, scan);
+  return writeInsightsFrom(aggregate, projectPath, environment, Date.parse(made), options);
 }
 
 const sessionsWords = (count) => `${count} ${count === 1 ? 'session' : 'sessions'}`;
@@ -144,7 +152,7 @@ function isEntryPoint() {
 if (isEntryPoint()) {
   try {
     const { projectPath, ...options } = parseArguments(process.argv.slice(2));
-    const project = path.resolve(projectPath ?? process.cwd());
+    const project = projectHomeOf(projectPath ?? process.cwd(), process.env);
     const summary = await writeInsights(project, process.env, Date.now(), options);
     process.stdout.write(`Wrote ${INSIGHTS_FILE}: ${sessionsWords(summary.window.workedIn)} you worked in, ${summary.window.from ?? 'none'} to ${summary.window.to ?? 'none'}. /quartermaster shows it.\n`);
   } catch (error) {

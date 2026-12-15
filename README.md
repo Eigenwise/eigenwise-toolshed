@@ -20,7 +20,7 @@ There is no separate quality plugin. The review that runs on finished work check
 
 ## Install
 
-You need Claude Code 2.1.325 or newer (2.1.333 for Live Rules), git, and Node on the PATH.
+You need Claude Code 2.1.325 or newer (2.1.333 for Live Rules, 2.1.337 for Quartermaster), git, and Node on the PATH.
 
 ```bash
 claude plugin marketplace add Eigenwise/eigenwise-toolshed
@@ -42,7 +42,7 @@ Run `/quartermaster:outfit` in a project, new or existing.
 
 After that, describe a problem. Sidequest sizes it. Small and exact, it just does it. Bigger or fuzzy, it reproduces the bug or reads the code first and comes back with findings, options, pushback and a short round of questions. `/board` shows the board beside the chat. When the work is done in a repository with a remote, the session pushes a branch and opens a pull request, and where other people commit too, it leaves the merge to you.
 
-`/quartermaster` opens Quartermaster's inbox of proposals, each with Approve, Reject, Never this kind, Already handled and Later.
+After some sessions of work, `/quartermaster:resupply` runs one whole improvement round: what got in the way, whether earlier changes helped, what to change next, and it writes what you say yes to. `/quartermaster` opens Quartermaster's inbox of proposals, each with Approve, Reject, Never this kind, Already handled and Later, and the round when one is open.
 
 ## How it works
 

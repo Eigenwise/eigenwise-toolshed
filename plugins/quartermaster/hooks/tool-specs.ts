@@ -116,3 +116,40 @@ export const PROPOSAL_TOOL = {
   isDeferred: true,
 }
 
+
+export const ROUND_TOOL = {
+  name: 'round',
+  description:
+    'One Quartermaster improvement round in this project, from the look back to the result, kept in .claude/quartermaster/private/round-open.json so it resumes after an interruption, from a subfolder or in another session. One step per call. open starts a round or resumes the open one (one left for a week is closed and a new one starts), and shows it: in the /quartermaster pane where one can be drawn, as text where none can. Its answer lists what is settled, which is never asked again. show redraws it, with stage (looking, reviewing, finding, deciding, applying) when the round moved on. finding puts one recommendation in the round: key (the fingerprint of the issue), title, why, effect (what should get better), verify (how that will be checked), sources (the other fingerprints it rests on) and improves (the applied proposal a review said to improve). One the person turned down, set aside, or that a proposal already answers is left out and the answer says why; two on one issue become one; one already proposed is shown as that proposal. With answer later it sets a finding aside. A yes, a no and a never this kind are recorded with the proposal tool (create, then decide) and read from there. write records the person\'s answer on writing one approved proposal: choice now with files (every file it will create or edit, as shown to them) and words (what they said), or choice later to leave it approved. Approving is not that answer, and neither is a review verdict, opening the round or starting it. Only an accepted proposal with no change recorded is written, and record-change then refuses a file that was not shown or that changed since. close ends the round and returns its one result: what changed, what is still open, what needs evidence later. Subagents cannot call it.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      step: { type: 'string', enum: ['open', 'show', 'finding', 'write', 'close'], description: 'What to do.' },
+      stage: { type: 'string', enum: ['looking', 'reviewing', 'finding', 'deciding', 'applying'], description: 'show only: where the round is now.' },
+      finding: {
+        type: 'object',
+        description: 'finding only: one recommendation, or key with answer later.',
+        properties: {
+          key: { type: 'string', description: 'The fingerprint of the issue: a candidate fingerprint from the evidence tool, struggle: and the theme, or one of your own in plain words.' },
+          title: { type: 'string', description: 'The recommendation in a few plain words.' },
+          why: { type: 'string', description: 'The reason, in one line, with what attests it.' },
+          effect: { type: 'string', description: 'What should get better, in one line.' },
+          verify: { type: 'string', description: 'How that will be checked, in one line.' },
+          sources: { type: 'array', items: { type: 'string' }, description: 'Other fingerprints the same issue showed up as.' },
+          improves: { type: 'string', description: 'The applied proposal a review said to improve, like P-0003.' },
+          answer: { type: 'string', enum: ['later'], description: 'Sets the finding aside for now.' },
+          words: { type: 'string', description: 'What the person said, with answer.' },
+        },
+        required: ['key'],
+        additionalProperties: false,
+      },
+      id: { type: 'string', description: 'write only: the approved proposal, like P-0007.' },
+      choice: { type: 'string', enum: ['now', 'later'], description: 'write only: the person said to write it now, or to leave it approved for later.' },
+      words: { type: 'string', description: 'write only: what the person said. Required with now.' },
+      files: { type: 'array', items: { type: 'string' }, description: 'write with now: every file the change will create or edit, relative to the project, as shown to the person.' },
+    },
+    required: ['step'],
+    additionalProperties: false,
+  },
+  isDeferred: true,
+}

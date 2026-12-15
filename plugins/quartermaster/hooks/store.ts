@@ -25,6 +25,48 @@ export type FileSystem = {
   list: (path: string) => Promise<DirectoryEntry[]>
 }
 
+/**
+ * The host's write that lands only while the file still stands at the version it was read at. A file that is not there
+ * stands at 0, so a write at 0 creates it for one caller alone. The host makes these writes take turns across every
+ * session that shares a configuration directory.
+ */
+export type VersionedFiles = FileSystem & {
+  version: (path: string) => Promise<number>
+  writeAtVersion: (path: string, text: string, version: number) => Promise<boolean>
+}
+
+export const OVERTAKEN_RECORD = 'another session kept changing the same record, so nothing was written here. Do this step again'
+
+const CHANGE_ATTEMPTS = 5
+
+/** `text` left out means the record is right as it stands: nothing is written. */
+type ChangedText<Kept> = { text?: string; kept: Kept }
+
+const landed = async (files: VersionedFiles, path: string, text: string | undefined, version: number): Promise<boolean> =>
+  text === undefined || files.writeAtVersion(path, text, version)
+
+/**
+ * Reads a record, changes it and writes it only while it still stands as it was read. When another session wrote in
+ * between, the change is made again on what that session left, so neither write is lost. Seen on 15 December 2026 with
+ * a plain write and a read-back: a session whose write was slow overwrote a finding another session had been told was
+ * kept. `change` runs once per attempt, on the record as it stands then, and must do nothing else.
+ */
+export const changeFile = async <Kept>(files: VersionedFiles, path: string, change: (text: string | undefined) => ChangedText<Kept>): Promise<Kept> => {
+  for (let attempt = 0; attempt < CHANGE_ATTEMPTS; attempt += 1) {
+    const version = await files.version(path)
+    const changed = change(version === 0 ? undefined : await files.read(path))
+    if (await landed(files, path, changed.text, version)) return changed.kept
+  }
+  throw new Error(OVERTAKEN_RECORD)
+}
+
+/** A step that could not land its change says so as a refusal, never as a crash and never as done. */
+export const refusedWhenOvertaken = <Answer>(step: Promise<Answer>, refusal: (text: string) => Answer): Promise<Answer> =>
+  step.catch((error: unknown) => {
+    if (error instanceof Error && error.message === OVERTAKEN_RECORD) return refusal(OVERTAKEN_RECORD)
+    throw error
+  })
+
 export const quartermasterDirectory = (cwd: string): string => `${cwd}/.claude/quartermaster`
 
 const legacyImpressionsPath = (cwd: string): string => `${quartermasterDirectory(cwd)}/impressions.jsonl`
@@ -64,8 +106,8 @@ const fileNamesIn = async (files: FileSystem, directory: string): Promise<string
     ? (await files.list(directory)).filter(entry => entry.kind === 'file').map(entry => entry.name)
     : []
 
-const appendText = async (files: FileSystem, path: string, text: string): Promise<void> =>
-  files.write(path, ((await readIfPresent(files, path)) ?? '') + text)
+const appendText = (files: VersionedFiles, path: string, text: string): Promise<void> =>
+  changeFile(files, path, before => ({ text: (before ?? '') + text, kept: undefined }))
 
 export const eventsByDay = (events: readonly SensedEvent[]): Map<string, SensedEvent[]> => {
   const days = new Map<string, SensedEvent[]>()
@@ -242,21 +284,33 @@ export const readProposal = async (
   return text === undefined ? undefined : parseProposal(text)
 }
 
-export const writeProposal = async (files: FileSystem, cwd: string, proposal: Proposal): Promise<string> => {
-  const path = proposalPath(cwd, proposal.id)
+/** A proposal file as it was read, with the version a later write of it has to find still standing; 0 is no file. */
+export type HeldProposal = { parsed: ReturnType<typeof parseProposal> | undefined; version: number }
+
+export const readHeldProposal = async (files: VersionedFiles, cwd: string, id: string): Promise<HeldProposal> => {
+  const version = await files.version(proposalPath(cwd, id))
+
+  return { parsed: version === 0 ? undefined : await readProposal(files, cwd, id), version }
+}
+
+/**
+ * Writes a proposal only while its file still stands at `version`: 0 for a new one, so two sessions never take the same
+ * id, and the version it was read at for a change, so an answer another session gave in between is never written over.
+ * False when it did not land, and nothing was written.
+ */
+export const writeProposal = async (files: VersionedFiles, cwd: string, proposal: Proposal, version: number): Promise<boolean> => {
   await keepRecordsOutOfGit(files, cwd)
   forgetStoredProposals()
-  await files.write(path, serializeProposal(proposal))
 
-  return path
+  return files.writeAtVersion(proposalPath(cwd, proposal.id), serializeProposal(proposal), version)
 }
 
 export const readRejections = async (files: FileSystem, cwd: string): Promise<Rejection[]> =>
   parseRejections((await readIfPresent(files, rejectedPath(cwd))) ?? '')
 
-export const addRejections = async (files: FileSystem, cwd: string, added: readonly Rejection[]): Promise<void> => {
+export const addRejections = async (files: VersionedFiles, cwd: string, added: readonly Rejection[]): Promise<void> => {
   await keepRecordsOutOfGit(files, cwd)
-  await files.write(rejectedPath(cwd), serializeRejections(withRejections(await readRejections(files, cwd), added)))
+  await changeFile(files, rejectedPath(cwd), before => ({ text: serializeRejections(withRejections(parseRejections(before ?? ''), added)), kept: undefined }))
 }
 
 const roundRecordPath = (cwd: string): string => `${quartermasterDirectory(cwd)}/round.json`
@@ -303,7 +357,7 @@ export const readImpressions = async (files: FileSystem, cwd: string, impression
 }
 
 export const recordImpression = async (
-  files: FileSystem,
+  files: VersionedFiles,
   cwd: string,
   impressionsPath: string,
   impression: Impression,
@@ -312,20 +366,28 @@ export const recordImpression = async (
   await appendText(files, impressionsPath, impressionLine(impression))
 }
 
-const projectPath = (cwd: string, path: string): string =>
+/** Where a path named in a change is on disk: as given when it is absolute, else inside the project. */
+export const projectPath = (cwd: string, path: string): string =>
   /^([A-Za-z]:)?[\\/]/.test(path) ? path : `${cwd}/${path}`
+
+// A backup is saved only where none stands, or where the same bytes already stand: one left by a write that was cut
+// short is the original too. Different bytes mean the file changed after its original was saved.
+const savePrior = async (files: VersionedFiles, path: string, prior: string): Promise<boolean> =>
+  (await files.writeAtVersion(path, prior, 0)) || (await files.read(path)) === prior
 
 /**
  * Saves the bytes of every file before the change touches it. Call it before
- * the first edit: what it saves is what a rollback puts back.
+ * the first edit: what it saves is what a rollback puts back. Undefined when
+ * another session recorded this change first or a file no longer matches its
+ * saved original, and then nothing is saved over what stands.
  */
 export const snapshotChange = async (
-  files: FileSystem,
+  files: VersionedFiles,
   cwd: string,
   proposal: string,
   paths: readonly string[],
   created: string,
-): Promise<ChangeRecord> => {
+): Promise<ChangeRecord | undefined> => {
   const directory = changeDirectory(cwd, proposal)
   await keepRecordsOutOfGit(files, cwd)
   const priors = await Promise.all(paths.map(path => readIfPresent(files, projectPath(cwd, path))))
@@ -336,11 +398,13 @@ export const snapshotChange = async (
     files: touchedFiles(paths, priors.map(prior => prior !== undefined)),
   }
   for (const [index, prior] of priors.entries()) {
-    if (prior !== undefined) await files.write(`${directory}/${priorFileName(index)}`, prior)
+    if (prior !== undefined && !(await savePrior(files, `${directory}/${priorFileName(index)}`, prior))) return undefined
   }
-  await files.write(`${directory}/change.json`, `${JSON.stringify(record, null, 2)}\n`)
+  // The record comes last and only where none stands. It is what says the originals are all saved, so a backup that
+  // failed leaves no record, and of two sessions that both got this far one alone takes the change.
+  const hasTakenIt = await files.writeAtVersion(`${directory}/change.json`, `${JSON.stringify(record, null, 2)}\n`, 0)
 
-  return record
+  return hasTakenIt ? record : undefined
 }
 
 export const readChange = async (files: FileSystem, cwd: string, proposal: string): Promise<ChangeRecord | undefined> => {

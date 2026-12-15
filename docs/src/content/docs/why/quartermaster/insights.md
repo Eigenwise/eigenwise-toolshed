@@ -17,7 +17,7 @@ Quartermaster already has the loop that report lacks: proposals you answer, chan
 /quartermaster:insights
 ```
 
-That takes a fresh look and opens the view. Add `all` for every project on this machine. Or open `/quartermaster` and pick the row at the bottom, **How the work went**, which says how old the last look is. **Look again** in the view takes a new one.
+That takes a look and opens the view, and changes nothing. It is the quick, read-only look: when you want to act on it, [`/quartermaster:resupply`](/why/quartermaster/resupply/) starts from the same look and carries on to writing what you say yes to. Add `all` for every project on this machine. Or open `/quartermaster` and pick the row at the bottom, **How the work went**, which says how old the last look is. **Look again** in the view takes a new one.
 
 ## What it shows
 

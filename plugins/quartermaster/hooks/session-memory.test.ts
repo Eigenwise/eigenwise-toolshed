@@ -4,7 +4,8 @@ import type { SensedEvent } from './events'
 import type { Proposal } from './proposals'
 import { SessionMemory } from './session-memory'
 import { forgetStoredProposals, readImpressions, writeProposal } from './store'
-import type { FileSystem } from './store'
+import { withCountedVersions } from './disk-in-memory'
+import type { FileSystem, VersionedFiles } from './store'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
 const HOME_EVENTS = '/home/.claude/quartermaster/events/repo'
@@ -16,7 +17,7 @@ const linesOf = (text: string | undefined): string[] => (text ?? '').split('\n')
 const memoryDisk = (
   refuses: (path: string) => boolean,
   reads: (path: string) => string | undefined = () => undefined,
-): { files: FileSystem; disk: Map<string, string> } => {
+): { files: VersionedFiles; disk: Map<string, string> } => {
   const disk = new Map<string, string>()
   const files: FileSystem = {
     read: async path => reads(path) ?? disk.get(path) ?? '',
@@ -28,10 +29,10 @@ const memoryDisk = (
     list: async () => [],
   }
 
-  return { files, disk }
+  return { files: withCountedVersions(files), disk }
 }
 
-const listingDisk = (seeded: Record<string, string>): { files: FileSystem; disk: Map<string, string>; writes: string[] } => {
+const listingDisk = (seeded: Record<string, string>): { files: VersionedFiles; disk: Map<string, string>; writes: string[] } => {
   const disk = new Map(Object.entries(seeded))
   const writes: string[] = []
   const inFolder = (directory: string) => [...disk.keys()].filter(path => path.startsWith(`${directory}/`) && !path.slice(directory.length + 1).includes('/'))
@@ -45,7 +46,7 @@ const listingDisk = (seeded: Record<string, string>): { files: FileSystem; disk:
     list: async directory => inFolder(directory).map(path => ({ name: path.slice(directory.length + 1), kind: 'file' as const, size: (disk.get(path) ?? '').length })),
   }
 
-  return { files, disk, writes }
+  return { files: withCountedVersions(files), disk, writes }
 }
 
 const typedLine = (day: string): string =>
@@ -71,7 +72,7 @@ test('a day file past the 30 days is emptied at the session start, once, and kee
 
 test('only the day file that failed is kept in the project, and nothing is written twice', async () => {
   const { files, disk } = memoryDisk(path => path.startsWith(HOME_EVENTS) && path.includes('2026-11-16'))
-  const memory = new SessionMemory(files, '/repo', HOME_EVENTS, [], 'abc')
+  const memory = new SessionMemory(withCountedVersions(files), '/repo', HOME_EVENTS, [], 'abc')
 
   const error = await memory.flush([turnOn('2026-11-15'), turnOn('2026-11-16')], NOW)
 
@@ -129,7 +130,7 @@ test('waiting proposals of a kind turned down for good leave the published waiti
     list: async path =>
       [...disk.keys()].filter(file => file.startsWith(`${path}/`)).map(file => ({ name: file.slice(path.length + 1), kind: 'file' as const })),
   }
-  const memory = new SessionMemory(files, '/repo', HOME_EVENTS, [], 'abc')
+  const memory = new SessionMemory(withCountedVersions(files), '/repo', HOME_EVENTS, [], 'abc')
 
   expect((await memory.load(NOW)).waiting).toBe(1)
   disk.set('/repo/.claude/quartermaster/rejected.md', '# Rejected\n\n')
@@ -174,7 +175,7 @@ test('opening a review leaves both changes due; answering one settles only that 
     expect: 'uses', baseline: 0, created: '2026-11-12', body: 'Build script.',
   }
   const second: Proposal = { ...first, id: 'P-0002', target: 'test', evidence: ['script:test'] }
-  const save = (proposal: Proposal) => writeProposal(files, '/repo', proposal)
+  const save = async (proposal: Proposal) => writeProposal(files, '/repo', proposal, await files.version(`/repo/.claude/quartermaster/proposals/${proposal.id}.md`))
   await save(first)
   await save(second)
   const memory = new SessionMemory(files, '/repo', HOME_EVENTS, [], 'now')

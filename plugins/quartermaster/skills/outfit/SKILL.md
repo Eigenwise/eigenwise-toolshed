@@ -106,4 +106,4 @@ Nothing is written into the home directory unless the human asks by name.
 
 ## 5. Activate and verify
 
-Check: the `plugins` listing above, run again, shows each piece enabled at the scope you installed it at, the files you wrote are there, and any promised check passes. Report what you confirmed and what you could not. Only a new, empty project then loads Sidequest's `sidequest:plan` skill. An existing project is done here.
+Check: the `plugins` listing above, run again, shows each piece enabled at the scope you installed it at, the files you wrote are there, and any promised check passes. Report what you confirmed and what you could not. Close with the one command to remember from here on, in one line: `/quartermaster:resupply` runs a whole improvement round after some sessions of work, from what got in the way to writing what they say yes to. Only a new, empty project then loads Sidequest's `sidequest:plan` skill. An existing project is done here.

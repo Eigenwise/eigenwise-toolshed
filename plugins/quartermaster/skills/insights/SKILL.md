@@ -18,7 +18,7 @@ Run each command alone and exactly as written: one command per call, with no `cd
 node "${CLAUDE_PLUGIN_ROOT}/scripts/insights-summary.mjs" "${CLAUDE_PROJECT_DIR}"
 ```
 
-With the argument `all`, add `--all-projects`: every project on this machine, still written into this project's records folder. The script runs the same mining as a resupply round (30 days or 40 sessions, whichever is fewer) and writes the summary: the window, the heaviest sessions a person typed in, goals, areas, corrections by theme with a clipped and masked quote, blocked calls, interrupts, failed calls, plugins and skills by use, and what is switched on with no recorded use. It prints one line. A failing script: say so in one line with its error and stop.
+With the argument `all`, add `--all-projects`: every project on this machine, still written into this project's records folder. Every project is only ever looked at on that word: a round never does. The script reads the same sessions as a round (30 days or 40 sessions, whichever is fewer), and when a round already read exactly those it reads none again. It writes the summary: the window, the heaviest sessions a person typed in, goals, areas, corrections by theme with a clipped and masked quote, blocked calls, interrupts, failed calls, plugins and skills by use, and what is switched on with no recorded use. It prints one line. A failing script: say so in one line with its error and stop.
 
 ## 2. Open the view
 
@@ -28,7 +28,7 @@ Call `mcp__quartermaster__proposal` with `operation: show-insights`. It opens th
 
 Two lines, no more, from what the view shows. Lead with the loop: a proposal that waits, a struggle seen in several sessions with nothing proposed yet, an applied change that was never used, a goal never met. Then the one fact that most explains it. Quote counts only as the view printed them. Never list the sections back, never repeat a quote, and never copy a word that looks like a credential: masking misses a secret written as an ordinary word.
 
-When something would help and nothing waits for it yet, say a round can draft it (`/quartermaster:resupply`). The person answers proposals in the pane; this skill writes no proposal and changes nothing in the project.
+This is the quick look: it reads and shows, and ends there. When something would help and nothing waits for it yet, say one command does the rest, from this look to writing what they say yes to: `/quartermaster:resupply`. The person answers proposals in the pane; this skill writes no proposal and changes nothing in the project.
 
 ## How it differs from /insights
 
