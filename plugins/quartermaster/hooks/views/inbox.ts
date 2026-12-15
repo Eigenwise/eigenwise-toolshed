@@ -27,8 +27,9 @@ export const WHAT_EACH_PRESS_DOES =
   'Draft a fix writes a proposal you approve before anything changes. Later: no reminder about it for a while. ' +
   'Ignore in this project: it is never brought up here again.'
 
+export const APPROVE_FOR_LATER_BUTTON = 'Approve for later'
 export const WHAT_EACH_ANSWER_DOES =
-  'Approve makes the change now, and it can be undone. Reject is remembered for this project. ' +
+  'Approve makes the change now, and it can be undone. Approve for later says yes and writes nothing yet. Reject is remembered for this project. ' +
   'Never this kind turns down every suggestion of this kind in this project. ' +
   'Already handled closes it without that, so it may come back if the same thing keeps happening. Later hides it for a few days.'
 export const REASON_LABEL = 'Your reason (optional)'
@@ -61,6 +62,7 @@ export const isApprovedNotApplied = (card: Pick<ProposalCard, 'status'>): boolea
 export const proposalCard = (proposal: Proposal): ProposalCard => ({
   ...(proposal.answered === undefined ? {} : { answered: proposal.answered }),
   ...(proposal.reason === undefined ? {} : { reason: proposal.reason }),
+  ...(proposal.applyCheck === undefined ? {} : { applyCheck: proposal.applyCheck }),
   id: proposal.id,
   kind: proposal.kind,
   target: proposal.target,

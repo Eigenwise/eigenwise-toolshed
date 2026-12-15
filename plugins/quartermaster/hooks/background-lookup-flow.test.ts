@@ -16,7 +16,8 @@ import type { CatalogEntry } from './catalog-results'
 import { runProposalOperation } from './proposal-tool'
 import { SessionMemory } from './session-memory'
 import { forgetStoredProposals } from './store'
-import type { FileSystem } from './store'
+import { withCountedVersions } from './disk-in-memory'
+import type { FileSystem, VersionedFiles } from './store'
 
 // The lookup's own flow, with the host's agent calls answered as the types say a real host answers them: the test
 // engine answers a plugin's spawn without the agent's id, so the path with an id is played here.
@@ -49,7 +50,7 @@ const KNOWN_WORDS: ReadonlySet<string> = new Set(['release', 'notes', 'drafting'
 
 type World = { files: Map<string, string>; now: number; spawns: AgentSpawnArgs[]; spawnAnswer: AgentSpawnResult; listed: CatalogEntry[] }
 
-const filesOf = (world: World): FileSystem => ({
+const plainFilesOf = (world: World): FileSystem => ({
   read: async path => world.files.get(path) ?? '',
   write: async (path, text) => {
     world.files.set(path, text)
@@ -60,6 +61,8 @@ const filesOf = (world: World): FileSystem => ({
       .filter(key => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/'))
       .map(key => ({ name: key.slice(path.length + 1), kind: 'file' as const })),
 })
+
+const filesOf = (world: World): VersionedFiles => withCountedVersions(plainFilesOf(world))
 
 const hostOf = (world: World): LookupHost => ({
   now: async () => world.now,

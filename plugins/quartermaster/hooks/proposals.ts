@@ -96,6 +96,12 @@ const FOUND_INSTALLED_EVIDENCE = 'found-installed:'
  * found-installed script wrote only its own `found-installed:` fingerprint. A change a person asked for directly
  * has none either.
  */
+/** Everything a proposal stands for: its own kind and target, and each piece of evidence behind it. */
+export const proposalFingerprints = (proposal: { kind: string; target: string; evidence: readonly string[] }): string[] => [
+  fingerprintOf(proposal.kind, proposal.target),
+  ...proposal.evidence,
+]
+
 export const cameFromACandidate = (proposal: Pick<Proposal, 'evidence'>): boolean =>
   proposal.evidence.some(fingerprint => !fingerprint.startsWith(FOUND_INSTALLED_EVIDENCE))
 

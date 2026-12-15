@@ -12,6 +12,8 @@ import { THEMES_ARE_DATA } from '../struggle-words'
 import { groupingHash, STRUGGLE_CACHE_VERSION } from '../struggle-cache'
 import type { StruggleKind } from '../struggle-words'
 import { REASON_HINT, REASON_LABEL, inboxText, noticedCandidates, projectNameOf, UNNAMED_PROJECT } from './inbox'
+import { FULL_ROUND_HINT } from './round-words'
+import { countedDisk } from '../disk-in-memory'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
 const QUARTERMASTER_FOLDER = '/repo/.claude/quartermaster'
@@ -66,11 +68,11 @@ const brokenSession = { cannotTakeLines: false }
 const fakeDisk = (on: On, files: Map<string, string>): void => {
   on('fs.exists', (_, e) => ({ value: files.has(portable(e.path)) || hasDirectory(files, portable(e.path)) }))
   on('fs.read', (_, e) => ({ value: files.get(portable(e.path)) ?? '' }))
+  const counted = countedDisk(files)
+  on('fs.stat', (_, e) => (files.has(portable(e.path)) ? { value: { kind: 'file', isLink: false, size: 0, mtimeMs: NOW, version: counted.versionOf(portable(e.path)) } } : { deny: 'ENOENT' }))
   on('fs.write', (_, e) => {
     if (brokenWrites.pathPart !== undefined && portable(e.path).includes(brokenWrites.pathPart)) throw new Error('disk is full')
-    files.set(portable(e.path), e.text)
-
-    return { value: undefined }
+    return { value: counted.write(portable(e.path), e.text, e.ifVersion) }
   })
   on('fs.list', (_, e) => ({ value: directChildren(files, portable(e.path)) }))
 }
@@ -190,7 +192,7 @@ test('the inbox lists a seeded proposal and a noticed candidate on every surface
       'Quartermaster checks later whether this helped: hand-typed npm run build per week. Today: 14.',
     )
     expect((await ui.find({ type: 'Text', text: /^Approve makes/ }))?.text).toBe(
-      'Approve makes the change now, and it can be undone. Reject is remembered for this project. Never this kind turns down every suggestion of this kind in this project. Already handled closes it without that, so it may come back if the same thing keeps happening. Later hides it for a few days.',
+      'Approve makes the change now, and it can be undone. Approve for later says yes and writes nothing yet. Reject is remembered for this project. Never this kind turns down every suggestion of this kind in this project. Already handled closes it without that, so it may come back if the same thing keeps happening. Later hides it for a few days.',
     )
     expect(await ui.find({ key: 'approve' })).toBeDefined()
     await ui.press({ key: 'back' })
@@ -652,6 +654,8 @@ test('/quartermaster answers in text where nothing draws a pane', async ($, on) 
       'Answer in this chat, by id: say "approve P-0007", "reject P-0007", "never this kind P-0007", "already handled P-0007" or "later P-0007".',
       '',
       SHOW_IN_HINT.chat,
+      '',
+      FULL_ROUND_HINT,
     ].join('\n'),
   )
 })
@@ -894,6 +898,8 @@ test('/quartermaster in text lists a due round and how to answer it in words', a
       'Answer in this chat: "run the round", "review" or "later".',
       '',
       THEMES_ARE_DATA,
+      '',
+      FULL_ROUND_HINT,
     ].join('\n'),
   )
 })

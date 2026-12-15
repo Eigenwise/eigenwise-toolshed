@@ -15,7 +15,11 @@ import type { Published } from './session-memory'
 import { answerEvidence } from './evidence-tool'
 import { runProposalOperation } from './proposal-tool'
 import type { ToolAnswer } from './proposal-tool'
-import { EVIDENCE_TOOL, PROPOSAL_TOOL, STRUGGLES_TOOL } from './tool-specs'
+import { EVIDENCE_TOOL, PROPOSAL_TOOL, ROUND_TOOL, STRUGGLES_TOOL } from './tool-specs'
+import { runRoundStep } from './round-tool'
+import { filesOfSession } from './session-files'
+import { keepWordToWrite } from './round-store'
+import { forgetProjectHome, projectFolderNote, projectHomeOfSession } from './session-project-home'
 import { answerStruggles } from './struggles-tool'
 import { struggleReadingSkipped } from './struggles'
 import { FirstPromptNotice, hasSomeoneToTell, isPersonsOwnWords, namedImpression, stillWaitsToBeNamed } from './proposal-notice'
@@ -32,7 +36,6 @@ import { readSessionTrailsForARound } from './round-reading-start'
 import { claimTrailReading, isClaimStillOurs } from './round-reading-claim'
 import { rejectedFingerprints } from './rejections'
 import { changeRoundRecord, forgetStoredProposals, readImpressions, readProposal, readRejections, readRoundRecord, recordImpression } from './store'
-import type { FileSystem } from './store'
 import { configDirectoryOfSession } from './session-config-directory'
 import { RESEARCH_AGENT_TYPE } from './research-agent'
 import { SideReadingInThisSession } from './side-reading'
@@ -40,16 +43,9 @@ import { readTheConversationAside } from './side-reading-start'
 import { publishShownIn, runShowIn } from './show-in-tool'
 import { stringField, stringListOr } from './tool-input'
 import type { ToolInput } from './tool-input'
-import { refreshAtTurnEnd, registerViews, showInsights, showRoundAtPause, showWholeCommandsInPane, startInbox } from './views/register-views'
+import { refreshAtTurnEnd, registerViews, showInsights, showRound, showRoundAtPause, showWholeCommandsInPane, startInbox } from './views/register-views'
 
 let memory: Promise<SessionMemory> | undefined
-
-const filesOf = ($: EngineInterface): FileSystem => ({
-  read: path => $.fs.read(path),
-  write: (path, text) => $.fs.write(path, text),
-  exists: path => $.fs.exists(path),
-  list: path => $.fs.list(path),
-})
 
 const userSkillsOf = async ($: EngineInterface): Promise<string[]> =>
   (await $.command.list().catch(() => [])).filter(command => command.source === 'user').map(command => command.name)
@@ -64,7 +60,7 @@ const conversationOf = async ($: EngineInterface, loadTag: string): Promise<stri
 const openMemory = async ($: EngineInterface, cwd: string): Promise<SessionMemory> => {
   const loadTag = (await $.clock.now()).toString(36)
   const directory = eventsDirectoryFor(await configDirectoryOfSession($), cwd)
-  const session = new SessionMemory(filesOf($), cwd, directory, await userSkillsOf($), loadTag, await conversationOf($, loadTag))
+  const session = new SessionMemory(filesOfSession($), cwd, directory, await userSkillsOf($), loadTag, await conversationOf($, loadTag))
   await session.load(await $.clock.now())
 
   return session
@@ -81,7 +77,7 @@ const remember = (opening: Promise<SessionMemory>): Promise<SessionMemory> => {
 }
 
 const memoryOf = ($: EngineInterface): Promise<SessionMemory> =>
-  memory ?? remember($.session.cwd().then(cwd => openMemory($, cwd)))
+  memory ?? remember(projectHomeOfSession($).then(home => openMemory($, home)))
 
 const publish = async ($: EngineInterface, published: Published): Promise<void> => {
   await $.state.set({ plugin: 'quartermaster', key: 'inbox' } as const, { waiting: published.waiting })
@@ -114,7 +110,7 @@ const eventsFolderOf = async ($: EngineInterface): Promise<string | undefined> =
   try {
     const loaded = await memory?.catch(() => undefined)
 
-    return loaded?.eventsDirectory ?? eventsDirectoryFor(await configDirectoryOfSession($), await $.session.cwd())
+    return loaded?.eventsDirectory ?? eventsDirectoryFor(await configDirectoryOfSession($), await projectHomeOfSession($))
   } catch {
     return undefined
   }
@@ -128,6 +124,12 @@ const evidenceToolFailure = async ($: EngineInterface, cause: string): Promise<D
 const hostResultOf = (answer: ToolAnswer): ToolCallResult => ('deny' in answer ? answer : { result: answer.text })
 
 const SUBAGENT_WRITE = ownToolFailure('a subagent cannot write proposals; return the draft to the main session, which writes it')
+
+// The files of a change are given relative to the project, which a session in a subfolder has to be told once per change.
+const withProjectFolder = async ($: EngineInterface, input: ToolInput, answer: ToolAnswer): Promise<ToolAnswer> =>
+  'deny' in answer || stringField(input, 'operation') !== 'record-change' ? answer : { ...answer, text: `${answer.text}${await projectFolderNote($).catch(() => '')}` }
+
+const SUBAGENT_ROUND = ownToolFailure('a subagent cannot take part in a round; return what you found to the main session, which runs it')
 
 const draftDueProposal = async ($: EngineInterface, session: SessionMemory): Promise<void> => {
   const configDirectory = await configDirectoryOfSession($)
@@ -211,6 +213,18 @@ const noteCorrection = async ($: EngineInterface, e: Parameters<Hook<'prompt.sub
   if (correction !== undefined) await sense($, [correction])
 }
 
+const APPLY_COMMAND = 'quartermaster:apply'
+const ONE_PROPOSAL = /^P-\d+$/
+
+// The apply command for one proposal reaches a session only from outside the model: typed, or pressed in the pane. It
+// is the person's word to write that change, and a round that is open keeps it. Nothing is read for any other prompt.
+const noteApplyCommand = async ($: EngineInterface, e: Parameters<Hook<'prompt.submit'>>[1]): Promise<void> => {
+  const id = e.command?.name === APPLY_COMMAND ? e.command.args.trim() : ''
+  if (!ONE_PROPOSAL.test(id)) return
+  const session = await memoryOf($)
+  await keepWordToWrite(session.files, session.cwd, id, 'ran /quartermaster:apply for it', await $.clock.now())
+}
+
 const sideReading = new SideReadingInThisSession()
 
 let lookups = new LookupsInThisLoad(backgroundDraftSettingsOf(undefined))
@@ -239,6 +253,7 @@ let pauseGeneration = 0
 const promptSubmitted: Hook<'prompt.submit'> = async ($, e, next) => {
   pauseGeneration += 1
   await noteCorrection($, e).catch(() => undefined)
+  await noteApplyCommand($, e).catch(() => undefined)
   startSideReading($, e)
   const notice = await noticeForThisPrompt($, e)
   // A due round that cannot be worked out must not cost the session its proposal's line.
@@ -330,8 +345,10 @@ const startSession: Hook<'session.start'> = async ($, e, next) => {
   await $.tool.register(EVIDENCE_TOOL)
   await $.tool.register(PROPOSAL_TOOL)
   await $.tool.register(STRUGGLES_TOOL)
+  await $.tool.register(ROUND_TOOL)
   await registerLookupAgent($, lookups).catch(() => undefined)
-  const session = await remember(openMemory($, e.cwd))
+  forgetProjectHome()
+  const session = await remember(projectHomeOfSession($, e.cwd).then(home => openMemory($, home)))
   // A draft that breaks must not stop the session: its candidate stays on the list and the next session tries again.
   await draftDueProposal($, session).catch(() => undefined)
   firstPromptNotice.startSession(await proposalToName($, session).catch(() => undefined))
@@ -562,7 +579,7 @@ export const registerCore = (on: On, options?: PluginOptions): void => {
   on('tool.call', { tool: 'mcp__quartermaster__struggles' }, async ($, e, next) => {
     const otherProjects = stringListOr(toolInputOf(e), 'projects', [])
 
-    return { result: await answerStruggles($, { files: filesOf($), cwd: await $.session.cwd(), otherProjects, signal: next.signal }) }
+    return { result: await answerStruggles($, { files: filesOfSession($), cwd: await projectHomeOfSession($), otherProjects, signal: next.signal }) }
   }).catch(($, e, next) => ({ result: struggleReadingSkipped(causeOf(next.error)) }))
 
   on('tool.call', { tool: 'mcp__quartermaster__proposal' }, async ($, e) => {
@@ -581,8 +598,23 @@ export const registerCore = (on: On, options?: PluginOptions): void => {
     await publish($, await session.refreshRejections(now))
     await publishOffer($, session).catch(() => undefined)
 
-    return hostResultOf(answer)
+    return hostResultOf(await withProjectFolder($, input, answer))
   }).catch(($, e, next) => ownToolFailure('the proposal tool failed; edit the proposal file directly', causeOf(next.error)))
+
+  on('tool.call', { tool: 'mcp__quartermaster__round' }, async ($, e) => {
+    if (e.agentId !== undefined) return SUBAGENT_ROUND
+    const input = toolInputOf(e)
+    const session = await memoryOf($)
+    const now = await $.clock.now()
+    const impressionsPath = impressionsPathFor(await configDirectoryOfSession($), session.cwd)
+    const answer = await runRoundStep(input, { files: session.files, cwd: session.cwd, impressionsPath, now })
+    if ('deny' in answer) return answer
+    await publish($, await session.refreshRejections(now))
+
+    const note = stringField(input, 'step') === 'open' ? `${answer.text}${await projectFolderNote($).catch(() => '')}` : answer.text
+
+    return { result: await showRound($, { step: stringField(input, 'step') ?? '', note, round: answer.round }) }
+  }).catch(($, e, next) => ownToolFailure('the round tool failed; the round is the file .claude/quartermaster/private/round-open.json, and the proposal tool still records every answer', causeOf(next.error)))
 }
 
 export const register: Register = (on, options) => {

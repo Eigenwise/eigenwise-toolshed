@@ -171,7 +171,7 @@ export async function sessionTrails(projectPath, environment, nowMs, options = {
   const window = windowOf(options);
   const budget = createTimeBudget(options);
   const projectsRoot = path.join(configDirectory(environment), 'projects');
-  const { transcripts, cutByFiles } = selectTranscripts(transcriptDirectories(projectsRoot, projectSlug(projectPath)), nowMs, window);
+  const { transcripts, cutByFiles } = selectTranscripts(transcriptDirectories(projectsRoot, projectSlug(projectPath), false, projectPath), nowMs, window);
   const readings = await readSessions(transcripts, budget);
   const sessions = joinedSessions(readings.filter((reading) => reading.ownRecords > 0));
   const privateNames = privateNamesOf(environment, homeOf(environment));

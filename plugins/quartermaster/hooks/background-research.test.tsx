@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { AgentInfo, ModelCompleteResult, On, SessionMessage } from 'claude-code'
 
 import { CONVERSATION_READING_SYSTEM } from './struggle-words'
+import { countedDisk } from './disk-in-memory'
 
 // The plugin as the test engine runs it. That engine answers a plugin's spawn without the agent's id, which the host's
 // types say means nothing started, so here a spawn never becomes a lookup; background-lookup-flow.test.ts plays the
@@ -89,11 +90,9 @@ const startSession = async ($: Engine, on: On, reading: object, seed: (files: Ma
 
     return { value: portable(e.path).endsWith('/data/capability-words.txt') ? 'release\nnotes\ndrafting\n' : (world.files.get(portable(e.path)) ?? '') }
   })
-  on('fs.write', (_, e) => {
-    world.files.set(portable(e.path), e.text)
-
-    return { value: undefined }
-  })
+  const counted = countedDisk(world.files)
+  on('fs.stat', (_, e) => (world.files.has(portable(e.path)) ? { value: { kind: 'file', isLink: false, size: 0, mtimeMs: NOW, version: counted.versionOf(portable(e.path)) } } : { deny: 'ENOENT' }))
+  on('fs.write', (_, e) => ({ value: counted.write(portable(e.path), e.text, e.ifVersion) }))
   on('fs.list', (_, e) => ({ value: directChildren(world.files, portable(e.path)) }))
   mock.clock(on, { now: NOW })
   mock.env(on, { HOME: '/home', USERNAME: 'robin' })

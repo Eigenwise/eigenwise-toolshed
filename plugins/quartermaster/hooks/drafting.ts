@@ -11,13 +11,13 @@ import { settledFingerprints } from './proposals'
 import { rejectedFingerprints } from './rejections'
 import { readSkillsWithOverride } from './skill-overrides'
 import { keepRecordsOutOfGit, quartermasterDirectory, readImpressions, readProposals, readRejections } from './store'
-import type { FileSystem } from './store'
+import type { VersionedFiles } from './store'
 
 export { draftsDirectoryFor } from './one-draft-a-day'
 
 /** What a session holds at its start that drafting needs: it reads only the proposals, rejections, impressions and local settings. */
 export type DraftingSources = {
-  files: FileSystem
+  files: VersionedFiles
   cwd: string
   candidates: readonly Candidate[]
   impressionsPath: string

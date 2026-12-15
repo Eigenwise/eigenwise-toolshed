@@ -7,7 +7,7 @@ import { currentEvidence, firstDayOfWindow } from './evidence-tool'
 import type { EvidenceSources } from './evidence-tool'
 import { rejectedFingerprints } from './rejections'
 import { appendDayEvents, emptyDayFilesBeforeWindow, eventsByDay, isPersonsTurnEvent, keepRecordsOutOfGit, projectEventsDirectory, readChange, readImpressions, readProposals, readRejections } from './store'
-import type { FileSystem, SessionDayTurns, WrittenDayFiles } from './store'
+import type { SessionDayTurns, VersionedFiles, WrittenDayFiles } from './store'
 import { TurnBuffer } from './sensing'
 import { addSessionTurns, sessionTurnsOf, turnsInPersonSessions } from './session-turns'
 import { draftDueProposal } from './drafting'
@@ -87,7 +87,7 @@ export class SessionMemory {
    * is what counts as one session.
    */
   constructor(
-    readonly files: FileSystem,
+    readonly files: VersionedFiles,
     readonly cwd: string,
     readonly eventsDirectory: string,
     readonly installedSkills: readonly string[],

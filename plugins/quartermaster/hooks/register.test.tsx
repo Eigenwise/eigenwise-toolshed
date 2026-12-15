@@ -4,6 +4,7 @@ import { SHOW_IN_HINT } from './show-in-hint.mjs'
 import { EVIDENCE_TOOL, PROPOSAL_TOOL } from './tool-specs'
 import { THEMES_ARE_DATA } from './struggle-words'
 import type { ModelCompleteResult, On, PromptOrigin, RenderSurface, ToolCallResult } from 'claude-code'
+import { countedDisk } from './disk-in-memory'
 
 const NOW = Date.parse('2026-11-16T10:00:00.000Z')
 const HOME_EVENTS = '/home/.claude/quartermaster/events/repo'
@@ -47,11 +48,11 @@ const fakeDisk = (on: On): Map<string, string> => {
     const key = path.endsWith('/data/capability-words.txt') ? '/plugin/data/capability-words.txt' : path
     return { value: files.get(key) ?? '' }
   })
+  const counted = countedDisk(files)
+  on('fs.stat', (_, e) => (files.has(portable(e.path)) ? { value: { kind: 'file', isLink: false, size: 0, mtimeMs: NOW, version: counted.versionOf(portable(e.path)) } } : { deny: 'ENOENT' }))
   on('fs.write', (_, e) => {
     if (refusedWritePrefix !== undefined && portable(e.path).startsWith(refusedWritePrefix)) throw new Error('disk is full')
-    files.set(portable(e.path), e.text)
-
-    return { value: undefined }
+    return { value: counted.write(portable(e.path), e.text, e.ifVersion) }
   })
   on('fs.list', (_, e) => ({ value: directChildren(files, portable(e.path)) }))
 
@@ -555,7 +556,7 @@ test('a second record-change is refused, so rollback still restores the original
   files.set('/repo/package.json', 'edited')
   const again = await call({ operation: 'record-change', id: 'P-0001', files: ['package.json'] })
   expect(again.deny).toBe(
-    'quartermaster: C-0001 is already recorded for P-0001; recording again would save the edited files over the originals',
+    'quartermaster: C-0001 is already recorded for P-0001; recording again would save the edited files over the originals. If its write was interrupted, the originals are safe as saved: finish the change from the proposal, then update P-0001 to applied',
   )
 
   await call({ operation: 'update', id: 'P-0001', status: 'applied' })

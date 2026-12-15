@@ -2,6 +2,7 @@ import type { ElementTable } from 'claude-code'
 
 import {
   APPLY_BUTTON,
+  APPROVE_FOR_LATER_BUTTON,
   APPROVED_HEADING,
   NO_REASON_TYPED,
   NOTICED_HEADING,
@@ -53,6 +54,10 @@ import type { StruggleCache } from '../struggle-cache'
 import { plainQuote } from '../plain-quote'
 import { NOTHING_READ_YET, STRUGGLES_HEADING, struggleSection } from './struggle-themes'
 import type { ThemeBlock } from './struggle-themes'
+import type { OpenRound } from '../round-state'
+import { isResumable } from '../round-state'
+import { roundView } from './round-pane'
+import { RUN_A_ROUND_ROW, roundInProgressRow } from './round-words'
 
 export type InboxElements = Pick<ElementTable, 'Box' | 'Text' | 'Button' | 'Input' | 'Markdown'>
 
@@ -67,6 +72,7 @@ export type InboxActions = RoundOfferActions & {
   showProposal: (id: string) => void
   showCandidate: (fingerprint: string) => void
   approve: (id: string) => void
+  approveForLater: (id: string) => void
   apply: (id: string) => void
   reject: (id: string) => void
   neverThisKind: (id: string) => void
@@ -80,6 +86,7 @@ export type InboxActions = RoundOfferActions & {
   back: () => void
   showInsights: () => void
   lookAgain: () => void
+  showRound: () => void
 }
 
 export type InboxContent = {
@@ -99,6 +106,8 @@ export type InboxContent = {
   struggles?: StruggleCache
   /** The person's words each background draft came from, by proposal id, read from the private folder for the pane only. */
   quotes?: ReadonlyMap<string, string>
+  /** The round on record: open, or just closed with its result still on screen. */
+  round?: OpenRound
 }
 
 const NO_COMMANDS: ReadonlyMap<string, string> = new Map()
@@ -215,6 +224,23 @@ const insightsRow = ({ Box, Button }: InboxElements, content: InboxContent, acti
   </Box>
 )
 
+const roundOfContent = (content: InboxContent): OpenRound | undefined =>
+  isResumable(content.round, content.now ?? Date.now()) ? content.round : undefined
+
+// The whole round is one press away wherever the list is read: an open one is resumed, and with none open or due, one can be started.
+const roundRow = ({ Box, Button }: InboxElements, content: InboxContent, actions: InboxActions) => {
+  const round = roundOfContent(content)
+  if (round === undefined && content.offer?.round !== undefined) return null
+
+  return (
+    <Box key="round-row" flexDirection="column" marginBottom={1}>
+      <Button key="round" plain onPress={round === undefined ? actions.runRound : actions.showRound}>
+        {round === undefined ? RUN_A_ROUND_ROW : roundInProgressRow(round)}
+      </Button>
+    </Box>
+  )
+}
+
 /** Where this is shown and how to change it, once, under whatever the person is asked to answer. */
 const placeHint = ({ Text }: InboxElements, answersToShow: number) => (answersToShow > 0 ? <Text dimColor>{SHOW_IN_HINT.pane}</Text> : null)
 
@@ -233,6 +259,7 @@ export const inboxList = (elements: InboxElements, content: InboxContent, action
     <Box flexDirection="column">
       {problemLine(elements, content.problem)}
       {isEmpty && <Text dimColor>{NOTHING_TO_SHOW}</Text>}
+      {roundRow(elements, content, actions)}
       {roundSection(elements, offer.round, offerHint(content.insights), actions)}
       {reviewSection(elements, offer.reviews, actions)}
       {section(elements, WAITING_HEADING, waiting)}
@@ -356,6 +383,7 @@ const reasonField = ({ Box, Text, Input }: InboxElements, field: ReasonInTheFiel
 const answerButtons = ({ Box, Button }: InboxElements, card: ProposalCard, actions: InboxActions) => (
   <Box key="proposal-answers" flexDirection="row" flexWrap="wrap" columnGap={1} marginTop={1}>
     <Button key="approve" hotkey="a" variant="primary" onPress={() => actions.approve(card.id)}>Approve</Button>
+    <Button key="approve-for-later" hotkey="f" onPress={() => actions.approveForLater(card.id)}>{APPROVE_FOR_LATER_BUTTON}</Button>
     <Button key="reject" hotkey="r" onPress={() => actions.reject(card.id)}>Reject</Button>
     <Button key="never-kind" hotkey="n" onPress={() => actions.neverThisKind(card.id)}>Never this kind</Button>
     <Button key="handled" hotkey="h" onPress={() => actions.alreadyHandled(card.id)}>Already handled</Button>
@@ -450,12 +478,20 @@ export const candidateDetail = (elements: InboxElements, candidate: Candidate, a
   )
 }
 
-/** A detail whose record has gone (applied, rejected elsewhere) falls back to the list. */
-export const inboxPane = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
+const wholeView = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
   if (content.view.insights === true && content.insights !== undefined) return insightsView(elements, content.insights, content, actions)
+
+  return content.view.round === true && content.round !== undefined ? roundView(elements, content, content.round, actions) : undefined
+}
+
+/** A detail whose record has gone (applied, rejected elsewhere) falls back to the list. */
+const listOrDetail = (elements: InboxElements, content: InboxContent, actions: InboxActions) => {
   const card = content.records.proposals.find(proposal => proposal.id === content.view.proposal)
   if (card !== undefined) return proposalDetail(elements, card, content.candidates, actions, content.problem, content.reason, content.quotes?.get(card.id))
   const candidate = content.candidates.find(noticed => noticed.fingerprint === content.view.candidate)
 
   return candidate === undefined ? inboxList(elements, content, actions) : candidateDetail(elements, candidate, actions, content.wholeCommands)
 }
+
+export const inboxPane = (elements: InboxElements, content: InboxContent, actions: InboxActions) =>
+  wholeView(elements, content, actions) ?? listOrDetail(elements, content, actions)

@@ -36,6 +36,13 @@ import {
 } from './inbox'
 import type { Candidate, ProposalCard, ReasonInTheField, Records, SkillRun } from './inbox'
 import { inboxPane, roundOfferRow } from './inbox-pane'
+import type { OpenRound } from '../round-state'
+import { keepWordToWrite, readOpenRound } from '../round-store'
+import { filesOfSession } from '../session-files'
+import { projectHomeOfSession } from '../session-project-home'
+import { roundGoesToThePane } from '../show-in-tool'
+import { FULL_ROUND_HINT, changedRoundText, resultText, roundReply, roundText, sectionsShown } from './round-words'
+import type { RoundSources, ShownSections } from './round-words'
 import type { InboxActions, RoundOfferActions } from './inbox-pane'
 
 const PANE = 'quartermaster'
@@ -48,22 +55,14 @@ const reasonIsKeptRef = { plugin: 'quartermaster', key: 'reasonIsKept' } as cons
 const candidatesRef = { plugin: 'quartermaster', key: 'candidates' } as const
 const offerRef = { plugin: 'quartermaster', key: 'offer' } as const
 const pauseAnswerRef = { plugin: 'quartermaster', key: 'pauseAnswer' } as const
+const openRoundRef = { plugin: 'quartermaster', key: 'openRound' } as const
 
 const PAUSE_ROW = 'round-offer'
 
-function filesOf($: EngineInterface): FileSystem {
-  return {
-    read: path => $.fs.read(path),
-    write: (path, text) => $.fs.write(path, text),
-    exists: path => $.fs.exists(path),
-    list: path => $.fs.list(path),
-  }
-}
-
 async function workspaceOf($: EngineInterface): Promise<Workspace> {
-  const cwd = await $.session.cwd()
+  const cwd = await projectHomeOfSession($)
 
-  return { files: filesOf($), cwd, impressionsPath: impressionsPathFor(await configDirectoryOfSession($), cwd), now: await $.clock.now() }
+  return { files: filesOfSession($), cwd, impressionsPath: impressionsPathFor(await configDirectoryOfSession($), cwd), now: await $.clock.now() }
 }
 
 /** Set at each turn's end and cleared by the first turn whose events were written, so the status clears itself. */
@@ -86,11 +85,24 @@ async function readKeptStruggles(files: FileSystem, cwd: string): Promise<Strugg
   return parseStruggleCache(await readIfPresent(files, struggleCachePath(cwd)).catch(() => undefined))
 }
 
+// The round on record, read from its file when the pane opens or a step of the round ran, never per tool call. It holds
+// the person's own words, so it stays in this module's memory and only its id and stage go into state.
+let roundOnRecord: OpenRound | undefined
+
+async function rememberRound($: EngineInterface, round: OpenRound | undefined): Promise<void> {
+  roundOnRecord = round
+  await $.state.set(openRoundRef, round === undefined ? null : { id: round.id, stage: round.stage, changed: await $.clock.now(), isClosed: round.closed !== undefined })
+}
+
+async function readRoundOnRecord($: EngineInterface): Promise<void> {
+  await rememberRound($, await readOpenRound(filesOfSession($), await projectHomeOfSession($)).catch(() => undefined))
+}
+
 async function readLastLook($: EngineInterface): Promise<Insights | undefined> {
-  const cwd = await $.session.cwd()
-  lastLook = await readInsights(filesOf($), cwd).catch(() => undefined)
-  keptStruggles = await readKeptStruggles(filesOf($), cwd)
-  draftQuotes = quotesByProposal(await readBackgroundDrafts(filesOf($), cwd))
+  const cwd = await projectHomeOfSession($)
+  lastLook = await readInsights(filesOfSession($), cwd).catch(() => undefined)
+  keptStruggles = await readKeptStruggles(filesOfSession($), cwd)
+  draftQuotes = quotesByProposal(await readBackgroundDrafts(filesOfSession($), cwd))
 
   return lastLook
 }
@@ -184,10 +196,23 @@ async function decide($: EngineInterface, id: string, decision: string, reason?:
   }
 }
 
+// A yes that writes nothing: the change waits under Approved until the person says to write it.
+async function approveForLater($: EngineInterface, id: string): Promise<void> {
+  await decide($, id, 'approve')
+  await showListUnlessPressFailed($)
+}
+
+// A press that starts the apply skill for one change is the person's word to write it, which an open round keeps.
+async function applyOnPress($: EngineInterface, id: string, press: string): Promise<void> {
+  const { files, cwd, now } = await workspaceOf($)
+  await keepWordToWrite(files, cwd, id, `pressed ${press} in /quartermaster`, now).catch(() => undefined)
+  await runSkill($, applySkillRun(id))
+}
+
 async function approve($: EngineInterface, id: string): Promise<void> {
   const isAccepted = await decide($, id, 'approve')
   await showListUnlessPressFailed($)
-  if (isAccepted) await runSkill($, applySkillRun(id))
+  if (isAccepted) await applyOnPress($, id, 'Approve')
 }
 
 async function draft($: EngineInterface, fingerprint: string): Promise<void> {
@@ -326,6 +351,13 @@ async function showInsightsView($: EngineInterface): Promise<void> {
   await $.state.set(viewRef, { insights: true })
 }
 
+async function showRoundView($: EngineInterface): Promise<void> {
+  await readLastLook($)
+  await readRoundOnRecord($)
+  await $.state.set(pressProblemRef, '')
+  await $.state.set(viewRef, { round: true })
+}
+
 function roundOfferActionsFor($: EngineInterface): RoundOfferActions {
   return {
     runRound: () => void runRound($).catch(error => $.ui.toast(`Quartermaster could not start the round: ${errorText(error)}`)),
@@ -351,7 +383,8 @@ function actionsFor($: EngineInterface): InboxActions {
         .then(() => $.state.set(viewRef, { proposal: id })),
     showCandidate: fingerprint => void $.state.set(viewRef, { candidate: fingerprint }),
     approve: id => void approve($, id),
-    apply: id => void runSkill($, applySkillRun(id)),
+    approveForLater: id => void approveForLater($, id),
+    apply: id => void applyOnPress($, id, 'Apply'),
     reject: id => void answerWithReason($, id, REJECT_ANSWER),
     neverThisKind: id => void answerWithReason($, id, NEVER_THIS_KIND_ANSWER),
     alreadyHandled: id => void answerWithReason($, id, HANDLED_ANSWER),
@@ -364,6 +397,7 @@ function actionsFor($: EngineInterface): InboxActions {
     back: () => void $.state.set(pressProblemRef, '').then(() => $.state.set(viewRef, {})),
     showInsights: () => void showInsightsView($),
     lookAgain: () => void runSkill($, { command: INSIGHTS_SKILL, args: '' }),
+    showRound: () => void showRoundView($),
   }
 }
 
@@ -371,10 +405,11 @@ function actionsFor($: EngineInterface): InboxActions {
 export async function startInbox($: EngineInterface): Promise<void> {
   await $.command.register({
     name: 'quartermaster',
-    description: "Quartermaster's suggested fixes for you to answer, what it noticed in this project, and how the work went",
+    description: "Quartermaster's suggested fixes for you to answer, what it noticed in this project, the open improvement round and how the work went",
     immediate: true,
   })
   await readLastLook($)
+  await readRoundOnRecord($).catch(() => undefined)
   await refreshRecords($)
 }
 
@@ -389,6 +424,7 @@ async function openInbox($: EngineInterface): Promise<CommandRunResult> {
   await $.state.set(pressProblemRef, '')
   forgetStoredProposals()
   await readLastLook($)
+  await readRoundOnRecord($)
   const records = await refreshRecords($)
   const opened = await $.ui.open({ id: PANE, title: 'Quartermaster' }).catch(() => undefined)
 
@@ -397,7 +433,7 @@ async function openInbox($: EngineInterface): Promise<CommandRunResult> {
   if (opened?.isPlaced === true) return {}
   const offer = await currentOffer($)
 
-  return { text: `${inboxText(records, candidates, projectNameOf(await $.session.cwd()), dueInWords(offer))}${dataNoteForOffer(offer)}` }
+  return { text: `${inboxText(records, candidates, projectNameOf(await projectHomeOfSession($)), dueInWords(offer))}${dataNoteForOffer(offer)}\n\n${FULL_ROUND_HINT}` }
 }
 
 const NO_LOOK_YET =
@@ -413,6 +449,51 @@ export async function showInsights($: EngineInterface): Promise<string> {
   const opened = await $.ui.open({ id: PANE, title: 'Quartermaster' }).catch(() => undefined)
 
   return opened?.isPlaced === true ? `Opened How the work went in the /quartermaster pane. It shows:\n\n${text}` : `No pane could be placed here, so show the person this:\n\n${text}`
+}
+
+async function roundSourcesOf($: EngineInterface, round: OpenRound): Promise<RoundSources> {
+  // Another session of the project may have answered a proposal since this one last read them.
+  forgetStoredProposals()
+  await readLastLook($)
+
+  return { round, insights: lastLook, struggles: keptStruggles, records: await refreshRecords($), reviewsDue: (await currentOffer($)).reviews, now: await $.clock.now() }
+}
+
+async function placeRound($: EngineInterface): Promise<boolean> {
+  const { files, cwd } = await workspaceOf($)
+  if (!(await roundGoesToThePane($, files, cwd))) return false
+  await $.state.set(pressProblemRef, '')
+  await $.state.set(viewRef, { round: true })
+  const opened = await $.ui.open({ id: PANE, title: 'Quartermaster' }).catch(() => undefined)
+
+  return opened?.isPlaced === true
+}
+
+export type ShownStep = { step: string; note: string; round?: OpenRound }
+
+// What the last step that showed the round said, so a refresh says only what changed and the chat is not filled with the same lines.
+let sectionsLastShown: ShownSections = new Map()
+
+const TEXT_OF_STEP: Readonly<Record<string, (sources: RoundSources, before: ShownSections) => string>> = {
+  open: sources => roundText(sources),
+  show: (sources, before) => changedRoundText(sources, before),
+  close: sources => resultText(sources),
+}
+
+/**
+ * Called by the core after a step of the round: the pane redraws from the round as it stands, and a step that shows the
+ * round answers with it too, so the same content reaches a session where nothing draws.
+ */
+export async function showRound($: EngineInterface, shown: ShownStep): Promise<string> {
+  if (shown.round === undefined) return shown.note
+  await rememberRound($, shown.round)
+  const textOfStep = TEXT_OF_STEP[shown.step]
+  if (textOfStep === undefined) return shown.note
+  const sources = await roundSourcesOf($, shown.round)
+  const text = textOfStep(sources, sectionsLastShown)
+  sectionsLastShown = sectionsShown(sources)
+
+  return roundReply(shown.note, text, await placeRound($))
 }
 
 /** The /quartermaster command and the inbox pane. */
@@ -433,6 +514,7 @@ export const registerViews = (on: On): void => {
       insights: lastLook,
       struggles: keptStruggles,
       quotes: draftQuotes,
+      round: roundOnRecord,
       now: await $.clock.now(),
     }
 

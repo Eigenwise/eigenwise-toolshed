@@ -6,7 +6,7 @@
 // Usage: node mine.mjs [project path] [--days 30] [--sessions 40] [--all-projects]
 // --sessions caps sessions, not transcript files: transcripts that repeat each other's records are joined first. Reading stays
 // bounded by a cap on files, FILES_PER_SESSION_LIMIT times the session cap and never fewer than MINIMUM_FILE_LIMIT.
-import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { closeSync, createReadStream, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -49,16 +49,11 @@ function belongsToProject(directoryName, slug) {
   return name === wanted || name.startsWith(`${wanted}--claude-worktrees-`);
 }
 
-export function transcriptDirectories(projectsRoot, slug, allProjects = false) {
-  return directoryEntries(projectsRoot)
-    .filter((entry) => entry.isDirectory() && (allProjects || belongsToProject(entry.name, slug)))
-    .map((entry) => path.join(projectsRoot, entry.name));
-}
-
 // A live session can rotate or clean up a transcript between the listing and the stat.
 function transcriptAt(file) {
   try {
-    return { file, modifiedMs: statSync(file).mtimeMs };
+    const { mtimeMs, size } = statSync(file);
+    return { file, modifiedMs: mtimeMs, bytes: size };
   } catch {
     return null;
   }
@@ -69,6 +64,46 @@ function transcriptsIn(directory) {
     .filter((entry) => entry.isFile() && entry.name.endsWith(TRANSCRIPT_SUFFIX))
     .map((entry) => transcriptAt(path.join(directory, entry.name)))
     .filter((transcript) => transcript !== null);
+}
+
+const HEAD_BYTES = 65536;
+
+function headOf(file) {
+  const descriptor = openSync(file, 'r');
+  try {
+    const buffer = Buffer.alloc(HEAD_BYTES);
+    return buffer.subarray(0, readSync(descriptor, buffer, 0, HEAD_BYTES, 0)).toString('utf8');
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+/** The folder a transcript's session started in, read from the head of the file; null when it names none or cannot be read. */
+export function startedIn(file) {
+  try {
+    const named = headOf(file).split('\n').map(parseRecord).find((record) => typeof record?.cwd === 'string');
+    return named?.cwd ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// A session started in a subfolder keeps its transcripts under that folder's name, which begins like the project's. So
+// does a sibling project (`app` and `app-old`), and only where the sessions really started tells the two apart.
+function isSubfolderOfProject(name, directory, slug, projectPath) {
+  if (projectPath === null || !name.toLowerCase().startsWith(`${slug.toLowerCase()}-`)) return false;
+  const [sample] = transcriptsIn(directory);
+  const folder = sample === undefined ? null : startedIn(sample.file);
+  return folder !== null && isUnderRoot(folder, normalizedRoot(path.resolve(projectPath)));
+}
+
+/** With `projectPath`, the folders of sessions started in a subfolder of the project count too. */
+export function transcriptDirectories(projectsRoot, slug, allProjects = false, projectPath = null) {
+  return directoryEntries(projectsRoot)
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({ name: entry.name, directory: path.join(projectsRoot, entry.name) }))
+    .filter(({ name, directory }) => allProjects || belongsToProject(name, slug) || isSubfolderOfProject(name, directory, slug, projectPath))
+    .map(({ directory }) => directory);
 }
 
 export function fileLimitOf(window) {
@@ -123,11 +158,16 @@ export function windowOf(options) {
   };
 }
 
+/** The transcripts a look at this project reads, before any is opened: the same list for a scan and for knowing whether one is needed. */
+export function selectedTranscripts(projectPath, environment, nowMs, window) {
+  const projectsRoot = path.join(configDirectory(environment), 'projects');
+  return selectTranscripts(transcriptDirectories(projectsRoot, projectSlug(projectPath), window.allProjects, projectPath), nowMs, window);
+}
+
 export async function mine(projectPath, environment, nowMs, options = {}) {
   const window = windowOf(options);
   const slug = projectSlug(projectPath);
-  const projectsRoot = path.join(configDirectory(environment), 'projects');
-  const { transcripts, cutByFiles } = selectTranscripts(transcriptDirectories(projectsRoot, slug, window.allProjects), nowMs, window);
+  const { transcripts, cutByFiles } = selectedTranscripts(projectPath, environment, nowMs, window);
   const aggregate = createAggregate();
   const excludedRoots = areaExcludedRoots(projectPath, environment);
   // The project's worktrees sit inside its folder, so one root covers the checkout and every worktree.

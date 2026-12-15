@@ -9,11 +9,15 @@ When the person says later, in their own words, to show rounds somewhere else (p
 
 ## pane
 
-The findings in the chat, each with one yes, no or never this kind, then an approved proposal per yes, as the pasted block's `N yes` below says. Say in one line that they are approved, not applied yet, and that each is applied from `/quartermaster` with one press, or by typing `/quartermaster:apply <id>`. The pane says where it is shown itself.
+The round itself is in the pane: `mcp__quartermaster__round` drew it, and redraws it at each `step: show`. Ask the questions in the chat, batched through the question tool, each with one yes, no, later or never this kind, recommended option first, then record each answer as the skill's step 6 says. Never repeat in the chat what the pane already shows. The pane says where it is shown itself.
 
 ## chat
 
-The same findings as plain numbered text: title, why, the evidence in a line, attested or inferred, researched or `unresearched`, where the change lands, and your recommendation. Close with how to answer in words: `1 yes, 2 no, 3 never this kind`, with any words after an answer, and anything else on a line of its own, then the one line from `show-in`.
+The round's text as the tool returned it, then the same questions as plain numbered text: title, why, the expected effect, how it is checked, attested or inferred, researched or `unresearched`, where the change lands, and your recommendation. Close with how to answer in words: `1 yes, 2 no, 3 later, 4 never this kind`, with any words after an answer, and anything else on a line of its own, then the one line from `show-in`.
+
+## the write question
+
+Asked after the answers are recorded, in the same place, for the approved proposals the round lists as not written. For each: the files it creates or edits, the exact diff or command, how it is checked and how it is undone. Then one question, worded so the choice is plain: `write now: P-0007, P-0009` or `leave approved for later`. A permission rule or a plugin install is asked by itself. Their answer is recorded per proposal with `step: write`, and only a `now` is written.
 
 ## page
 
@@ -43,7 +47,8 @@ Also: look at the docs folder too
 ```
 
 - `N yes`: `operation: create`, then `decide` with `decision: approve` and their words on that finding as the `reason` (`yes` when there are none). The yes is the approval: the proposal is accepted there and then, and never waits for a second yes in `/quartermaster`.
-- `N no`: nothing is drafted when there are no words. With words, create the proposal and `decide` it with `decision: reject` and their words as the `reason`, so it is not brought again.
+- `N no`: create the proposal and `decide` it with `decision: reject` and their words as the `reason` (`no reason given` when there are none), so it is not brought again.
+- `N later`: `mcp__quartermaster__round`, `step: finding` with that finding's `key`, `answer: later` and their words. Nothing is drafted, and it comes back after its wait.
 - `N never this kind`: create the proposal, then `decide` with `decision: never-this-kind` and their words as the `reason`.
 - `N not answered`: nothing. Do not treat it as a no.
 - `Also:` lines are answered in the chat, in words.

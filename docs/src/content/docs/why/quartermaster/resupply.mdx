@@ -1,12 +1,12 @@
 ---
-title: 'Resupply: one change at a time'
-description: The resupply round. Quartermaster reads what it noticed, reads what your work was for, brings up to seven findings, and you decide each one.
+title: 'Resupply: one round, start to finish'
+description: The resupply round. One command looks back at your work, judges the changes made earlier, brings up to seven findings, and writes what you say to write.
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 import Frame from '../../../../components/Frame.astro';
 
-<p class="lead">Resupply turns what Quartermaster noticed into proposals. You decide in the round. A separate step applies.</p>
+<p class="lead">Resupply is one whole round. You type one command, answer in one place, and it ends with what changed. Nothing is written until you say so.</p>
 
 ## Why it exists
 
@@ -20,7 +20,9 @@ It is also kept small on purpose. Seven findings at most, one yes or no each, an
 /quartermaster:resupply
 ```
 
-You can also press **Draft a fix** on a line in `/quartermaster`. An automatic offer usually needs four sessions you worked in and something concrete to review, such as a command you repeatedly typed or approved, a recurring setup failure, or a finding from the session trails.
+That one command is the whole round: the look back, the verdict on earlier changes, the new findings, your answers, the writing and the result. You never have to remember whether the look or the review comes first, and no second command finishes it.
+
+You can also press the round's row in `/quartermaster`, or **Draft a fix** on one noticed line, which drafts a fix for that line only. An automatic offer usually needs four sessions you worked in and something concrete to review, such as a command you repeatedly typed or approved, a recurring setup failure, or a finding from the session trails.
 
 Previously, six reminders to leave publishing disabled could trigger an offer even when the handoff went as planned. Under the rule in effect since 9 December 2026, six prompts matching a correction pattern allow one regular trail read at an eligible pause. The usual four-session floor and rest period still apply, and the six prompts never bring an offer by themselves. At an eligible pause, the small model reads what happened and can cite specific excerpts. For example, a publishing rule may have worked exactly as you wanted, while you still had to redo a permitted check. The model judges that from your words in context. Quartermaster checks the cited references, counts each originating session once, and saves each timestamp and redacted excerpt in `.claude/quartermaster/private/round-reading.json`. The row identifies the possible issue as the model's judgement. Project-wide tool-denial events appear separately as activity. A denial by itself provides no reason to change a permission.
 
@@ -32,33 +34,68 @@ A round waits at least three days after the previous round, or seven days after 
 
 <Steps>
 
-1. **It reads your history, then the counters.**
+1. **It takes one look and opens the round.**
 
-   First what the work was for: your recent sessions' titles, opening asks, goals and corrections, as short quotes that stay on your machine. A goal you set and never met is the best lead there is. Then the candidates, the skills that ran and the most common failures. Anything you rejected before is already left out. A failure that keeps coming back stays evidence for the round. It becomes a candidate only when it is an error of your setup.
+   One script reads your recent sessions once: what the work was for, as titles, opening asks, goals and corrections in short quotes that stay on your machine, and where it hit friction. The round opens in the `/quartermaster` pane with the part worth a decision: what got in the way, what has improved, what needs you. The sessions, counts and quotes behind it sit under **Details**. Where no pane can be drawn, the same round is a few lines of text in the chat. The view is redrawn as the round moves on.
 
-2. **It scores the last round and looks for what should already cover it.**
+2. **It judges the earlier changes first.**
 
-   Was what it proposed before used, and did it help? Then, before inventing something new, it searches your skills, rules, scripts and plugins. If a skill exists and never fires, the proposal fixes that skill. A second skill beside it would make things worse.
+   By the same rules as [review](/why/quartermaster/review/), once. A change is told apart four ways: in place, loaded, used, and used with its check moved the right way. Only the last one is called an improvement. A change you kept on your own word is shown as kept, not as measured. Where there is too little evidence, the round says so in a line and leaves the verdict open, with no question.
 
-3. **It looks in a fixed order.**
+3. **It looks for what would help next, in a fixed order.**
 
-   A measurement nothing can take yet. Work you do by hand that a script or skill should own. A skill or rule that underperforms. Knowledge worked out again and again. Then plain friction, like repeated permission prompts.
+   A goal you set and never met is the best lead there is. Then, before inventing something new, it searches your skills, rules, scripts and plugins: if a skill exists and never fires, the finding fixes that skill. The order after that: a measurement nothing can take yet, work you do by hand, a skill or rule that underperforms, knowledge worked out again and again, then plain friction.
 
 4. **It researches, then has the findings checked.**
 
-   For a finding that could end in a plugin or a connector, at most the top three, it searches the marketplaces you already added (local files), reads the candidate's context cost with `claude plugin details`, and makes a couple of web lookups: is it maintained, does it do what it says, is something better regarded available, what do people report. This is the one part of a round that uses the network, and it sends generic capability words only, like "image resize". Never a project name, a path, a ticket key or a quote from your history. No web tools means no research, and the proposal says `unresearched`. A rule, a permission or an edit of a local skill gets none. Once a round it also reads the host's changelog for one thing that fits your project.
+   For a finding that could end in a plugin or a connector, at most the top three, it searches the marketplaces you already added (local files), reads the candidate's context cost with `claude plugin details`, and makes a couple of web lookups. This is the one part of a round that uses the network, and it sends generic capability words only, like "image resize". Never a project name, a path, a ticket key or a quote from your history. No web tools means no research, and the proposal says `unresearched`.
 
-   Then a second reader that did not write the findings gets them, and none of the reasoning, and tries to knock each one down: is the evidence really there, does something you already have cover it, would it cost more context than it saves. What fails is dropped or downgraded, and the round says so in a line. You wait for one pass only.
+   Then a second reader that did not write the findings gets them, and none of the reasoning, and tries to knock each one down. What fails is dropped or downgraded, and the round says so in a line. You wait for one pass only.
 
-5. **It brings up to seven findings, best first.**
+5. **It brings one recommendation per issue, and you answer.**
 
-   Each one says whether your history shows it or Quartermaster inferred it, and gets one yes, no or never this kind from you. Where you see them is your choice (see below). A yes there is your approval: it becomes an accepted proposal, with your words on it, that waits for nothing but the apply step. It has one target, the evidence, a check that can be counted with today's number, the exact change and a one-step rollback. For an install the body also lists the candidates it weighed, the one it chose and why, and its cost. Nothing to build is a fine answer.
+   Up to seven, best first. The same problem seen as a counted command, a struggle in your sessions and an improvement from the review is one recommendation, with its reason, what should get better and how that will be checked. What you turned down, set aside or already answered is left out, and nothing is asked twice. Your answers are yes, no, later or never this kind. A yes is your approval, recorded with your words. Nothing to build is a fine answer.
 
-6. **It closes with what you approved.**
+6. **It writes what you say to write.**
 
-   The round ends with the approved proposals by id and title, and how each is applied: `/quartermaster:apply <id>`, which you run or ask Claude to run, now or later. Proposals Quartermaster drafted on its own, at a session's start or in the background while you worked, wait in `/quartermaster` for your answer, and a candidate you have not drafted yet sits under "Noticed in this project". There you can press **Draft a fix**, **Later** or **Ignore in this project**.
+   Approving a change and writing it are two answers. For each approved change the round shows what writing it does: the files, the exact diff or command, its check and the one-step undo. Then you choose: **write the selected ones now**, or **leave them approved for later**. A permission rule or a plugin install is asked by itself. What you said to write is written one change at a time, by the same steps as [`/quartermaster:apply`](#applying): the current bytes are saved first, the check runs, and a failed check puts that one change back. If a file changed after you saw the change, it is not written. You are shown it again. While a round is open, nothing it proposed is written on a yes alone: the tool itself refuses until you said to write that change, in the round, with the Apply button or by typing the apply command.
+
+7. **It ends with one short result.**
+
+   What changed and what is still open, then what needs evidence from later sessions. An earlier change you could judge and gave no verdict on is listed as still open, and you can answer it in your own words whenever you like. When nothing needs you, it says that and stops.
 
 </Steps>
+
+## One round, worked through
+
+The made-up project `photo-library` from the [walk-through](/start/walk-through/), a few weeks in.
+
+```text
+> /quartermaster:resupply
+
+Improvement round. Started 2026-12-14, now waiting for your answers.
+
+What got in the way:
+  A goal set and never met: "every thumbnail has a checksum"
+What has improved:
+  P-0001 Add a script for: npm run build:thumbs: used since it landed, benefit not measured.
+What needs your decision:
+  P-0001 Add a script for: npm run build:thumbs: enough sessions since it landed for a verdict.
+  Finding 1: Check thumbnails after each build
+```
+
+You answer in the chat: keep P-0001, and yes to finding 1. The yes becomes P-0002, approved and not written. The round then shows what P-0002 would write (one new file, `scripts/check-thumbs.sh`, and one line in `package.json`) and asks whether to write it now. You say now. It saves both files as they are, makes the change, runs the script once as its check, and closes:
+
+```text
+Result of the round started 2026-12-14
+Changed:
+  P-0002 Add a script for: scripts/check-thumbs.sh: written, its check passed.
+  P-0001 Add a script for: npm run build:thumbs: kept on your word.
+Needs evidence later:
+  P-0002 Add a script for: scripts/check-thumbs.sh: in place, not seen loaded or used yet; whether it helped is read from later sessions.
+```
+
+Had you said later, P-0002 would wait under **Approved, not applied yet** in `/quartermaster`, and the result would list it as still open. If you stop halfway, typing the command again picks the round up where it was, with every answer kept, also from a subfolder of the project or another session. A write that was cut off is finished, not started again. Two sessions can work on the same round at once: what one saves is never written over by the other, and where both answer the same proposal the second is told it changed and asked to look again.
 
 ## Where a round is shown
 
@@ -79,6 +116,7 @@ Open a proposal to see this screen:
 | Your answer | What happens |
 | --- | --- |
 | **Approve** | `/quartermaster:apply` is queued for that proposal. You see the change being made. |
+| **Approve for later** | Your yes is recorded and nothing is written. It waits under "Approved, not applied yet". |
 | **Reject** | Recorded with your reason. That candidate is never proposed again. |
 | **Never this kind** | That proposal is turned down, and no proposal of its kind is made in this project again. Delete the `kind:` line in `rejected.md` to let the kind back. |
 | **Already handled** | Closed with your words. It is not remembered as never again: the same thing may be proposed again if it is still piling up after 30 days. |
@@ -124,13 +162,15 @@ Delete the `thumbs` line from package.json.
 3. It runs the proposal's check.
 4. It tells you how to roll back.
 
-Only you or the inbox start it. Claude never starts it by itself. A yes in a round leaves the proposal approved, and `/quartermaster` lists it under "Approved, not applied yet" with one Apply button, or you type `/quartermaster:apply <id>`.
+It starts on your word only: your "write it now" in a round, the Apply button in the inbox, or the command typed by you. A yes alone leaves the proposal approved, and `/quartermaster` lists it under "Approved, not applied yet" with one Apply button.
 
 ## What it never does
 
 <div class="never">
 
-- Resupply never writes to your project or your setup. Recording your answers is all it does.
+- A round never writes on a yes alone. Approving a change, a review verdict, opening the round and starting it are none of them permission to write. Only your answer to "write it now" is, for the changes you were shown.
+- It never asks the same thing twice. A no is kept, a later comes back after its wait, and a review you answered stays answered.
+- It never reads another project. `/quartermaster:insights all` is the only look across projects, and only on that word.
 - It never pads a round. "Looked at 4 candidates, none worth a change" is a valid answer.
 - It never proposes a broad permission rule. The [same strict list](/why/quartermaster/outfit/#permission-rules-it-will-never-propose) as outfit applies.
 
