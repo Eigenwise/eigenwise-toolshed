@@ -170,6 +170,17 @@ export type PlanForm = { id: string; answers: DecisionAnswer[]; typed: string; r
 // One stop on the path a change runs through. `note` may be empty; `changed` marks a stop the change touches. `from`
 // is the numbers of the stops that lead to it, 1 being the first: absent, the stop above; empty, another start. `when`
 // is the outcome of the stop that leads here under which this one is reached, the words on that arrow; absent, none.
+export type Discussion = {
+  session: string
+  key: string
+  base: string
+  problem: string
+  presented: string
+  answered: boolean
+  agreed: boolean
+  direct: boolean
+}
+
 export type PathStep = { what: string; file: string; line: number; note: string; changed?: true; from?: number[]; when?: string }
 
 // Lines of one file as they read today, `firstLine` the number of the first of them.
@@ -243,6 +254,7 @@ declare module 'claude-code' {
       // The pane lists the open tickets nobody touched for a week in place of the board.
       showsOlderTickets: boolean
       firstPromptSession: string
+      ticketDiscussion: Discussion
       // After a compaction, the session that has not loaded the front-door skill again and how many reminders it was given.
       skillReloadOwed: { sessionId: string; remindersGiven: number }
       // What the person could do themselves while something runs, the same lines the board tool's now view gives.

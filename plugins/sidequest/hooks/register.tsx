@@ -1,3 +1,4 @@
+import { currentHold, discussStories, holdForTool } from './register-discussion'
 import { atom, read, update } from 'claude-code'
 import type { AgentSpawnInput, AgentSpawnResult, EngineInterface, Frozen, Hook, On, Register, ToolCallResult } from 'claude-code'
 
@@ -210,6 +211,7 @@ const answerAfterWrite = async ($: EngineInterface, location: BoardLocation, wri
   await publishWherePlansShow($, files)
   await tellPersonOfUnaskedStarts($, decision.startedUnasked)
   rememberWrite(decision, saved.renamedIds)
+  await discussStories($, saved.stories).catch(() => undefined)
   handOnViewToShow(viewToShow(decision, saved, placeInForce(chosenPlaceFor(files), sessionCanOf(files))))
   handOnPathToPlace(storyThatReachedDisk(decision.storyGivenAPath, saved))
   const removals = await removeSafeLeftovers($, decision.leftovers ?? [])
@@ -293,6 +295,10 @@ const startOnBoard = async ($: EngineInterface, input: JsonRecord): Promise<Tool
   return queueBoardWrite(async () => {
     const location = await boardLocation($)
     const firstRead = await readBoardForWrite($, location)
+    const ticket = firstRead.files.tickets.find(item => item.id === textOf(input, 'id'))
+    const role = ticket && firstRead.files.config.categories[ticket.category]?.role
+    const hold = role === 'worker' ? await currentHold($) : undefined
+    if (hold) return { deny: hold }
     const facts = await startFactsWithOwnWorktree($, location, firstRead.files, input, providers)
 
     return writeBoardFrom($, location, firstRead, (files, stamp) => startTicket(input, files, providers, stamp, facts))
@@ -433,7 +439,8 @@ const startRoutedAgent = async ($: EngineInterface, e: Frozen<AgentSpawnInput>, 
 
 const routeAgentSpawn: Hook<'agent.spawn'> = async ($, e, next) => {
   const spawn = isNewSpawn(e) ? await routeSpawn($, e, spawnShapeOf(e)) : undefined
-  const heldBack = await whyTheWorkerIsHeldBack($, spawn)
+  const discussion = putsAWorkerOnATicket(spawn) ? await currentHold($) : undefined
+  const heldBack = discussion ?? await whyTheWorkerIsHeldBack($, spawn)
 
   return heldBack === undefined ? startRoutedAgent($, e, spawn, next) : { deny: heldBack }
 }
@@ -563,8 +570,10 @@ export const registerCore = (on: On): void => {
 
   on('tool.check', sensePermissionAsk).catch(($, e, next) => next(e))
 
-  // For the pane only: what the session is doing. Not awaited, so no call waits on it, and its failure never reaches the call.
-  on('tool.call', ($, e, next) => {
+  // The pane update stays off the critical path. Only editing tools consult the active ticket.
+  on('tool.call', async ($, e, next) => {
+    const hold = await holdForTool($, e.tool)
+    if (hold) return { deny: hold }
     void noteToolStart($, e.tool, e, e.agentId).catch(() => undefined)
 
     return next(e)

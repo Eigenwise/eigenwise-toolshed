@@ -1488,7 +1488,7 @@ const planPartOf = (element: { key?: string; type: string; text: string }): stri
 const planPartsInOrder = async (ui: { findAll: (query: { key?: string }) => Promise<{ key?: string; type: string; text: string }[]> }): Promise<string[]> =>
   (await ui.findAll({})).flatMap(planPartOf)
 
-test('the plan view starts with the short version, then its open decisions, and ends with the excerpts, and with none open goes from the short version to the path and ends with what was decided', async ($, on) => {
+test('the plan view shows the decisive code before decisions and keeps it visible after answering', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
   const excerpts = [{ file: 'src/retry.ts', firstLine: 3, lines: 'export const retries = 0' }]
@@ -1496,7 +1496,7 @@ test('the plan view starts with the short version, then its open decisions, and 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', inShort: IN_SHORT, destination: 'Uploads retry.', analysis: 'Asked: retry.', path: PATH, excerpts, questions }] })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  expect(await planPartsInOrder(ui)).toEqual(['in-short', 'decisions-for-you', 'destination', 'path', 'analysis', 'excerpts'])
+  expect(await planPartsInOrder(ui)).toEqual(['in-short', 'excerpts', 'decisions-for-you', 'destination', 'path', 'analysis'])
   expect((await ui.find({ key: 'in-short' }))?.text).toBe(IN_SHORT)
   const helpUnderSend = (await ui.findAll({ type: 'Text' })).map(element => element.text).find(text => text.startsWith('Send, or the s key')) ?? ''
   expect(helpUnderSend).toContain('Or answer in the chat with the letter and your words.')
@@ -1508,7 +1508,7 @@ test('the plan view starts with the short version, then its open decisions, and 
   expect(childTexts(await ui.find({ key: 'taken-by-default' }))[1]).toBe('Name of the setting? `uploadRetries`')
 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: [], decisions: [{ question: 'How many retries?', answer: 'retries: 2' }] }] })
-  expect(await planPartsInOrder(ui)).toEqual(['in-short', 'destination', 'path', 'analysis', 'excerpts', 'already-decided'])
+  expect(await planPartsInOrder(ui)).toEqual(['in-short', 'excerpts', 'destination', 'path', 'analysis', 'already-decided'])
   expect((await ui.find({ type: 'Markdown', text: 'How many retries?' }))?.text).toContain('Answer: retries: 2')
   await ui.unmount()
 })

@@ -22,6 +22,12 @@ Then, in a project:
 4. `/board` opens the board beside the chat.
 5. `/sidequest:setup` if you want different models per category. The defaults route with zero setup.
 
+## Starting a ticket
+
+Try “Let's start on DEMO-42”. Sidequest lets you investigate, shows a brief explanation and a code excerpt above the choices, and holds ordinary file edits and routed workers until the plan gets your yes. You can bring your own evidence. For an obvious fix, say “just do it”. Shell commands remain available for investigation. This check covers the standard edit tools.
+
+Set `settings.ticketBase` in the private board to your actual remote and branch, for example `origin/trunk`. Sidequest checks a fresh checkout against the remote and looks for the key in the working branch before edits. The project owns switching. Say “resume DEMO-42” to keep unfinished work on its branch. The existing engineering checks switch controls these checks.
+
 ## Where you see a plan
 
 The first time a plan has something to show in a project, it shows in the side pane where one can draw, with one line saying how to have it shown elsewhere, and nothing is asked. Where no pane draws, you are asked once, in the chat, where you want to see it:

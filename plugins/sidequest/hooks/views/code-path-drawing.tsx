@@ -161,12 +161,12 @@ const excerptDrawing = (elements: CodePathElements, excerpt: Excerpt, index: num
   )
 }
 
-export const excerptsDrawing = (elements: CodePathElements, excerpts: readonly Excerpt[]): RenderElement | false => {
+export const excerptsDrawing = (elements: CodePathElements, excerpts: readonly Excerpt[], key = 'excerpts'): RenderElement | false => {
   const { Box } = elements
 
   return (
     excerpts.length > 0 && (
-      <Box key="excerpts" flexDirection="column" gap={1}>
+      <Box key={key} flexDirection="column" gap={1}>
         {excerpts.map((excerpt, index) => excerptDrawing(elements, excerpt, index))}
       </Box>
     )

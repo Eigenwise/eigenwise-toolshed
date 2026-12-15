@@ -49,7 +49,10 @@ const entriesUnder = (files: Map<string, string>, folder: string) => {
 
 const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
-const standInForEngine = (on: On, files: Map<string, string>, scriptAnswer = '{}'): StandIn => {
+const simulatedGit = (responses: Map<string, string>, folder: string | undefined, operation: string): string | undefined =>
+  responses.get(portablePath(folder ?? '') + ' ' + operation) ?? responses.get(operation)
+
+const standInForEngine = (on: On, files: Map<string, string>, scriptAnswer = '{}', git = new Map<string, string>()): StandIn => {
   const standIn: StandIn = { scriptCalls: [], toasts: [] }
   on('fs.read', (_, e) => {
     const text = files.get(portablePath(e.path))
@@ -67,6 +70,8 @@ const standInForEngine = (on: On, files: Map<string, string>, scriptAnswer = '{}
     return entries.length > 0 ? { value: entries } : { deny: `ENOENT ${e.path}` }
   })
   on('process.run', (_, e) => {
+    const reply = simulatedGit(git, e.init?.cwd, e.argv.slice(1).join(' '))
+    if (reply !== undefined) return ran(reply)
     if (e.argv[0] !== 'node') return ran(`${ROOT}/.git\n`)
     standIn.scriptCalls.push([...e.argv])
 
@@ -307,4 +312,100 @@ test('set aside and drop pressed on an older ticket move it through the tool pat
     'SQ-2 set aside. SQ-2 is set aside: its branch and its worktree are kept.',
   ])
   await ui.unmount()
+})
+
+const codePlan = {
+  op: 'story', title: 'DEMO-42 Retry uploads', inShort: 'The client retries without the upload id. The server sees a new upload.',
+  path: [{ file: 'send.ts', line: 8, what: 'Send a retry', note: 'Without an id the server starts over.' }],
+  excerpts: [{ file: 'send.ts', firstLine: 8, lines: 'post(file)' }], awaitsYes: true,
+}
+
+test('direct edit waits for the relevant code and a later human answer even before a ticket exists', async ($, on) => {
+  const files = droppableBoard()
+  standInForEngine(on, files)
+  on('tool.call', { tool: 'Edit' }, () => ({ result: 'edited' }))
+  const edit = () => $.tool.call({ tool: 'Edit', file_path: '/repo/send.ts', old_string: 'a', new_string: 'b' })
+  await startSession($)
+  await typePrompt($, "Let's start on DEMO-42. Check the screenshot too.")
+  expect((await edit()).deny).toContain('sidequest:plan')
+  const opened = await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [codePlan] })
+  expect(opened.deny).toBeUndefined()
+  expect((await edit()).deny).toContain('Wait for the person')
+  await typePrompt($, 'yes')
+  const id = [...files.keys()].find(path => path.includes('/stories/'))?.split('/').pop()?.replace('.md', '')
+  const answer = await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id, awaitsYes: false }] })
+  expect(answer.deny).toBeUndefined()
+  expect(textOf(await edit())).toBe('edited')
+})
+
+
+const writeCode = ($: Engine) => $.tool.call({ tool: 'Write', file_path: '/repo/file.ts', content: 'new' })
+
+const checkoutFor = async ($: Engine, on: On, branch: string, remote = 'abc', status = '') => {
+  const files = droppableBoard()
+  files.set('/repo/.sidequest/board.json', JSON.stringify({ prefix: 'SQ', settings: { ticketBase: 'origin/trunk' } }))
+  files.set('/repo/.git/HEAD', 'ref: refs/heads/' + branch)
+  const git = new Map([['status --porcelain', status], ['rev-parse HEAD', 'abc'], ['ls-remote --exit-code --heads origin refs/heads/trunk', remote]])
+  standInForEngine(on, files, '{}', git)
+  on('tool.call', { tool: 'Write' }, () => ({ result: 'edited' }))
+  await startSession($)
+  return files
+}
+
+test('a clean checkout for another ticket is held even on a direct request', async ($, on) => {
+  await checkoutFor($, on, 'other-DEMO-421')
+  await typePrompt($, 'start on DEMO-42')
+  await typePrompt($, 'just do it')
+  expect((await writeCode($)).deny).toContain('Unexpected checkout')
+})
+
+test('a stale base cannot start work, an existing branch can be resumed', async ($, on) => {
+  const files = await checkoutFor($, on, 'trunk', 'def')
+  await typePrompt($, 'start on DEMO-42')
+  expect((await writeCode($)).deny).toContain('HEAD differs')
+  files.set('/repo/.git/HEAD', 'ref: refs/heads/DEMO-42_fix')
+  await typePrompt($, 'resume DEMO-42')
+  await typePrompt($, 'just do it')
+  expect(textOf(await writeCode($))).toBe('edited')
+})
+
+test('an unreachable remote holds the first write', async ($, on) => {
+  await checkoutFor($, on, 'DEMO-42_fix', '')
+  await typePrompt($, 'work on DEMO-42')
+  expect((await writeCode($)).deny).toContain('Cannot verify')
+})
+
+test('local edits survive starting a ticket', async ($, on) => {
+  await checkoutFor($, on, 'trunk', 'abc', ' M file.ts')
+  await typePrompt($, 'work on DEMO-42')
+  expect((await writeCode($)).deny).toContain('pending changes')
+})
+
+test('fresh base still needs a ticket branch, then checks again if another session switches it', async ($, on) => {
+  const files = await checkoutFor($, on, 'trunk')
+  await typePrompt($, 'start on DEMO-42')
+  await typePrompt($, 'just do it')
+  expect((await writeCode($)).deny).toContain('project start procedure')
+  files.set('/repo/.git/HEAD', 'ref: refs/heads/DEMO-42_fix')
+  expect(textOf(await writeCode($))).toBe('edited')
+  files.set('/repo/.git/HEAD', 'ref: refs/heads/DEMO-1')
+  expect((await writeCode($)).deny).toContain('project start procedure')
+})
+
+test('a linked checkout checks its own pending edits even when the shared board lives in a clean checkout', async ($, on) => {
+  const files = droppableBoard()
+  files.set('/repo/.sidequest/board.json', JSON.stringify({ prefix: 'SQ', settings: { ticketBase: 'origin/trunk' } }))
+  files.set('/repo/.git/worktrees/topic/HEAD', 'ref: refs/heads/DEMO-42_fix')
+  const git = new Map([
+    ['rev-parse --path-format=absolute --git-common-dir --git-dir', '/repo/.git\n/repo/.git/worktrees/topic\n'],
+    ['/topic status --porcelain', ' M unsaved.ts'],
+    ['status --porcelain', ''],
+    ['rev-parse HEAD', 'abc'],
+    ['ls-remote --exit-code --heads origin refs/heads/trunk', 'abc'],
+  ])
+  standInForEngine(on, files, '{}', git)
+  on('tool.call', { tool: 'Write' }, () => ({ result: 'edited' }))
+  await $.session.start({ cwd: '/topic', surface: 'terminal', isInteractive: true })
+  await typePrompt($, 'start on DEMO-42')
+  expect((await writeCode($)).deny).toContain('pending changes')
 })
