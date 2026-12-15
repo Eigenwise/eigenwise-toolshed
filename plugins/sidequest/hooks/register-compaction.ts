@@ -3,6 +3,7 @@ import type { EngineInterface, Frozen, On, PromptSubmitInput, SessionCompactInpu
 
 import { boardLocation } from './board-session'
 import { afterCompactionLine } from './compaction-line'
+import { discussPlan, discussRequest } from './register-discussion'
 import { firstPromptLine } from './first-prompt-line'
 import { noteTurnPrompt } from './register-whose-words'
 import { afterCompaction, afterOneMoreReminder, isFrontDoorSkill, NOTHING_OWED, reminderStillOwed } from './reload-reminder'
@@ -107,14 +108,17 @@ export const registerCompactionLine = (on: On): void => {
   // `skill.prompt` names no agent and nothing on `$` says which loop loads it, so a subagent loading the front door
   // clears the main session's reminder too.
   on('skill.prompt', async ($, e, next) => {
+    await discussPlan($, e.skill, e.pluginName)
     if (isFrontDoorSkill(e)) await update($, skillReloadOwed, () => NOTHING_OWED)
 
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
-    const nobodyTyped = nobodyTypedLine(noteTurnPrompt(e))
+    const turn = noteTurnPrompt(e)
+    const nobodyTyped = nobodyTypedLine(turn)
+    const discussion = await discussRequest($, turn)
 
-    return next(withContextLine(withRerouteLine(await withBoardLine($, e)), nobodyTyped))
+    return next(withContextLine(withContextLine(withRerouteLine(await withBoardLine($, e)), nobodyTyped), discussion))
   }).catch(($, e, next) => next(e))
 }

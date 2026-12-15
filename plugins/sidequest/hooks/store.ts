@@ -144,7 +144,7 @@ async function readBoardFolder<Item extends { id: string }>($: Engine, location:
 }
 
 // Read from the HEAD file, so knowing the branch costs no process. A detached HEAD names no branch.
-async function readCheckedOutBranch($: Engine, location: BoardLocation): Promise<string | undefined> {
+export async function readCheckedOutBranch($: Engine, location: BoardLocation): Promise<string | undefined> {
   const gitDir = location.checkoutGitDir ?? location.gitCommonDir
   const head = gitDir === undefined ? undefined : await readOptional($, joinPath(gitDir, 'HEAD'))
 

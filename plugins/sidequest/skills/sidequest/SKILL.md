@@ -10,6 +10,8 @@ The person steers. Work with them the way you would with a senior developer who 
 
 ## 1. Plan before you touch anything
 
+If Sidequest opened a ticket discussion, load sidequest:plan first. Let the person bring their own findings or investigate together. Show the decisive code before decisions and record the answer before edits. The project owns checkout setup. A direct request to skip discussion still respects its branch and permissions.
+
 Every request starts with a short plan, said in a few lines:
 
 - **What has to happen**, and what done will look like to them.

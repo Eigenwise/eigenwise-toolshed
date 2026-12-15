@@ -933,7 +933,7 @@ const planReading = (drawing: Drawing, story: StoryDetail): (RenderElement | fal
   destinationOf(drawing, story),
   pathDrawing(drawing.elements, story.path, drawing.columns),
   analysisOf(drawing, story),
-  excerptsDrawing(drawing.elements, story.excerpts),
+  excerptsDrawing(drawing.elements, story.excerpts.slice(1), 'further-code'),
 ]
 
 const sayAboutThePlan = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement =>
@@ -1054,8 +1054,12 @@ const yesAfterTheTicketsOf = (drawing: Drawing, story: StoryDetail): RenderEleme
 // Seen in a real run: `Yes, build it` sat on row 184 of an 80-column pane that shows about 45. So the destination's
 // first paragraph, what was taken by default, an open decision and the yes lead; the rest of the destination, the
 // tickets in full, every decision and the long read follow.
+const evidenceFirst = (drawing: Drawing, story: StoryDetail): (RenderElement | false)[] =>
+  story.excerpts.length === 0 ? [] : [inShortOf(drawing, story), excerptsDrawing(drawing.elements, story.excerpts.slice(0, 1))]
+
 const playbackParts = (drawing: Drawing, story: StoryDetail, form: PlanForm): (RenderElement | false)[] => [
   destinationLeadOf(drawing, story),
+  ...evidenceFirst(drawing, story),
   takenByDefaultOf(drawing, story),
   story.decisionsForYou.length > 0 && decisionsForYouOf(drawing, story, form),
   yesToThePlanOf(drawing, story, form),
@@ -1063,17 +1067,17 @@ const playbackParts = (drawing: Drawing, story: StoryDetail, form: PlanForm): (R
   proposedTicketsOf(drawing, story),
   yesAfterTheTicketsOf(drawing, story),
   alreadyDecidedOf(drawing, story.decided),
-  inShortOf(drawing, story),
+  story.excerpts.length === 0 && inShortOf(drawing, story),
   pathDrawing(drawing.elements, story.path, drawing.columns),
   analysisOf(drawing, story),
-  excerptsDrawing(drawing.elements, story.excerpts),
+  excerptsDrawing(drawing.elements, story.excerpts.slice(1), 'further-code'),
 ]
 
 const planParts = (drawing: Drawing, story: StoryDetail, form: PlanForm): (RenderElement | false)[] => {
   if (story.proposedTickets.length > 0) return playbackParts(drawing, story, form)
-  if (story.decisionsForYou.length > 0) return [inShortOf(drawing, story), decisionsForYouOf(drawing, story, form), takenByDefaultOf(drawing, story), ...planReading(drawing, story), alreadyDecidedOf(drawing, story.decided)]
+  if (story.decisionsForYou.length > 0) return [inShortOf(drawing, story), excerptsDrawing(drawing.elements, story.excerpts.slice(0, 1)), decisionsForYouOf(drawing, story, form), takenByDefaultOf(drawing, story), ...planReading(drawing, story), alreadyDecidedOf(drawing, story.decided)]
 
-  return [inShortOf(drawing, story), ...planReading(drawing, story), alreadyDecidedOf(drawing, story.decided), sayAboutThePlan(drawing, story, form)]
+  return [inShortOf(drawing, story), excerptsDrawing(drawing.elements, story.excerpts.slice(0, 1)), ...planReading(drawing, story), alreadyDecidedOf(drawing, story.decided), sayAboutThePlan(drawing, story, form)]
 }
 
 type StoryShown = { story: StoryDetail; bar: ProgressLine | undefined; form: PlanForm }

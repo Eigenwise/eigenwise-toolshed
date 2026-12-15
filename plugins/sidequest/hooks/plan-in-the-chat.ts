@@ -88,7 +88,13 @@ const takenByDefaultBlock = (story: Story): string => {
   return rows.length === 0 ? '' : [TAKEN_BY_DEFAULT_IN_THE_CHAT, ...rows.map(row => `- ${row}`)].join('\n')
 }
 
-const wholeTextFor = (story: Story): string => [story.inShort.trim(), chatBlockOf(story.questions), takenByDefaultBlock(story)].filter(part => part !== '').join('\n\n')
+const showCode = (story: Story): string => {
+  const first = story.excerpts[0]
+  if (!first) return ''
+  return [first.file + ':' + first.firstLine, '~~~', first.lines, '~~~'].join('\n')
+}
+
+const wholeTextFor = (story: Story): string => [story.inShort.trim(), showCode(story), chatBlockOf(story.questions), takenByDefaultBlock(story)].filter(part => part !== '').join('\n\n')
 
 function pictureInstructions(story: Story, chosen: PlanPlace | undefined, sessionCan: SessionCan): string {
   const local = pictureNeedsItsPage(story, chosen)
@@ -103,7 +109,7 @@ export const chatAfterPlan = (story: Story, chosen?: PlanPlace, sessionCan = EVE
   const notes = notesBefore(story)
   const page = pictureInstructions(story, chosen, sessionCan)
   const forThePane = {
-    withBoardPlaced: `${notes}\n\n${page}${SAY_ONLY_THE_POINTER}\n\n${pointerLine(story.questions.length)}`,
+    withBoardPlaced: `${notes}\n\n${page}${story.excerpts.length ? 'Show the decisive code below and explain the handoff in plain words before the choice.\n' + showCode(story) : SAY_ONLY_THE_POINTER}\n\n${pointerLine(story.questions.length)}`,
     withNoBoard: `${notes}\n\n${page}${SHOW_THE_WHOLE_TEXT}\n\n${wholeTextFor(story)}`,
   }
 

@@ -35,13 +35,13 @@ What the team would see, or closing this conversation would not undo (a tracker 
 
   If it will not fail, say so and what was tried before proposing anything, and ask for the smallest thing that is missing; with nothing more, offer a ticket that captures the next failure, or parking it. Never ship a guessed fix. Only their answer builds one unseen: the ticket says `not reproduced:` with what was tried and waits at `needs-you`. Asked for the failing test first, the first ticket writes it (a build ticket) and blocks the fix.
 - **A feature**: show how it behaves today, then settle what the person will be able to do, what is left out, and one or two examples that fail today and a person can check. Those become each ticket's `Done when`. There is nothing to reproduce: never dress a missing behaviour up as a bug.
-- **An empty project**: there is no code to read, see A new project in `references/slicing.md`.
+- **An empty project**: explain why there is no code to read under ### New code only in the analysis. See A new project in `references/slicing.md`.
 
 ## 2. What you found, on the board
 
 Two things, in this order, both before your first message:
 
-1. **The story.** After reading, create the story (`mcp__sidequest__ticket`, `story`): `inShort`, opening with their goal and one example of done they can check, then the actual problem and the weakest assumption (`references/rounds.md`); the `analysis` so far (what is asked, how it works today, what surprised you); `path` and `excerpts` when known; the small choices you took as decisions decided by `default`; and the first round as `questions` (section 3). The story is written before a question is asked, however open the request: a question asked only in the chat is on no board, and nothing can show it, count it or keep its answer.
+1. **The story.** After reading, create the story (`mcp__sidequest__ticket`, `story`): `inShort`, opening with their goal and one example of done they can check, then the actual problem and the weakest assumption (`references/rounds.md`); the `analysis` so far. For existing code put the tracker key in the title when available. Put a plain explanation in `inShort`. Show the decisive lines before asking. Save `path` steps with file, line, what and note, plus matching short `excerpts` with file, firstLine and lines. Trace input, handoffs, response and consequence in their words. Follow evidence the person brings or investigate yourself. Do not copy secrets. Include the small choices you took as decisions decided by `default`; and the first round as `questions` (section 3). The story is written before a question is asked, however open the request: a question asked only in the chat is on no board, and nothing can show it, count it or keep its answer.
 2. **The picture, by default and unasked.** A plan with a question for the person starts with one. Only a change in one place with nothing to choose, or a person who said text or code only, goes without. In that same call the `analysis` ends with these lines, yours in place of the words in brackets:
 
    ```markdown
