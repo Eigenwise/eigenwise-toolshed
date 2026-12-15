@@ -30,50 +30,124 @@ test("work larger than one ticket may be read from several sides, offered with w
   assert.match(SKILL, /With no Agent tool, or a scout that fails or returns nothing, do its part yourself\./);
 });
 
-test("after reading, what was found and the first round of questions are written as a story before any design exists", () => {
+test("the first stop opens with their goal, the actual problem and the weakest assumption, then the first round, before any design exists", () => {
   const found = sectionOf("2. What you found, on the board");
+  const rounds = reference("rounds.md");
 
-  assert.match(found, /create the story \(`mcp__sidequest__ticket`, `story`\): `inShort`, the `analysis` so far \(what is asked, how it works today, what surprised you\)/);
-  assert.match(found, /the first round as `questions` \(section 3\)/);
+  assert.match(found, /create the story \(`mcp__sidequest__ticket`, `story`\): `inShort`, opening with their goal and one example of done they can check, then the actual problem and the weakest assumption/);
+  assert.match(found, /the small choices you took as decisions decided by `default`; and the first round as `questions` \(section 3\)/);
+  assert.match(found, /The story is written before a question is asked, however open the request: a question asked only in the chat is on no board/);
+  assert.match(rounds, /\*\*Open with their goal, then challenge\.\*\*/);
+  assert.match(rounds, /the weakest assumption in the request with the evidence: it contradicts the code, is larger than the problem needs, or has a cheaper route/);
+  assert.match(rounds, /With nothing weak found, say so in a line; never invent one\./);
   assert.doesNotMatch(SKILL, /At most a few questions/);
   assert.doesNotMatch(SKILL, /Grill what is left/);
 });
 
-test("every open point is asked in rounds on the board, the seven kinds as the checklist, each with a recommended answer", () => {
+test("what is theirs is asked in rounds grouped by topic, each answer labelled, with room for their own words", () => {
   const rounds = reference("rounds.md");
 
-  assert.match(rounds, /in a plan every point the request leaves open is asked, not only what is theirs by its rule/);
+  assert.match(rounds, /^Follow `references\/grilling\.md`\./m);
+  assert.match(rounds, /It is your own checklist: what it turns up is sorted below, never read out as a questionnaire\./);
   for (const kind of [/edge cases/, /fails or gets bad input/, /touches or plugs into/, /what is in and what is left out/, /looks and reads to whoever uses it/, /already exists that must keep working/, /how much or how fast/]) {
     assert.match(rounds, kind);
   }
   assert.match(rounds, /What the request already says is never asked again, and what the code, the docs or a probe can answer is read, never asked/);
-  assert.match(rounds, /A round is the whole frontier, every question whose prerequisites are answered, written to the story as `questions` before it is shown/);
+  assert.match(rounds, /\*\*Small and undone cheaply\.\*\* .* taken at your recommended answer, decided by `default`, the answer ending with what it costs to change later\. The board lists these with the questions, and the person overrides one by saying so/);
+  assert.match(rounds, /Never a choice a reviewer would argue about: unsure, ask it\./);
+  assert.match(rounds, /\*\*Theirs\.\*\* It changes what gets built, is costly to undo, spends money, reaches outside the project, or is taste or product direction: asked\./);
+  assert.match(rounds, /A round is every question whose prerequisites are answered, written to the story as `questions` before it is shown\./);
+  assert.match(rounds, /Put related questions next to each other and start each with its topic in a word or two \(`Scope: \.\.\.`, `When it fails: \.\.\.`\), so a round reads as a few groups, never a flat list\./);
+  assert.match(rounds, /A question the others hang off goes out alone and first: its answer decides which of them still exist\./);
+  assert.match(rounds, /Keep it in proportion: a few questions a round, only what is really theirs, and stop asking once it is settled\. Work of an hour never gets a meeting\./);
+  assert.match(rounds, /every other real answer in `options`, each with a label of a few plain words, what it gets and what it costs/);
+  assert.match(rounds, /gives every question a place for their own words/);
   assert.match(rounds, /or yes for every recommended answer of the round/);
-  assert.match(rounds, /in the same call write the next round: what the answers opened/);
-  assert.match(rounds, /"You decide" ends it at once: the rest is taken at its recommended answer, decided by `default`/);
-  assert.match(rounds, /an open point found later goes in the next round\. What has one answer \(the code or the request leaves no other, or a blind pass struck it\) is taken and said in a line, decided by `default`; what is theirs is asked, and only their "you decide" makes it a default\./);
   assert.match(rounds, /It ends when no branch is assumed: .*\. A plan with nothing unclear asks nothing: say so in one line/);
 });
 
-test("the design questions on code changes are part of the same rounds, after the pick where they depend on it", () => {
+test("it is a discussion: an answer is followed up before the next round, and a question left unanswered is never filled in", () => {
+  const rounds = reference("rounds.md");
+
+  assert.match(rounds, /\*\*It is a discussion: wait, then work with what comes back\.\*\*/);
+  assert.match(rounds, /An answer in their own words, or one that corrects you, is followed up before the next round: say back what you took from it, look into what it changes in the code, and say what that does to the plan\./);
+  assert.match(rounds, /Where an answer changes the design, the next round goes deeper there\./);
+  assert.match(rounds, /A question they left unanswered stays open: never take its recommended answer for them, ask it again with the next round\./);
+  assert.match(rounds, /Only their yes to the round, or "you decide", takes recommended answers, and then you say which, a line each\./);
+  assert.match(rounds, /"You decide" ends the questions at once: the rest is taken at its recommended answer, decided by `default`\. It covers the design and nothing else: never a commit, a push, money or anything that leaves the project\./);
+  assert.match(SKILL, /It is a discussion they steer, back and forth\./);
+  assert.match(sectionOf("3. Clarify what is theirs, in grouped rounds"), /Then wait, say back what their answers changed, look into it, and go deeper where the design moved\. A question they left unanswered stays open\./);
+});
+
+test("the design on code changes is part of the same rounds, after the pick where it depends on it", () => {
   const rounds = reference("rounds.md");
 
   assert.match(rounds, /\*\*With a person here on work that changes code, the design is in the same rounds\*\*/);
   assert.match(rounds, /every new name, type and shape other code or a client will see; what is left out on purpose; the seam it is tested at/);
   assert.match(rounds, /Where the behaviour lives, when more than one place is defensible, and any other that depends on the approach, comes in the round after the pick\./);
-  assert.equal((SKILL.match(/^## .*(Grill|rounds)/gm) ?? []).length, 1);
-  assert.match(sectionOf("3. Clarify every open point, in rounds"), /`references\/rounds\.md`/);
+  assert.equal((SKILL.match(/^## .*(Grill|rounds|question)/gim) ?? []).length, 1);
+  assert.match(sectionOf("3. Clarify what is theirs, in grouped rounds"), /`references\/rounds\.md`/);
 });
 
-test("the approaches come after the rounds, patch the same story, recommended first, before the playback", () => {
+test("talking first comes before every step, writes and starts nothing, and going on is never the yes", () => {
+  assert.match(SKILL, /\*\*Talk first\.\*\* When they say to talk it through first, to hold on, or to stop and discuss, that comes before every step here\./);
+  assert.match(SKILL, /Write nothing to the board, draw nothing, file nothing and start nothing until they say to go on; agents already running may finish\./);
+  assert.match(SKILL, /Going on is never the yes\./);
+});
+
+test("a picture is today beside the proposal around one real example, and their correction to it stands and is never a yes", () => {
+  const picture = reference("picture.md");
+
+  assert.match(sectionOf("3. Clarify what is theirs, in grouped rounds"), /The picture is redrawn as the discussion moves, and their corrections to it are kept: `references\/picture\.md`\./);
+  const firstStop = sectionOf("2. What you found, on the board");
+  assert.match(firstStop, /^2\. \*\*The picture, by default and unasked\.\*\* A plan with a question for the person starts with one\. Only a change in one place with nothing to choose, or a person who said text or code only, goes without\./m);
+  for (const line of [/^   ### Canvas$/m, /^   - Current: /m, /^   - Proposed: /m, /^   - Provisional: one way it could go, nothing is chosen yet\.$/m, /^   - Evidence: /m, /^   - Unknown: /m]) {
+    assert.match(firstStop, line);
+  }
+  assert.match(firstStop, /editable Whiteboards template[\s\S]*Otherwise write the page/);
+  assert.match(firstStop, /It is there to be discussed and redrawn with them before any approach is chosen\./);
+  assert.match(picture, /A substantive discussion starts with the picture, by default: a feature or a problem whose change runs through more than one place, moves a boundary, or has more than one way to go\./);
+  assert.match(picture, /It is there to be discussed and redrawn together before any approach is chosen; tickets, checks and the question to build come only after that\./);
+  assert.match(picture, /A sketch of theirs is a contribution to the design, never approval of it\./);
+  assert.match(picture, /Nobody has to opt in or type a command\./);
+  assert.match(picture, /Never as decoration: a change in one place with nothing to choose gets none and stays fast, and someone who said they want text or code only gets that\./);
+  for (const line of [/^### Canvas$/m, /^- Current: /m, /^- Proposed: /m, /^- Provisional: /m, /^- Example: /m, /^- Evidence: /m, /^- Data: /m, /^- Permissions: /m, /^- Tradeoff: /m, /^- Unknown: /m, /^- Rollback: /m]) {
+    assert.match(picture, line);
+  }
+  assert.match(picture, /when they say one level higher, or no function names, redraw it there/);
+  assert.match(picture, /link the drawing at the first stop/);
+  assert.match(picture, /a plan with no story yet gets its story first/);
+  assert.match(picture, /Never upload that local page/);
+  assert.match(picture, /project permits hosted content, prefer the editable Whiteboards template/);
+  assert.match(picture, /Read the board again before redrawing/);
+  assert.match(picture, /Someone who would sooner read code gets the same comparison as code/);
+  assert.match(picture, /a changed box or boundary is a redesign, never a relabel/);
+  assert.match(picture, /Look into the code before answering: what their change moves, in which files and lines, and what now has to exist that did not\./);
+  assert.match(picture, /Say which earlier decisions still hold and which their change reopens, by name\. A reopened one goes back into `questions`; one that holds is left alone and never asked again\./);
+  assert.match(picture, /Their edit stands: never redraw over it, and never put back a step they took out\./);
+  assert.match(picture, /Record what they changed as a decision decided by `human`, in their words, redraw the canvas and the page from it, and ask the next real questions it opens/);
+  assert.match(picture, /A correction is never a yes, also when it arrives beside one/);
+  assert.match(reference("where-plans-show.md"), /`Correction to Current flow: steps` or `Correction to Proposed flow: steps`, and a block that carries one never carries a yes/);
+});
+
+test("the plan says how it gets built before the yes: what it reuses, where each rule lives, what code checks and where judgement sits", () => {
+  const written = sectionOf("5. Write the plan on the board");
+  const playback = reference("playback.md");
+
+  assert.match(written, /under `### Engineering choices`, a line each with its reason: what existing code it reuses and where \(`file:line`\), or why nothing fits; where each rule lives, one place a rule; what code checks at the boundary, and where a person or a model judges\./);
+  assert.match(written, /Only the lines this change has: one place with nothing to choose gets one line\./);
+  assert.match(playback, /3\. The engineering choices, a line each with its reason: what it reuses, where each rule lives, what code checks and where a person or a model judges\./);
+});
+
+test("the approaches come after the rounds, patch the same story, recommended first, with the code that differs, before the playback", () => {
   const approaches = reference("approaches.md");
-  const order = ["2. What you found, on the board", "3. Clarify every open point, in rounds", "4. The approaches, side by side", "5. Write the plan on the board", "8. Play back, then publish"].map(headingAt);
+  const order = ["2. What you found, on the board", "3. Clarify what is theirs, in grouped rounds", "4. The approaches, side by side", "5. Write the plan on the board", "8. Play back, then publish"].map(headingAt);
 
   assert.equal(order.includes(-1), false);
   assert.deepEqual([...order].sort((first, second) => first - second), order);
   assert.match(approaches, /Once the rounds settle what they rest on, work out the approaches/);
   assert.match(approaches, /Patch the story with them under `Options` in its analysis, the one you recommend for this piece of work first and why/);
-  assert.match(approaches, /Which one is the question of this stop, A the recommended/);
+  assert.match(approaches, /Which one is the question of this stop, A the recommended, with what each does to the plan and the code that differs between them \(the lines that would change, never a description alone\)/);
   assert.match(approaches, /never dress one up as three/);
   assert.match(sectionOf("5. Write the plan on the board"), /the chosen approach as a decision with `words` in their words/);
 });
@@ -143,7 +217,9 @@ test("the playback keeps its one yes and stays the last stop before anything is 
   assert.match(playback, /Never skip it\. The playback carries no open question: one found while writing the tickets is one more round first \(`references\/rounds\.md`\)\./);
   assert.match(playback, /That yes is the only one, and no ticket of the plan starts before it\./);
   assert.match(playback, /`awaitsYes: true`/);
-  assert.match(playback, /These are not it: a yes that took a round's recommended answers, and a reply that corrects the plan/);
+  assert.match(playback, /typed at the playback it is not the yes: it hands over the design, never the go-ahead/);
+  assert.match(sectionOf("8. Play back, then publish"), /a reply that corrects the plan, or "you decide" is not it/);
+  assert.match(playback, /These are not it: a yes that took a round's recommended answers, a correction to the picture, and a reply that corrects the plan/);
   assert.match(reference("rounds.md"), /An answer settles the questions and nothing else, however eager it reads \("ok go on"\): nothing is filed or started on it/);
 });
 
@@ -181,6 +257,17 @@ test("work of more than one part with a choice left, or asked for loosely, reach
   assert.match(frontDoor, /\*\*Small and exact\.\*\* One place and a clear outcome\. Ask first, in one message, only the choices that are theirs/);
   assert.match(frontDoor, /A go-ahead settles the question it answered; words that add scope are new scope, never a yes to build\./);
   assert.match(frontDoor, /^Unsure between two paths: take the lighter, say why\.$/m);
+  assert.match(frontDoor, /^The lighter path is never the edit when a choice is still theirs: between building and asking, ask\.$/m);
+  assert.match(frontDoor, /Ambiguity and consequence decide the path, never the size of the change or the kind of ticket\./);
+  assert.match(frontDoor, /They are your own check, never a questionnaire for the person:/);
+  assert.match(frontDoor, /^1\. Is the intended outcome clear, as something a person could check\? "Make it easier to search" is not, however small the project is\.$/m);
+  assert.match(frontDoor, /^2\. Does the codebase already show how to do it: a pattern in use, a test, the ticket\?$/m);
+  assert.match(frontDoor, /^3\. Could choosing wrongly matter: stored data, a calculation, behaviour other code or other people rely on, anything costly to undo\?$/m);
+  assert.match(frontDoor, /Question 3 is answered by a search, never by how small the edit looks: before the first edit, find everything that uses what you are about to change \(the function, the value, the format\)\./);
+  assert.match(frontDoor, /Yes, yes, no: build it and verify it within what was asked, with no planning talk\./);
+  assert.match(frontDoor, /goes to the person before any edit: the consequence in a line or two, your recommendation, that one question\./);
+  assert.match(frontDoor, /an unclear outcome or more than one goes to `sidequest:plan`, and nothing is edited before its plan has their yes\./);
+  assert.match(frontDoor, /That line is never a stand-in for their answer: with a choice left that is theirs, nothing is edited before they made it\./);
 });
 
 test("asked to plan it, talk it through or be asked first, the front door loads the plan whatever the size", () => {

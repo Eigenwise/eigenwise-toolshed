@@ -97,7 +97,7 @@ const writeTickets = async ($: Engine, operations: Record<string, unknown>[]) =>
 const readView = async ($: Engine, view: string, fields: Record<string, unknown> = {}) =>
   textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view, ...fields }))
 
-const ticketFile = (id: string, title: string, status = 'ready'): string => serializeTicket(newTicket(id, { title, status }, STAMP))
+const ticketFile = (id: string, title: string, status = 'ready'): string => serializeTicket(newTicket(id, { title, status, doneWhen: '- [ ] retry test passes' }, STAMP))
 
 const boardOf = (...tickets: [string, string][]): Map<string, string> =>
   new Map([

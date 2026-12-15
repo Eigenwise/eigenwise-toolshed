@@ -263,11 +263,12 @@ function pageWorld(html, storage = new Map()) {
     querySelector: () => null,
     addEventListener() {},
   };
-  const elements = { plan: form, answer: { value: "" }, copy: { addEventListener() {} }, "copy-status": {} };
+  const theme = { value: "system", addEventListener(event, callback) { this[event] = callback; } };
+  const elements = { theme, plan: form, answer: { value: "" }, copy: { addEventListener() {} }, "copy-status": {} };
   const localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
-  const globals = { document: { getElementById: (id) => elements[id] }, localStorage, JSON, navigator: {} };
+  const globals = { document: { documentElement: { dataset: {} }, getElementById: (id) => elements[id] }, localStorage, JSON, navigator: {} };
   vm.runInNewContext(script, globals);
-  return { radios, textareas, form, storage, keepAnswers: (key) => globals.keepAnswers(key, form) };
+  return { theme, appearance: globals.document.documentElement.dataset, radios, textareas, form, storage, flowSteps: globals.flowSteps, keepAnswers: (key) => globals.keepAnswers(key, form) };
 }
 
 describe("what the page keeps in the browser", () => {
@@ -322,4 +323,85 @@ describe("what the page keeps in the browser", () => {
     const after = pageWorld(pageIn(projectA, changedQuestion), sharedStorage);
     assert.equal(after.radios.some((radio) => radio.checked), false);
   });
+});
+
+test("an optional comparison draws editable escaped flows, with corrections distinct from consent", () => {
+  const canvas = "### Canvas\nCurrent: Source -> Cache\nProposed: Source -> Permission -> Cache\nRollback: switch off <script>\n\n";
+  const data = planPageData(STORY.replace("### Options", canvas + "### Options"), TICKETS);
+  const html = renderPlanPage(data);
+  assert.match(html, /data-flow="Current"/);
+  assert.match(html, /<li>Source<\/li><li>Permission<\/li><li>Cache<\/li>/);
+  assert.match(html, /switch off &lt;script&gt;/);
+  assert.doesNotMatch(page(), /data-flow="Current"/);
+  const answers = { planYes: "yes", tickets: [], decisions: [], flows: [{ label: "Proposed", value: "Cache -> test\nyes" }] };
+  assert.equal(blockFrom(answers), "Correction to Proposed flow: Cache -> test yes");
+});
+
+test("lanes written as list lines draw as boxes, with the lines beside them kept as a list", () => {
+  const canvas = "### Canvas\n- Current: Viewer -> Membership check -> Photo\n- Proposed: Viewer -> Link check -> Photo\n- Example: a private window opens the album\n- Rollback: switch link access off\n\n";
+  const html = renderPlanPage(planPageData(STORY.replace("### Options", canvas + "### Options"), TICKETS));
+
+  assert.match(html, /<h2>Today and proposed<\/h2>/);
+  assert.match(html, /<li>Viewer<\/li><li>Link check<\/li><li>Photo<\/li>/);
+  assert.match(html, /<textarea[^>]*data-flow="Proposed"[^>]*>Viewer -&gt; Link check -&gt; Photo<\/textarea>/);
+  assert.match(html, /<ul><li>Example: a private window opens the album<\/li><li>Rollback: switch link access off<\/li><\/ul>/);
+  assert.match(html, /Your correction goes into the block at the bottom to paste back, and is never a yes\./);
+});
+
+test("the engineering choices get a section of their own, and none is drawn when the plan has none", () => {
+  const choices = "### Engineering choices\n- Reuses `retry()` in `src/net.ts:12`: it already backs off.\n- The rule lives in `uploadFile`, nowhere else.\n\n";
+  const html = renderPlanPage(planPageData(STORY.replace("### Options", choices + "### Options"), TICKETS));
+
+  assert.match(html, /<h2>Engineering choices<\/h2><ul><li>Reuses <code>retry\(\)<\/code> in <code>src\/net\.ts:12<\/code>: it already backs off\.<\/li>/);
+  assert.doesNotMatch(page(), /Engineering choices/);
+});
+
+test("what was taken by default shows beside an open question too, with how to change one", () => {
+  const stillAsking = STORY.replace("awaitsYes: true\n", "");
+  const data = planPageData(stillAsking, TICKETS);
+  const html = renderPlanPage(data);
+
+  assert.equal(data.proposed.length, 0);
+  assert.ok(data.takenByDefault.length > 0);
+  assert.match(html, /<h2>Taken by default<\/h2><p class="meta">Small choices that can be changed later\. To change one, say so in Anything else\.<\/p><ul>/);
+});
+
+test("an answer whose label is only its letter leads with what it gets, and one with no gets reads as a sentence and its cost", () => {
+  const story = STORY.replace(/## Decisions for you[\s\S]*?(?=\n## )/, "## Decisions for you\n1. What should search match on?\n   Recommended: name text and every tag\n   Option B: B\n   Gets: tags only\n   Costs: no search by file name\n   Option C: richer queries\n   Costs: add has to store a date\n");
+  const html = renderPlanPage(planPageData(story, TICKETS));
+
+  assert.match(html, /tags only\. Costs: no search by file name\./);
+  assert.doesNotMatch(html, /B: tags only/);
+  assert.match(html, /richer queries\. Costs: add has to store a date\./);
+  assert.doesNotMatch(html, /richer queries: Costs/);
+});
+
+test("a step opens the right words for editing even when two steps have the same label", () => {
+  const { flowSteps } = pageWorld(page());
+  const flow = "Read  -> Check → Read ->";
+  const steps = flowSteps(flow);
+  assert.deepEqual(Array.from(steps, (step) => step.text), ["Read", "Check", "Read", ""]);
+  assert.equal(steps[2].start, flow.lastIndexOf("Read"));
+  assert.equal(steps[3].start, flow.length);
+});
+
+test("appearance follows the system until changed and is separate from project answers", () => {
+  const { theme, appearance, storage } = pageWorld(page());
+  assert.equal(appearance.theme, "system");
+  for (const value of ["dark", "light", "system"]) {
+    theme.value = value;
+    theme.change();
+    assert.equal(appearance.theme, value);
+    assert.equal(pageWorld(page(), storage).theme.value, value);
+  }
+  assert.deepEqual([...storage.keys()], ["sidequest-plan-theme"]);
+});
+
+test("the theme can change even if the browser blocks storage", () => {
+  const blocked = () => { throw new Error("storage disabled"); };
+  const { theme, appearance } = pageWorld(page(), { get: blocked, set: blocked });
+  assert.equal(appearance.theme, "system");
+  theme.value = "dark";
+  theme.change();
+  assert.equal(appearance.theme, "dark");
 });

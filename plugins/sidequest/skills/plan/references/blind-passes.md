@@ -15,6 +15,6 @@ The last one has a real incident behind it: an outgoing text once stated an infe
 
 ## Before the questions
 
-Only for a plan that looks like more than one ticket and has questions for the person. Run `settings.planReviewPasses` passes (`routing` view, default 1) over the whole draft, the later questions included. A later round gets no pass: it comes straight after their answer. No questions, no pass.
+Only for a plan that looks like more than one ticket and has questions for the person. Run `settings.planReviewPasses` passes (`routing` view, default 1) over the whole draft: the first round, the questions you expect after it and the defaults. A later round gets no pass: it comes straight after their answer. No questions, no pass.
 
-The pass strikes a question only when the code leaves one possible answer, flags any that is vague or repeats another, and names any design choice that sits in your defaults: that one becomes a question. Fold its strikes into decided-by-default answers and sharpen what it flagged. Say nothing while it runs: your next words to the person are what you found and the questions.
+The pass strikes a question only when the code leaves one possible answer, flags any that is vague or repeats another, and names any default that is costly to undo or a reviewer would argue about: that one becomes a question. Fold its strikes into decided-by-default answers and sharpen what it flagged. Say nothing while it runs: your next words to the person are what you found and the questions.

@@ -31,7 +31,7 @@ const parkedQuestion = (id: string, question: string, blockedBy: string[] = []):
   log: [`${stampAgo(5 * DAY)} created`],
 })
 
-const builtWork = (status: string): Ticket => ({ ...newTicket('SQ-1', { title: 'Ship the new flag', status }, stampAgo(5 * DAY)), log: [`${stampAgo(5 * DAY)} moved to ${status}`] })
+const builtWork = (status: string): Ticket => ({ ...newTicket('SQ-1', { title: 'Ship the new flag', status, doneWhen: '- [ ] the new flag is on' }, stampAgo(5 * DAY)), log: [`${stampAgo(5 * DAY)} moved to ${status}`] })
 
 const quietActivity = { agents: {}, runs: {}, waits: {}, doingTickets: [], returnedTickets: [] }
 
@@ -96,11 +96,12 @@ const answerText = (answer: { text: string } | { refusal: string }): string => (
 
 const BLOCK_HEAD = 'Show the person this as it is:'
 const TAKE_THE_RECOMMENDED_ANSWER = 'take the recommended answer now'
+const CHECK_NOTED = { op: 'note', id: 'SQ-1', text: 'checked: npm test, exit 0' }
 
 for (const status of ['done', 'review']) {
   test(`moving the work a question waits for to ${status} prints that question's block, though the write never touched it`, () => {
     const board = filesOf([builtWork('doing'), parkedQuestion('SQ-2', AFTER_THE_MERGE, ['SQ-1'])])
-    const reply = answerText(applyTicketOperations({ operations: [{ op: 'move', id: 'SQ-1', status }] }, board, STAMP).answer)
+    const reply = answerText(applyTicketOperations({ operations: [CHECK_NOTED, { op: 'move', id: 'SQ-1', status }] }, board, STAMP).answer)
 
     expect(reply).toContain(BLOCK_HEAD)
     expect(reply).toContain(AFTER_THE_MERGE)
@@ -114,7 +115,7 @@ for (const status of ['done', 'review']) {
 
 test('the block is printed once: when the work goes on from review to done the question already waited, so nothing is printed again', () => {
   const board = filesOf([builtWork('review'), parkedQuestion('SQ-2', AFTER_THE_MERGE, ['SQ-1'])])
-  const reply = answerText(applyTicketOperations({ operations: [{ op: 'move', id: 'SQ-1', status: 'done' }] }, board, STAMP).answer)
+  const reply = answerText(applyTicketOperations({ operations: [CHECK_NOTED, { op: 'move', id: 'SQ-1', status: 'done' }] }, board, STAMP).answer)
 
   expect(reply).not.toContain(BLOCK_HEAD)
   expect(reply).not.toContain(AFTER_THE_MERGE)
@@ -134,7 +135,7 @@ test('a finish that builds the work a question waits for prints that question\'s
 test('a ticket the write itself parks still gets the rule, beside the cold-read block of a question that came due', () => {
   const board = filesOf([builtWork('doing'), parkedQuestion('SQ-2', AFTER_THE_MERGE, ['SQ-1'])])
   const parked = { op: 'create', title: 'Pick a port', status: 'needs-you', mode: 'hitl', forYou: { question: 'Which port?' } }
-  const reply = answerText(applyTicketOperations({ operations: [{ op: 'move', id: 'SQ-1', status: 'done' }, parked] }, board, STAMP).answer)
+  const reply = answerText(applyTicketOperations({ operations: [CHECK_NOTED, { op: 'move', id: 'SQ-1', status: 'done' }, parked] }, board, STAMP).answer)
 
   expect(reply).toContain(TAKE_THE_RECOMMENDED_ANSWER)
   expect(reply).toContain(`Why now: ${WHY_NOW}`)

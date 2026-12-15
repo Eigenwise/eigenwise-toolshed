@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, RenderSurface, ToolCallResult } from 'claude-code'
 import { boardConfigProblems, mergeBoardConfig } from './board-config'
-import { chatAfterPlan, chatAfterPlayback } from './plan-in-the-chat'
+import { chatAfterPlan, chatAfterPlayback, TAKEN_BY_DEFAULT_IN_THE_CHAT } from './plan-in-the-chat'
 import { newTicket } from './tickets'
 import type { Story } from './tickets'
 import { artifactWords, canDrawPaneOn, canPublishWith, chosenPlaceFor, endingForPlace, firstTimeQuestion, opensPlanInPane, pageWords, PLAN_PLACES, placeInForce, planPlaceLine, planPlaceOf, whereShownLine } from './where-plans-show'
@@ -207,6 +207,33 @@ test('with the chat chosen the reply carries the whole plan text and the where-s
   expect(timesIn(playback, whereShownLine('chat'))).toBe(1)
 })
 
+test('the small choices taken by default are listed under the question in the chat, and a plan with none says nothing about them', () => {
+  const decisions = [
+    '- D-1: How many retries? Answer: Two Decided by: human on 2026-12-01. Their words: "two"',
+    '- D-2: Name of the setting? Answer: `uploadRetries`, a rename later touches one file Decided by: default on 2026-12-01',
+  ].join('\n')
+  const withDefaults = chatAfterPlan({ ...storyWithQuestion(), decisions }, 'chat')?.withNoBoard ?? ''
+  const without = chatAfterPlan(storyWithQuestion(), 'chat')?.withNoBoard ?? ''
+
+  expect(withDefaults).toContain(`${TAKEN_BY_DEFAULT_IN_THE_CHAT}\n- Name of the setting? \`uploadRetries\`, a rename later touches one file`)
+  expect(withDefaults).not.toContain('- How many retries? Two')
+  expect(withDefaults.indexOf('1. Retries?')).toBeLessThan(withDefaults.indexOf(TAKEN_BY_DEFAULT_IN_THE_CHAT))
+  expect(without).not.toContain(TAKEN_BY_DEFAULT_IN_THE_CHAT)
+})
+
+test('a plan with a picture and a question leads its chat text with writing the page that draws it, unless a page is already where plans show', () => {
+  const withPicture = { ...storyWithQuestion(), analysis: 'Asked: retry.\n\n### Canvas\n- Current: Upload -> fail\n- Proposed: Upload -> retry -> done' }
+  const leads = 'Before anything else, write the page that draws this plan\'s picture: run the Sidequest plugin\'s scripts/plan-page.mjs with REPO-S1 and the project folder'
+
+  expect(chatAfterPlan(withPicture, 'chat')?.withNoBoard).toContain(leads)
+  expect(chatAfterPlan(withPicture, undefined, NO_PANE)?.withNoBoard).toContain(leads)
+  expect(chatAfterPlan(withPicture, 'pane')?.withBoardPlaced).toContain(leads)
+  expect(chatAfterPlan(withPicture, 'page')?.withNoBoard).not.toContain('Before anything else')
+  const withoutPicture = chatAfterPlan(storyWithQuestion(), 'chat')?.withNoBoard ?? ''
+  expect(withoutPicture).not.toContain('Before anything else')
+  expect(withoutPicture).toContain('REPO-S1 has questions for the person and no picture. Unless this is a change in one place with nothing to choose, or they asked for text or code only, patch its analysis first')
+})
+
 test('with a page chosen the reply says to write the page, give its path, end with the where-shown line once, and never publish it', () => {
   const ending = chatAfterPlayback([newTicket('REPO-1', { title: 'Retry', story: 'REPO-S1' }, '2026-12-01T10:00Z')], 'REPO-S1', 'page')
 
@@ -301,6 +328,31 @@ const writePlanWithQuestion = async ($: Engine): Promise<string> =>
       operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads survive.', inShort: 'Failed uploads are retried.', questions: [QUESTION] }],
     }),
   )
+
+test('a session with template tools points to the native whiteboard first and retains a local fallback', async ($, on) => {
+  standInForEngine(on, boardWith({}), ['terminal'], ['mcp__claude-artifacts__describe_type', 'mcp__claude-artifacts__create_from_type'])
+  await startIn($)
+  const analysis = '### Canvas\n- Current: Upload -> fail\n- Proposed: Upload -> retry'
+  const result = await $.tool.call({
+    tool: 'mcp__sidequest__ticket',
+    operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads survive.', inShort: 'Retry uploads.', analysis, questions: [QUESTION] }],
+  })
+  const words = textOf(result)
+
+  expect(words).toContain('native editable Whiteboards template')
+  expect(words.indexOf('Whiteboards template')).toBeLessThan(words.indexOf('scripts/plan-page.mjs'))
+  expect(words).toContain('Only when hosted work is allowed')
+})
+
+test('an explicit local page stays local and a whiteboard never routes through an HTML publish', () => {
+  const story = { ...storyWithQuestion(), analysis: '### Canvas\n- Current: Upload -> fail\n- Proposed: Upload -> retry' }
+  const can = { ...ABLE, templates: true }
+  expect(chatAfterPlan(story, 'page', can)?.withNoBoard).not.toContain('Whiteboards')
+  const board = chatAfterPlan(story, 'artifact', can)?.withNoBoard ?? ''
+  expect(board).toContain('read and update the same board')
+  expect(board).not.toContain('--artifact')
+  expect(chatAfterPlan(storyWithQuestion(), 'pane', can)?.withBoardPlaced).not.toContain('Whiteboards')
+})
 
 const planViewShown = (standIn: StandIn): boolean => JSON.stringify(standIn.stateWrites.get('sidequest.openStory') ?? null).includes('REPO-S1')
 

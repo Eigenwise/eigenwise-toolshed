@@ -37,6 +37,10 @@ export type Ticket = ReadingNotes & {
   created: string
   updated: string
   what: string
+  // What was reported broken: what should happen and what happens instead. Only on a ticket that fixes a reported problem.
+  problem?: string
+  // How that problem was made to fail here, or `not reproduced:` with what was tried.
+  reproduction?: string
   doneWhen: string
   // The raw `## For you` section, kept as written so a hand-written one survives any write that does not change it.
   forYou: string
@@ -71,6 +75,8 @@ export type TicketPatch = Partial<
     | 'decisions'
     | 'uses'
     | 'what'
+    | 'problem'
+    | 'reproduction'
     | 'doneWhen'
     | 'forYou'
   >
@@ -131,7 +137,9 @@ const DECISION_DAY_SENT = 'decisionDaySent'
 const PLAYBACK_ANSWER_SENT = 'playbackAnswerSent'
 const AGREED_ON = 'agreedOn'
 const STORY_FIELD_NAMES = ['id', 'title', 'created', 'updated', AWAITS_YES, AGREED_ON, DECISION_PICKS_SENT, WORDS_PER_DECISION_SENT, DECISION_WORDS_SENT, DECISION_DAY_SENT, PLAYBACK_ANSWER_SENT]
-const TICKET_SECTION_NAMES = ['For you', 'What', 'Done when', 'Log']
+const PROBLEM_HEADING = 'Problem'
+const REPRODUCTION_HEADING = 'Reproduction'
+const TICKET_SECTION_NAMES = ['For you', 'What', PROBLEM_HEADING, REPRODUCTION_HEADING, 'Done when', 'Log']
 export const IN_SHORT = 'In short'
 const STORY_SECTION_NAMES = ['Destination', IN_SHORT, 'Analysis', PATH_HEADING, EXCERPTS_HEADING, DECISIONS_FOR_YOU, 'Decisions', 'Out of scope', 'Hand-over']
 export const STARTED_BY_SESSION = 'session'
@@ -221,13 +229,24 @@ const optionalTicketFields = (fields: Frontmatter): OptionalTicketFields => {
   return present
 }
 
+const OPTIONAL_TICKET_TEXTS = [...OPTIONAL_TICKET_FIELDS, 'problem', 'reproduction'] as const
+
 // An empty optional field is how a patch removes it, so it is never written as an empty value.
 export const withoutEmptyOptionalFields = (ticket: Ticket): Ticket => {
   const kept = { ...ticket }
-  for (const key of OPTIONAL_TICKET_FIELDS) if (kept[key] === '') delete kept[key]
+  for (const key of OPTIONAL_TICKET_TEXTS) if (kept[key]?.trim() === '') delete kept[key]
   if (kept.uses?.length === 0) delete kept.uses
 
   return kept
+}
+
+type ProblemSections = Pick<Ticket, 'problem' | 'reproduction'>
+
+const problemSectionsOf = (sections: Section[]): ProblemSections => {
+  const problem = sectionText(sections, PROBLEM_HEADING)
+  const reproduction = sectionText(sections, REPRODUCTION_HEADING)
+
+  return { ...(problem === '' ? {} : { problem }), ...(reproduction === '' ? {} : { reproduction }) }
 }
 
 const answerSentField = (fields: Frontmatter): Pick<Ticket, 'answerSent' | 'answerSentAt'> => {
@@ -302,6 +321,7 @@ export const parseTicket = (text: string, fallbackId = ''): Ticket => {
     created: textField(fields, 'created'),
     updated: textField(fields, 'updated'),
     what: sectionText(sections, 'What'),
+    ...problemSectionsOf(sections),
     doneWhen: sectionText(sections, 'Done when'),
     forYou: sectionText(sections, 'For you'),
     ...answerSentOf(fields, textField(fields, 'status'), log),
@@ -338,6 +358,8 @@ export const serializeTicket = (ticket: Ticket): string => {
   const sections = [
     ...forYouSection(ticket.forYou),
     { heading: 'What', text: textInsideSection('What', ticket.what) },
+    ...sectionWhenWritten(PROBLEM_HEADING, ticket.problem ?? ''),
+    ...sectionWhenWritten(REPRODUCTION_HEADING, ticket.reproduction ?? ''),
     { heading: 'Done when', text: textInsideSection('Done when', ticket.doneWhen) },
     { heading: 'Log', text: ticket.log.map(line => `- ${line}`).join('\n') },
     ...ticket.otherSections,
@@ -685,7 +707,7 @@ export const withoutPlaybackAnswer = (story: Story): Story => {
   return kept
 }
 
-const questionWords = (question: string): string => oneLine(question).toLowerCase().replace(/\s+/g, ' ').replace(/[?.!\s]+$/, '')
+export const questionWords = (question: string): string => oneLine(question).toLowerCase().replace(/\s+/g, ' ').replace(/[?.!\s]+$/, '')
 
 // Seen in a real run: three decisions were written as answered and the plan still asked all three, because only a
 // second write of the questions takes one off. A decision closes the first open question that reads the same as its

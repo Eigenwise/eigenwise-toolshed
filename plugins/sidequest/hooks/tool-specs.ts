@@ -74,7 +74,7 @@ export const QUESTION_ITEM = {
           {
             type: 'object',
             properties: {
-              label: { type: 'string', description: 'The answer in a few plain words, or as the code will read.' },
+              label: { type: 'string', description: 'The answer in a few plain words, or as the code will read. Never its letter: the board letters them.' },
               gets: { type: 'string', description: 'What the person gets with it.' },
               costs: { type: 'string', description: 'What it costs them.' },
             },
@@ -185,7 +185,7 @@ const FOR_YOU_FIELD = {
 export const TICKET_TOOL: ToolSpec = {
   name: 'ticket',
   description:
-    'Write to the Sidequest board: a list of operations, run in order. Ids carry this board\'s prefix: tickets like SQ-12, stories like ST-3. An unknown field, a wrong type, an unknown op or id writes nothing: send the whole list again. A write naming an unreadable or damaged file is refused. Taking a ticket out of parked, or out of needs-you unanswered, needs the person\'s word, which is logged. When the person says stop, not now, or do something else instead, call stop once; when they drop a ticket, call drop. Set a doing or review ticket aside by moving it to parked. A drop or a move to done also removes the run\'s worktree and branch when safe.',
+    'Write to the Sidequest board: a list of operations, run in order. Ids carry this board\'s prefix: tickets like SQ-12, stories like ST-3. An unknown field, a wrong type, an unknown op or id writes nothing: send the whole list again. A write naming an unreadable or damaged file is refused. Taking a ticket out of parked, or out of needs-you unanswered, needs the person\'s word, which is logged. Work to build (not hitl, not a decision or review, not a read-only category) goes to doing only with a Done when, its problem seen failing and no open decision on its plan, and to done only with those and a note since its last start on how it was checked: else the status is left and the reply says the one move. A project with settings.engineeringChecks false keeps only the open decision. When the person says stop, not now, or do something else instead, call stop once; when they drop a ticket, call drop. Set a doing or review ticket aside by moving it to parked. A drop or a move to done also removes the run\'s worktree and branch when safe.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -211,6 +211,15 @@ export const TICKET_TOOL: ToolSpec = {
             doneWhen: {
               type: 'string',
               description: 'Ticket: a checklist of checks that fail today and pass when done, each one a person can judge. One the person worded starts "In the person\'s words:" and keeps them.',
+            },
+            problem: {
+              type: 'string',
+              description: 'Ticket that fixes something reported broken: what should happen and what happens instead. Leave it out for a feature.',
+            },
+            reproduction: {
+              type: 'string',
+              description:
+                'Ticket with a problem: how it was made to fail here, as run (the command or steps, and what it printed). When it will not fail: "not reproduced:" and what was tried; it then starts only once the person has answered on the ticket.',
             },
             status: {
               type: 'string',
@@ -268,7 +277,7 @@ export const TICKET_TOOL: ToolSpec = {
             destination: { type: 'string', description: 'Story: what is true for the user when it is done.' },
             inShort: {
               type: 'string',
-              description: 'Story: the short version, about 200 words: what is asked, how it works today, what you found, and the options by letter with the one you recommend. A finding that is itself one of the decisions is left out: the decision says it.',
+              description: 'Story: the short version, about 200 words: their goal and one example of done they can check, the actual problem, the weakest assumption in the request, and the options by letter with the one you recommend. A finding that is itself one of the decisions is left out: the decision says it.',
             },
             outOfScope: { type: 'string', description: 'Story: what it will not do.' },
             handOver: {
@@ -278,7 +287,7 @@ export const TICKET_TOOL: ToolSpec = {
             analysis: {
               type: 'string',
               description:
-                'Story: the plan the person reads: what is asked, how it works today, what surprised you, then Options lettered A, B, C as in inShort. Questions, path and code have their own fields. No tables or typed drawings: the pane is narrow.',
+                'Story: the plan the person reads: what is asked, how it works today, what surprised you, then Options lettered A, B, C as in inShort. Under ### Engineering choices, a line each: what it reuses, where each rule lives, what code checks and where a person or model judges. Under ### Canvas, when a picture is asked for, the list lines Current: and Proposed: with steps separated by ->, then Example, Data, Permissions, Tradeoff, Unknown, Rollback. Questions, path and code have their own fields. No tables or typed drawings: the pane is narrow.',
             },
             path: {
               type: 'array',
@@ -290,7 +299,7 @@ export const TICKET_TOOL: ToolSpec = {
             questions: {
               type: 'array',
               items: QUESTION_ITEM,
-              description: 'Story: the decisions that wait on the person, in the order to ask them; an answered one goes in decisions.',
+              description: 'Story: the decisions that wait on the person, this round, related ones next to each other and each starting with its topic in a word or two; one the others hang off goes alone. An answered one goes in decisions, and so does a small choice taken by default. One left unanswered stays here.',
             },
             awaitsYes: {
               type: 'boolean',
@@ -299,7 +308,8 @@ export const TICKET_TOOL: ToolSpec = {
             forYou: FOR_YOU_FIELD,
             text: {
               type: 'string',
-              description: 'For note: one log line. The board reads settled: (closes what a finish left open), read: (a recorded return was read), review pass: and review skipped:.',
+              description:
+                'For note: one log line. The board reads settled: (closes what a finish left open), read: (a recorded return was read), review pass: and review skipped:, and for a fixed problem reproduction passes: or tested, not seen working:. Done needs a note since the last start on how it was checked, like checked: or verify pass:.',
             },
           },
           required: ['op'],
@@ -315,7 +325,7 @@ export const TICKET_TOOL: ToolSpec = {
 export const START_TOOL: ToolSpec = {
   name: 'start',
   description:
-    'Start a ticket: marks it doing and returns the exact Agent call to make next. Refused: a hitl ticket, a ticket whose story has awaitsYes true, an id not on the board. One that uses a shared thing another doing ticket holds starts only with alongside. Anything else starts, with a note when something is off.',
+    'Start a ticket: marks it doing and returns the exact Agent call to make next. Refused: a hitl ticket, a ticket whose story has awaitsYes true, an id not on the board, a ticket that waits on the person unanswered in a turn that is not theirs, and work to build with no Done when, with a problem nobody saw fail, or under a plan with an open decision (with settings.engineeringChecks false, only the open decision): the answer names the one move. One that uses a shared thing another doing ticket holds starts only with alongside. Anything else starts, with a note when something is off.',
   inputSchema: {
     type: 'object',
     properties: {

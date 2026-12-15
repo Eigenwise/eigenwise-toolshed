@@ -33,14 +33,21 @@ const countWord = (count: number): string => NUMBER_WORDS[count] ?? String(count
 
 export const decisionLetter = (index: number): string => LETTERS[index] ?? String(index + 1)
 
-export const recommendedParts = (question: OpenQuestion): string[] =>
-  question.recommended
+const partsOf = (recommended: string): string[] =>
+  recommended
     .split('\n')
     .map(part => part.trim())
     .filter(part => part !== '')
 
+// A plan written before the letters were taken off reads the same as one written now, with nothing to write again.
+export const recommendedParts = (question: OpenQuestion): string[] => {
+  const parts = partsOf(question.recommended)
+
+  return parts.length === 1 ? parts.map(withoutLetterBeforeIt) : parts
+}
+
 export const otherOptionsOf = (question: OpenQuestion): DecisionOption[] => {
-  if ((question.options ?? []).length > 0) return question.options ?? []
+  if ((question.options ?? []).length > 0) return (question.options ?? []).map(withoutLetterAsLabel)
 
   return question.otherCosts === '' ? [] : [{ label: question.otherCosts, gets: '', costs: '' }]
 }
@@ -61,10 +68,33 @@ const optionWords = (option: DecisionOption): string => {
   const costs = option.costs.trim() === '' ? '' : `${COSTS} ${sentence(option.costs)}`
   const said = [sentence(option.gets), costs].filter(part => part !== '').join(' ')
 
-  return said === '' ? option.label : `${option.label}: ${said}`
+  if (option.gets.trim() === '') return [costs === '' ? option.label : sentence(option.label), costs].filter(part => part !== '').join(' ')
+
+  return `${option.label}: ${said}`
 }
 
 const LONG_ANSWER = 80
+
+// Seen on a real plan in a narrow pane: an answer drawn whole on the row it is pressed on, tradeoff included, ended in
+// "..." before the tradeoff. The row keeps the answer's own words, and what it gets and costs wraps under it. Only an
+// answer too long to be a label is cut on the row, with its whole text under it.
+const isLongForARow = (text: string): boolean => text.length > LONG_ANSWER
+
+const cutForARow = (text: string): string => (isLongForARow(text) ? `${text.slice(0, LONG_ANSWER + 1).replace(/\s+\S*$/, '')}...` : text)
+
+const costsLine = (costs: string): string => (costs.trim() === '' ? '' : `${COSTS} ${sentence(costs)}`)
+
+const detailOfOption = (option: DecisionOption): string[] =>
+  [isLongForARow(option.label) ? option.label : '', sentence(option.gets), costsLine(option.costs)].filter(part => part !== '')
+
+const recommendedRow = (parts: readonly string[]): string => (parts.length === 1 ? `A. ${RECOMMENDED} ${cutForARow(parts[0] ?? '')}` : `A. ${RECOMMENDED}`)
+
+const recommendedDetail = (parts: readonly string[]): string[] => {
+  if (parts.length > 1) return parts.map(part => `${LIST_ITEM}${part}`)
+
+  return parts.filter(isLongForARow)
+}
+
 const FIRST_SENTENCE = /^.*?[.!?](?=\s|$)/
 
 // Seen in a real run: each decision went out as "not" plus its whole recommended text, about 150 words of which 25
@@ -80,11 +110,19 @@ const otherOptionShown = (option: DecisionOption, index: number): DecisionOption
   letter: decisionLetter(index + 1),
   lines: [`${decisionLetter(index + 1)}. ${optionWords(option)}`],
   answerWords: answerWordsOf(option.label),
+  row: `${decisionLetter(index + 1)}. ${cutForARow(option.label)}`,
+  detail: detailOfOption(option),
 })
+
+const recommendedShown = (question: OpenQuestion): DecisionOptionShown => {
+  const parts = recommendedParts(question)
+
+  return { letter: decisionLetter(0), lines: recommendedLines(question), answerWords: THE_RECOMMENDED_ANSWER, row: recommendedRow(parts), detail: recommendedDetail(parts) }
+}
 
 export const decisionForYou = (question: OpenQuestion, index: number): DecisionForYou => ({
   question: `${index + 1}. ${question.question}`,
-  options: [{ letter: decisionLetter(0), lines: recommendedLines(question), answerWords: THE_RECOMMENDED_ANSWER }, ...otherOptionsOf(question).map(otherOptionShown)],
+  options: [recommendedShown(question), ...otherOptionsOf(question).map(otherOptionShown)],
 })
 
 export const decisionsForYouLines = (questions: readonly OpenQuestion[]): DecisionForYou[] => questions.map(decisionForYou)
@@ -114,8 +152,40 @@ const answerExample = (questions: readonly OpenQuestion[]): string => {
 // Seen in a review: a yes takes one round and brings the next, and the words that end the rounds were never shown.
 export const YOU_DECIDE_ENDS_THE_QUESTIONS = '"You decide" takes the recommended answer for everything still open and ends the questions.'
 
-const howToAnswer = (questions: readonly OpenQuestion[]): string =>
-  `Answer with a number and a letter, like ${answerExample(questions)}, and your own words after it if you like, or a number and your words alone. Or ${whatYesTakes(questions.length)}. ${YOU_DECIDE_ENDS_THE_QUESTIONS}`
+const lettersOf = (question: OpenQuestion): string => {
+  const letters = [decisionLetter(0), ...otherOptionsOf(question).map((_, index) => decisionLetter(index + 1))]
+
+  return letters.length === 1 ? letters[0] ?? '' : `${letters.slice(0, -1).join(', ')} or ${letters.at(-1)}`
+}
+
+// Seen on a real plan: one question with four answers was offered as "like 1B" in the chat and "like 2B" in the pane, and
+// the reply buttons the app drew from that read 1A and 1D with no words. One question is answered by its letter.
+const howToAnswerOne = (question: OpenQuestion): string =>
+  `Answer with the letter, ${lettersOf(question)}, and your own words after it if you like, or your words alone. Or yes takes the recommended answer.`
+
+const howToAnswerSeveral = (questions: readonly OpenQuestion[]): string =>
+  `Answer with a number and a letter, like ${answerExample(questions)}, and your own words after it if you like, or a number and your words alone. Or ${whatYesTakes(questions.length)}.`
+
+const howToAnswer = (questions: readonly OpenQuestion[]): string => {
+  const [only] = questions
+
+  return `${questions.length === 1 && only !== undefined ? howToAnswerOne(only) : howToAnswerSeveral(questions)} ${YOU_DECIDE_ENDS_THE_QUESTIONS}`
+}
+
+// The pane's own line under Send, which names an answer typed in the chat instead.
+export const answerInTheChatWords = (questionCount: number): string =>
+  questionCount === 1 ? 'Or answer in the chat with the letter and your words.' : 'Or answer in the chat, like 1A and your words.'
+
+const LETTER_AS_LABEL = /^(?:option\s+)?[A-Z][.):]?$/i
+
+// The board letters the answers itself, so a label that is only its letter said nothing: rows read "B. B: tags only".
+// What it gets becomes the label.
+export const withoutLetterAsLabel = (option: DecisionOption): DecisionOption =>
+  LETTER_AS_LABEL.test(option.label.trim()) && option.gets.trim() !== '' ? { label: option.gets, gets: '', costs: option.costs } : option
+
+const LETTER_BEFORE_THE_RECOMMENDED = /^(?:option\s+)?A\s*(?:\(recommended\))?\s*[:.)]\s+/i
+
+export const withoutLetterBeforeIt = (recommended: string): string => recommended.replace(LETTER_BEFORE_THE_RECOMMENDED, '')
 
 export const chatBlockOf = (questions: readonly OpenQuestion[]): string =>
   [

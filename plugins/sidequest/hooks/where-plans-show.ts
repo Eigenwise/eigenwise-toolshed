@@ -11,12 +11,17 @@ export type { PlanPlace }
 export const SHOW_PLANS_IN = 'showPlansIn'
 
 // What this session can do, read from the session and never from the board's files.
-export type SessionCan = { drawPane: boolean; publish: boolean }
+export type SessionCan = { drawPane: boolean; publish: boolean; templates?: boolean }
+
+// This identifies the template tools, not which templates the account can use or what the person agreed to share.
+export const hasArtifactTemplates = (names: readonly string[]): boolean =>
+  names.includes('mcp__claude-artifacts__describe_type') && names.includes('mcp__claude-artifacts__create_from_type')
 
 // What a board read knows of the session; unknown reads as able, how the board behaved before either was asked.
-export const sessionCanOf = (files: { canDrawPane?: boolean; canPublish?: boolean }): SessionCan => ({
+export const sessionCanOf = (files: { canDrawPane?: boolean; canPublish?: boolean; hasArtifactTemplates?: boolean }): SessionCan => ({
   drawPane: files.canDrawPane ?? true,
   publish: files.canPublish ?? true,
+  templates: files.hasArtifactTemplates === true,
 })
 
 type PlaceKnown = { config: { settings: { showPlansIn?: PlanPlace } }; placeFollowed?: PlanPlace }

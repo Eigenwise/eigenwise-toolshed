@@ -82,6 +82,9 @@ const WINDOWS_BRIEF_PATH = 'C:\\work\\photo "library"\\.sidequest\\briefs\\PL-9.
 
 const filesWithTickets = (tickets: Ticket[]): BoardFiles => ({ config: { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_BOARD_CONFIG.settings, worktrees: true } }, configText: undefined, tickets, stories: [] })
 
+const ticketReadyToStart = (title: string, category: string): Ticket =>
+  newTicket('PL-9', { title, category, doneWhen: '- [ ] retry test passes' }, '2026-11-20T10:00Z')
+
 const waveAnswerFor = (ticket: Ticket): string => {
   const outcome = startTicketOn(
     { id: ticket.id, forWave: true },
@@ -230,7 +233,7 @@ test('the answer carries the review route of the board, so a wave needs no routi
 })
 
 test('the entry parses back with every field, for a title with a double quote and a path with backslashes', () => {
-  const ticket = newTicket('PL-9', { title: 'Fix the "retry" count', category: 'build' }, '2026-11-20T10:00Z')
+  const ticket = ticketReadyToStart('Fix the "retry" count', 'build')
   const answer = waveAnswerFor(ticket)
 
   expect(entryIn(answer)).toEqual({
@@ -246,8 +249,8 @@ test('the entry parses back with every field, for a title with a double quote an
 })
 
 test('a quick ticket and an outside-code ticket are entered with review false', () => {
-  const quick = entryIn(waveAnswerFor(newTicket('PL-9', { title: 'Typo', category: 'quick' }, '2026-11-20T10:00Z')))
-  const outside = entryIn(waveAnswerFor(newTicket('PL-9', { title: 'Check a script', category: 'outside-code' }, '2026-11-20T10:00Z')))
+  const quick = entryIn(waveAnswerFor(ticketReadyToStart('Typo', 'quick')))
+  const outside = entryIn(waveAnswerFor(ticketReadyToStart('Check a script', 'outside-code')))
 
   expect([quick.review, outside.review]).toEqual([false, false])
   expect(outside.agentType).toBe('sidequest:outside-code-reviewer')
@@ -255,7 +258,7 @@ test('a quick ticket and an outside-code ticket are entered with review false', 
 
 // The routing hook sets the same model and effort from a route tag that the workflow names explicitly, so the tag only changes the log's category: the entry carries none.
 test('a ticket whose category has no route is entered on the fallback route, and the explicit model and effort decide the run', () => {
-  const entry = entryIn(waveAnswerFor(newTicket('PL-9', { title: 'Tidy', category: 'misc' }, '2026-11-20T10:00Z')))
+  const entry = entryIn(waveAnswerFor(ticketReadyToStart('Tidy', 'misc')))
 
   expect(entry).toMatchObject({ agentType: 'sidequest:worker', model: 'sonnet', effort: 'medium' })
 })

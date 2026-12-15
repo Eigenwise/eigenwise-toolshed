@@ -122,8 +122,10 @@ const view = async ($: Engine, input: Record<string, unknown>) => textOf(await $
 
 const LEFT_RUNNING = ['2026-11-16T09:00Z started worker sonnet/medium', '2026-11-16T09:00Z agent a41 build requested sonnet/medium resolved sonnet']
 
+const DONE_WHEN = '- [ ] a failed upload is retried'
+
 const ticketText = (id: string, fields: Parameters<typeof newTicket>[1], log: string[] = []): string =>
-  serializeTicket({ ...newTicket(id, fields, '2026-11-16T09:00Z'), log })
+  serializeTicket({ ...newTicket(id, { doneWhen: DONE_WHEN, ...fields }, '2026-11-16T09:00Z'), log })
 
 const boardWithInterruptedWork = (): StandInFiles => ({
   texts: new Map([
@@ -487,7 +489,7 @@ test('start on an interrupted ticket puts its commits and what changed on the ba
     [
       'Ticket SQ-43: Show retry count',
       '## What\nThe count shows.',
-      '## Done when\n(not written yet)',
+      `## Done when\n${DONE_WHEN}`,
       outwardRule(newTicket('SQ-43', { title: 'Show retry count' }, '2026-11-16T09:00Z')),
       fresh.slice(fresh.indexOf('# Result contract')),
     ].join('\n\n'),
@@ -674,7 +676,7 @@ test('only a doing or review ticket with nothing of this session behind it is in
 const QUIET_BOARD: Ticket[] = [
   newTicket('SQ-1', { title: 'Retry failed uploads' }, '2026-11-16T09:00Z'),
   newTicket('SQ-2', { title: 'Pick a backoff', status: 'needs-you', forYou: 'Question: Which backoff?' }, '2026-11-16T09:00Z'),
-  { ...newTicket('SQ-3', { title: 'Trace uploads', status: 'doing' }, '2026-11-16T09:00Z'), log: LEFT_RUNNING },
+  { ...newTicket('SQ-3', { title: 'Trace uploads', status: 'doing', doneWhen: DONE_WHEN }, '2026-11-16T09:00Z'), log: LEFT_RUNNING },
   newTicket('SQ-4', { title: 'Show the sync time', status: 'review' }, '2026-11-16T09:00Z'),
   newTicket('SQ-5', { title: 'Fix the footer', status: 'done' }, '2026-11-16T09:00Z'),
 ]

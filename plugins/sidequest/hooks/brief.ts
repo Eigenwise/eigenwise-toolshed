@@ -1,5 +1,6 @@
 import type { BoardConfig, SharedThing } from './board-config'
 import { buildOnEarlierWorkSection } from './build-on-earlier-work'
+import { isNotReproduced } from './engineering-evidence'
 import { madeWorktreeSection } from './linked-worktree-root'
 import type { MadeWorktree } from './linked-worktree-root'
 import { ownWorktreeSection } from './own-worktree'
@@ -55,8 +56,35 @@ const storySections = (story: Story | undefined, ticket: Ticket): string[] => {
   return [
     story.destination ? `## Where this is going\n${story.destination}` : '',
     decisions ? `## Decisions already made\n${decisions}` : '',
+    story.outOfScope ? `## Out of scope\n${story.outOfScope}` : '',
+    ...stillOpenSection(story),
   ].filter(section => section !== '')
 }
+
+// Only a ticket that looks or measures can start under a plan with open decisions, and it must not settle them.
+const stillOpenSection = (story: Story): string[] =>
+  story.questions.length === 0
+    ? []
+    : [
+        `## Still open, for the person\n${story.questions.map(open => `- ${oneLine(open.question)}`).join('\n')}\n\nThese are not yours to settle or to work around. If you cannot go on without one, say which in \`needs\`.`,
+      ]
+
+const SEE_IT_FAIL_FIRST = 'Run this first and see it fail before you change anything. After your change run it again, and put both results in `checked`.'
+
+const NOBODY_SAW_IT_FAIL =
+  'Nobody saw this fail, and the person said to go on. A cause you did not see fail is a guess: say so in `uncertain`, never as found or verified.'
+
+const reproductionSection = (ticket: Ticket): string[] => {
+  if (ticket.reproduction === undefined) return []
+
+  return [`## How it fails today\n${ticket.reproduction}\n\n${isNotReproduced(ticket.reproduction) ? NOBODY_SAW_IT_FAIL : SEE_IT_FAIL_FIRST}`]
+}
+
+// What was found before building travels with the ticket, so nobody finds it out or asks it a second time.
+const problemSections = (ticket: Ticket): string[] => [
+  ...(ticket.problem === undefined ? [] : [`## The problem\n${ticket.problem}`]),
+  ...reproductionSection(ticket),
+]
 
 const deliverySection = (delivery: string | undefined): string[] =>
   delivery ? [`## Delivery\n${delivery}`] : []
@@ -130,6 +158,7 @@ export const briefFor = (ticket: Ticket, story?: Story, delivery?: string, share
     ...buildOnEarlierWorkSection(ticket, sharedRun?.isIsolated === true && place.noGitFolder === undefined, sharedRun?.branchToMerge),
     ...storySections(story, ticket),
     `## What\n${ticket.what || '(not written yet)'}`,
+    ...problemSections(ticket),
     doneWhenSection(ticket),
     ...sectionsWithNoField(ticket),
     ...earlierRunSection(earlierRunOf(ticket)),

@@ -174,7 +174,7 @@ test('a board with SQ tickets and no prefix keeps SQ and ST, writes no prefix an
   const { files, tools } = standInForEngine(on, new Map([[`${TICKETS}/SQ-1.md`, EARLIER_TICKET], [BOARD_JSON, earlierBoard]]), ['feature/SQ-9-x'])
   await startSession($)
 
-  const created = await writeToBoard($, [{ op: 'create', title: 'Retry failed uploads' }, { op: 'story', title: 'Uploads' }])
+  const created = await writeToBoard($, [{ op: 'create', title: 'Retry failed uploads', doneWhen: '- [ ] retry test passes' }, { op: 'story', title: 'Uploads' }])
   const started = textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'SQ-2' }))
 
   expect(created).toBe('created SQ-2, created ST-1.')
@@ -190,7 +190,7 @@ test('start, finish, the waiting view and the pane work on a board with another 
   const { files, stateWrites } = standInForEngine(on, new Map([[BOARD_JSON, JSON.stringify({ version: 1, prefix: 'TN', nextTicket: 1, nextStory: 1, settings: { worktrees: true } })]]))
   await startSession($)
   await writeToBoard($, [
-    { op: 'create', title: 'Retry failed uploads' },
+    { op: 'create', title: 'Retry failed uploads', doneWhen: '- [ ] retry test passes' },
     { op: 'create', title: 'Pick a backoff', status: 'needs-you', forYou: { question: 'How long between retries?', steps: 'Say a number of seconds.' } },
   ])
 

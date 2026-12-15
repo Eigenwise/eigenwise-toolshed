@@ -173,6 +173,10 @@
         "what": "Writes a plan as one page a person answers on: picks, their own words, and a block to paste back into the chat. `<story id> [project folder] [--artifact]`. Writes into `.sidequest/pages/` and prints the path; it never publishes anything."
       },
       {
+        "file": "scripts/verify-once.mjs",
+        "what": "Runs a project's verify command at most once per candidate: the exact tree of the checkout (with uncommitted and untracked files git does not ignore), the command, the stage and the platform. `--command=\"<verify command>\" [--stage=<name>] [--environment=<NAME>]... [--also=<path>]... [--ignore=<path>]... [--again]`. A candidate already seen green is not run again, a run already in flight for it is joined with no second process, a tree that changed while the command ran ends stale with exit code 3 and is never a pass, and a red result is not run again without `--again`. Its records sit in the repository's common git folder and are never committed."
+      },
+      {
         "file": "scripts/worktrees.mjs",
         "what": "Gives every linked worktree a verdict, safe or keep. `--remove-safe` removes the safe ones."
       }
