@@ -11,6 +11,7 @@ export type SharedThing = { what: string; refresh: string }
 export type BeforeBuilding = { label: string; how: string; readBack?: string }
 export type BoardSettings = {
   verify: string
+  engineeringChecks?: boolean
   planReviewPasses: number
   // Whether builds run each in its own git worktree. Absent until the person was asked.
   worktrees?: boolean
@@ -179,6 +180,7 @@ const settingsFrom = (value: unknown): BoardSettings => {
     ...beforeBuildingSetting(settings.beforeBuilding),
     ...(typeof settings.pullRequestDiagram === 'boolean' ? { pullRequestDiagram: settings.pullRequestDiagram } : {}),
     ...showPlansInFrom(settings.showPlansIn),
+    ...(typeof settings.engineeringChecks === 'boolean' ? { engineeringChecks: settings.engineeringChecks } : {}),
   }
 }
 
@@ -200,7 +202,7 @@ const rejectedNames = (value: unknown, read: (entry: unknown) => unknown): strin
   isRecord(value) ? Object.entries(value).filter(([, entry]) => read(entry) === undefined).map(([name]) => name) : []
 
 const SECTIONS = ['tiers', 'categories', 'settings'] as const
-const SETTING_TYPES = { verify: 'string', planReviewPasses: 'number', [NAME_BEFORE_THE_PLAN_SKILL]: 'number', worktrees: 'boolean', unrouted: 'string', checks: 'string', pullRequestDiagram: 'boolean' } as const
+const SETTING_TYPES = { engineeringChecks: 'boolean', verify: 'string', planReviewPasses: 'number', [NAME_BEFORE_THE_PLAN_SKILL]: 'number', worktrees: 'boolean', unrouted: 'string', checks: 'string', pullRequestDiagram: 'boolean' } as const
 
 const sectionProblems = (board: JsonRecord): string[] =>
   SECTIONS.filter(name => board[name] !== undefined && !isRecord(board[name])).map(

@@ -2,6 +2,7 @@ import { SHOW_THE_WHOLE_TEXT, sayOnly } from './chat-ending'
 import type { ChatEnding } from './chat-ending'
 import { chatBlockOf, missingOtherCostsLine, YOU_DECIDE_ENDS_THE_QUESTIONS } from './decisions-for-you'
 import type { Story, Ticket } from './tickets'
+import { takenByDefaultRows } from './views/first-screen'
 import { endingForPlace, READ_IN_THE_CHAT } from './where-plans-show'
 import type { PlanPlace, SessionCan } from './where-plans-show'
 
@@ -35,6 +36,35 @@ export const numberedQuestionsInAnalysisNote = (story: Story): string[] => {
     : [`The analysis of ${story.id} has ${count} numbered ${count === 1 ? 'question' : 'questions'} and questions is empty (written anyway): the board can not show or count a question in the analysis, so put each one the person decides in questions.`]
 }
 
+const CANVAS_HEADING = /^#{2,4}\s+Canvas\b/im
+
+const PLACES_THAT_WRITE_THE_PAGE: readonly (string | undefined)[] = ['page', 'artifact']
+
+// Seen in live runs: with the picture on the plan and the plan read in the chat, no session in six wrote the page that
+// draws it, though the skill says to, and two in six did once a note among the reply's other notes said so. A session
+// acts on the last thing a reply tells it, so this leads the part it is told to show.
+const pageForThePicture = (story: Story): string =>
+  `Before anything else, write the page that draws this plan's picture: run the Sidequest plugin's scripts/plan-page.mjs with ${story.id} and the project folder (the plan skill's references/where-plans-show.md has the command under page; add --no-pane where no pane draws). Then say what follows, and end your message with the path it printed as a link, saying the picture is there and can be changed there. Never publish it.\n\n`
+
+// Seen in the same runs: two first stops in seven carried questions and no picture at all.
+const pictureFirst = (story: Story): string =>
+  `${story.id} has questions for the person and no picture. Unless this is a change in one place with nothing to choose, or they asked for text or code only, patch its analysis first so it ends with "### Canvas" and the list lines Current:, Proposed: (steps separated by ->), Provisional:, Example:, Evidence: and Unknown:, as the plan skill's section 2 gives them. That write says what comes next.\n\n`
+
+export const pictureNeedsItsPage = (story: Story, place: string | undefined): string => {
+  if (!CANVAS_HEADING.test(story.analysis)) return pictureFirst(story)
+
+  return PLACES_THAT_WRITE_THE_PAGE.includes(place) ? '' : pageForThePicture(story)
+}
+
+const ENGINEERING_CHOICES_HEADING = /^#{2,4}\s+Engineering choices\b/im
+
+// Seen in a live run: a plan reached its yes with a picture and five decisions and not a word on what it reuses or where
+// the rule lives, though the skill asks for it.
+export const missingEngineeringChoicesNote = (story: Story): string[] =>
+  ENGINEERING_CHOICES_HEADING.test(story.analysis)
+    ? []
+    : [`${story.id} waits for its yes with no "### Engineering choices" in its analysis (written anyway): patch the analysis with a line each and its reason (what existing code it reuses, where each rule lives, what code checks and where a person or a model judges) and say those lines in the playback. One place with nothing to choose gets one line.`]
+
 const missingShortVersionNote = (story: Story): string[] =>
   story.inShort.trim() === '' ? [`${story.id} has no inShort (written anyway): patch it with the short version, which the plan view leads with.`] : []
 
@@ -49,17 +79,40 @@ const notesBefore = (story: Story): string => {
   return notes.map(note => `\n\n${note}`).join('')
 }
 
-const wholeTextFor = (story: Story): string => [story.inShort.trim(), chatBlockOf(story.questions)].filter(part => part !== '').join('\n\n')
+export const TAKEN_BY_DEFAULT_IN_THE_CHAT = 'Taken by default, say so to change one:'
+
+// The small choices are taken, not asked, so the only place the person can overrule one is beside the question.
+const takenByDefaultBlock = (story: Story): string => {
+  const rows = takenByDefaultRows(story.decisions)
+
+  return rows.length === 0 ? '' : [TAKEN_BY_DEFAULT_IN_THE_CHAT, ...rows.map(row => `- ${row}`)].join('\n')
+}
+
+const wholeTextFor = (story: Story): string => [story.inShort.trim(), chatBlockOf(story.questions), takenByDefaultBlock(story)].filter(part => part !== '').join('\n\n')
+
+function pictureInstructions(story: Story, chosen: PlanPlace | undefined, sessionCan: SessionCan): string {
+  const local = pictureNeedsItsPage(story, chosen)
+  if (chosen === 'page' || !CANVAS_HEADING.test(story.analysis)) return local
+  if (!sessionCan.templates && chosen !== 'artifact') return local
+
+  return `For the picture, prefer Claude's native editable Whiteboards template. Only when hosted work is allowed and the person has asked for whiteboarding or chosen artifacts, check the available templates, describe the Whiteboards type, then create from that type or read and update the same board. Show today's path and the provisional change there, link it and keep the questions here. Never infer approval from a sketch. If unavailable or private to this machine, use this fallback:\n${pageForThePicture(story)}`
+}
 
 export const chatAfterPlan = (story: Story, chosen?: PlanPlace, sessionCan = EVERYTHING_THERE): ChatEnding | undefined => {
   if (story.questions.length === 0) return undefined
   const notes = notesBefore(story)
+  const page = pictureInstructions(story, chosen, sessionCan)
   const forThePane = {
-    withBoardPlaced: `${notes}\n\n${SAY_ONLY_THE_POINTER}\n\n${pointerLine(story.questions.length)}`,
-    withNoBoard: `${notes}\n\n${SHOW_THE_WHOLE_TEXT}\n\n${wholeTextFor(story)}`,
+    withBoardPlaced: `${notes}\n\n${page}${SAY_ONLY_THE_POINTER}\n\n${pointerLine(story.questions.length)}`,
+    withNoBoard: `${notes}\n\n${page}${SHOW_THE_WHOLE_TEXT}\n\n${wholeTextFor(story)}`,
   }
 
-  return endingForPlace({ forThePane, inTheChat: `${READ_IN_THE_CHAT}, so show them this text as it is:\n\n${wholeTextFor(story)}`, notes, storyId: story.id }, chosen, sessionCan)
+  if (chosen === 'artifact' && CANVAS_HEADING.test(story.analysis)) {
+    const discussion = `${notes}\n\n${page}${SHOW_THE_WHOLE_TEXT}\n\n${wholeTextFor(story)}`
+    return { withBoardPlaced: discussion, withNoBoard: discussion }
+  }
+
+  return endingForPlace({ forThePane, inTheChat: `${page}${READ_IN_THE_CHAT}, so show them this text as it is:\n\n${wholeTextFor(story)}`, notes, storyId: story.id }, chosen, sessionCan)
 }
 
 const proposedWords = (count: number): string => (count === 1 ? 'its proposed ticket is' : `its ${count} proposed tickets are`)

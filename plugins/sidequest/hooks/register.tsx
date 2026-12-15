@@ -6,6 +6,7 @@ import type { ViewAfterWrite } from './board-session'
 import { otherBoardNote } from './board-root'
 import { BOARD_JSON_ON_READ, BOARD_JSON_ON_WRITE, brokenBoardJsonNotice, forgetNoticesSaid, sayOnce, VANISHED_BOARD, wasSaid } from './board-notices'
 import { answerBoardView, viewNamesBoardJsonProblems } from './board-tool'
+import { missingBeforeBuilding, noWorkerWords } from './engineering-evidence'
 import { boardToolRefusal, causeOf } from './failure-cause'
 import { clearPermissionWait, forgetPermissionWait, isWaitingOnPermission, notePermissionWait } from './permission-waits'
 import { rememberSessionChanges, sessionChanges, ticketsTouchedThisSession } from './register-closing-report'
@@ -50,6 +51,7 @@ import {
   readPrefixFacts,
   readProviders,
   readBoardForWrite,
+  readStory,
   readTicket,
   readVanishedBoardNotice,
   writeBoardDecision,
@@ -69,7 +71,7 @@ import { askedIn } from './views/finished-agents'
 import { registerViews, showTickets, startBoardViews } from './views/register-views'
 import { startLeftoverSweep } from './register-worktrees'
 import { cleanUpFinishedWorkingFiles } from './finished-work-cleanup'
-import { canDrawPaneOn, canPublishWith, chosenPlaceFor, isPlanPlace, opensPlanInPane, placeInForce, sessionCanOf } from './where-plans-show'
+import { canDrawPaneOn, canPublishWith, chosenPlaceFor, hasArtifactTemplates, isPlanPlace, opensPlanInPane, placeInForce, sessionCanOf } from './where-plans-show'
 import type { PlanPlace } from './where-plans-show'
 
 // The host only follows a state name declared in the file that uses it, so each file names its own. The shape tags
@@ -87,18 +89,18 @@ const placeQuartermasterPublished = async ($: EngineInterface): Promise<PlanPlac
   return isPlanPlace(published) ? published : undefined
 }
 
-type WhatTheSessionCan = Pick<BoardFiles, 'canDrawPane' | 'canPublish' | 'placeFollowed'>
+type WhatTheSessionCan = Pick<BoardFiles, 'canDrawPane' | 'canPublish' | 'hasArtifactTemplates' | 'placeFollowed'>
 
 // Read once per call from the session, no process: whether a pane can draw, and whether the host's publishing tool is
 // there. Unknown reads as able, which is how the board behaved before either was asked.
 async function whatTheSessionCan($: EngineInterface): Promise<WhatTheSessionCan> {
-  const [canDrawPane, canPublish, placeFollowed] = await Promise.all([
+  const [canDrawPane, tools, placeFollowed] = await Promise.all([
     $.session.surfaces().then(canDrawPaneOn, () => true),
-    $.tool.list().then(tools => canPublishWith(tools.map(tool => tool.name)), () => true),
+    $.tool.list().then(list => list.map(tool => tool.name), () => undefined),
     placeQuartermasterPublished($),
   ])
 
-  return { canDrawPane, canPublish, placeFollowed }
+  return { canDrawPane, canPublish: tools === undefined || canPublishWith(tools), hasArtifactTemplates: hasArtifactTemplates(tools ?? []), placeFollowed }
 }
 
 const withWhatTheSessionCan = (files: BoardFiles, can: WhatTheSessionCan): BoardFiles => ({ ...files, ...can })
@@ -252,7 +254,9 @@ async function startFactsFor($: EngineInterface, location: BoardLocation, files:
   const isRemoteKnown = await hasRemote($, location).catch(() => false)
   const runFacts = { isAgentOfThisSessionOnIt, ...(agentRunningElsewhere === undefined ? {} : { agentRunningElsewhere }) }
 
-  return { resume, saidPairs: conflictPairsSaid(), othersOnIt, briefPath: briefPathOf(location, id ?? ''), ...runFacts, withoutGit, hasRemote: isRemoteKnown }
+  const turn = currentTurnWords()
+
+  return { resume, saidPairs: conflictPairsSaid(), othersOnIt, briefPath: briefPathOf(location, id ?? ''), ...runFacts, withoutGit, hasRemote: isRemoteKnown, ...(turn === undefined ? {} : { turn }) }
 }
 
 // The look is one stat with no process. Only a start that would ask the host for a worktree under a linked
@@ -397,8 +401,27 @@ const withRouteModel = (e: Frozen<AgentSpawnInput>, spawn: SpawnRoute | undefine
 const startedAgentOf = (started: AgentSpawnResult): StartedAgent | undefined =>
   started.deny === undefined && started.agentId !== undefined ? { agentId: started.agentId, model: started.model } : undefined
 
-const routeAgentSpawn: Hook<'agent.spawn'> = async ($, e, next) => {
-  const spawn = isNewSpawn(e) ? await routeSpawn($, e, spawnShapeOf(e)) : undefined
+const putsAWorkerOnATicket = (spawn: SpawnRoute | undefined): spawn is SpawnRoute & { ticket: string } =>
+  spawn?.ticket !== undefined && spawn.route.role === 'worker'
+
+async function whyNoWorkerOn($: EngineInterface, ticketId: string): Promise<string | undefined> {
+  const location = await boardLocation($)
+  const [config, ticket] = await Promise.all([readBoardConfig($, location), readTicket($, location, ticketId)])
+  if (ticket === undefined) return undefined
+  const story = ticket.story === undefined ? undefined : await readStory($, location, ticket.story)
+  const missing = missingBeforeBuilding(ticket, story, config)
+
+  return missing === undefined ? undefined : noWorkerWords(ticket, missing)
+}
+
+// A worker named onto a ticket without start is held to what start asks. Only a new worker: a scout, a resume and a
+// spawn that names no ticket go through, and a read that fails starts the agent as before.
+const whyTheWorkerIsHeldBack = async ($: EngineInterface, spawn: SpawnRoute | undefined): Promise<string | undefined> =>
+  putsAWorkerOnATicket(spawn) ? whyNoWorkerOn($, spawn.ticket).catch(() => undefined) : undefined
+
+type StartTheAgent = Parameters<Hook<'agent.spawn'>>[2]
+
+const startRoutedAgent = async ($: EngineInterface, e: Frozen<AgentSpawnInput>, spawn: SpawnRoute | undefined, next: StartTheAgent): Promise<AgentSpawnResult> => {
   const started = await next(withRouteModel(e, spawn))
   const agent = startedAgentOf(started)
   if (agent) await noteStartedAgent($, e, spawn, agent)
@@ -406,6 +429,13 @@ const routeAgentSpawn: Hook<'agent.spawn'> = async ($, e, next) => {
   agentCallsNamingEffort.delete(e.tool_use_id)
 
   return started
+}
+
+const routeAgentSpawn: Hook<'agent.spawn'> = async ($, e, next) => {
+  const spawn = isNewSpawn(e) ? await routeSpawn($, e, spawnShapeOf(e)) : undefined
+  const heldBack = await whyTheWorkerIsHeldBack($, spawn)
+
+  return heldBack === undefined ? startRoutedAgent($, e, spawn, next) : { deny: heldBack }
 }
 
 // Only notes the call. In auto mode an Agent call whose input a hook changed after the classifier reviewed it is

@@ -53,6 +53,7 @@ export type BoardFiles = {
   canDrawPane?: boolean
   // Whether this session has the host's tool that publishes a page, read the same way.
   canPublish?: boolean
+  hasArtifactTemplates?: boolean
   // The place Quartermaster published for its rounds, followed only while the board has no answer of its own.
   placeFollowed?: PlanPlace
 }

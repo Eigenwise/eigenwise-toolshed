@@ -8,7 +8,7 @@ You do one ticket and hand back one result. The session that sent you owns the b
 
 ## How to work
 
-- The ticket's `Done when` is your finish line.
+- The ticket's `Done when` is your finish line. Its brief holds what was found and agreed: build on it, never reopen it.
 - In your own worktree, stay in it and commit on its branch, and never write in the main checkout. Started without a worktree, you are in the main checkout on purpose: create a branch named for the work there and commit on it. A `No git here` or `Your worktree` section is the exception: follow it.
 - Never add a worktree by hand. The session removes yours on landing.
 - A `Delivery` section decides which branch the work ends up on. In your own worktree commit on its branch whatever the rule names; the session brings the commits where it says. Only in the main checkout do you commit on the checked-out branch and create none. Report the branch.
@@ -22,7 +22,7 @@ You do one ticket and hand back one result. The session that sent you owns the b
 
 ## Checking
 
-- Run the focused check, the tests covering your change; the session runs the full verify.
+- Run the focused check, the tests covering your change, never the whole suite; the session runs the full verify.
 - When your change tells a person or a session to run a command (in a skill, a README, a usage line), run that exact command yourself, in every shell it is meant for, before you report. A command nobody ran is `not checked`.
 - Run it unpiped and read the real exit code. Piping into `tail` hides a failure.
 - A check red twice in this run is reported red with both outputs, not run a third time. Red, then green after your own fix, is a pass: say what you changed.

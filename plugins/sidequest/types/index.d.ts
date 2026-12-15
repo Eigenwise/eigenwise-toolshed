@@ -147,8 +147,9 @@ export type TicketDetail = {
 
 // One answer a decision offers, lettered: A is the recommended answer (one line, or a heading line and one line per
 // part), B and on the others, each drawn as one line like a waiting ticket's option. `answerWords` names it in the
-// answer that goes to the session.
-export type DecisionOptionShown = { letter: string; lines: string[]; answerWords: string }
+// answer that goes to the session. `row` is the short line the person presses, `detail` the rest of it, drawn under the
+// row where it can wrap.
+export type DecisionOptionShown = { letter: string; lines: string[]; answerWords: string; row: string; detail: string[] }
 
 // One open question as the plan view draws it, in the words the chat shows: the numbered question and its options.
 export type DecisionForYou = { question: string; options: DecisionOptionShown[] }

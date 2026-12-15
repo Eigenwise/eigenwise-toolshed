@@ -84,6 +84,9 @@ const ticketFile = (id: string, title: string, status: string, log: string[] = [
     '## What',
     `${title} works.`,
     '',
+    '## Done when',
+    `- [ ] ${title} works`,
+    '',
     '## Log',
     ...log.map(line => `- ${line}`),
     '',
@@ -583,7 +586,7 @@ test('writing an analysis opens the pane on that story', async ($, on) => {
 })
 
 const PLAN_SEND_WORDS =
-  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with no row pressed goes as A, the recommended answer, or as your words alone if you typed some. Or answer in the chat, like 2B and your words.'
+  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with no row pressed goes as A, the recommended answer, or as your words alone if you typed some. Or answer in the chat, like 1A and your words.'
 
 const UPLOAD_QUESTIONS = [
   { question: 'How many retries?', recommended: 'retries: 2', otherCosts: 'Three makes a failure show a minute later.' },
@@ -658,6 +661,9 @@ test('a follow-up group of decisions with no analysis opens the plan and points 
 const pickRowsOf = async (ui: { findAll: (query: object) => Promise<FoundElement[]> }, decision: number): Promise<string[]> =>
   (await ui.findAll({ type: 'Button' })).filter(element => new RegExp(`^decision-${decision}-pick-`).test(element.key ?? '')).map(element => element.text ?? '')
 
+const pickDetailOf = async (ui: { find: (query: object) => Promise<FoundElement | undefined> }, decision: number, letter: string): Promise<string[]> =>
+  childTexts(await ui.find({ key: `decision-${decision}-pick-${letter}-detail` }))
+
 test('the plan view draws each question as markdown, then each answer once, as a row to press with its own words, and the words on the plan and Send', async ($, on) => {
   const files = seededBoard()
   standInForEngine(on, files)
@@ -669,10 +675,11 @@ test('the plan view draws each question as markdown, then each answer once, as a
   const decisionLines = (await ui.findAll({ type: 'Markdown' })).filter(element => /^decision-/.test(element.key ?? '')).map(element => element.text)
   expect(decisionLines).toEqual(['1. How many retries?', '2. Where does it live?'])
   expect(await pickRowsOf(ui, 0)).toEqual(['○ A. Recommended: retries: 2', '○ B. Three makes a failure show a minute later.', '○ none of these'])
-  expect(await pickRowsOf(ui, 1)).toEqual(['○ A. Recommended:\n  - uploadWithRetry(file)\n  - a policy object beside the upload', '○ none of these'])
+  expect(await pickRowsOf(ui, 1)).toEqual(['○ A. Recommended:', '○ none of these'])
+  expect(await pickDetailOf(ui, 1, 'A')).toEqual(['  - uploadWithRetry(file)', '  - a policy object beside the upload'])
   expect(await ui.find({ type: 'Text', text: /`/ })).toBeUndefined()
   const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
-  expect(texts.slice(texts.indexOf('Decisions for you') + 1)).toEqual([...(await pickRowsOf(ui, 0)), ...(await pickRowsOf(ui, 1)), 'Send', PLAN_SEND_WORDS, 'Uploads retry.'])
+  expect(texts.slice(texts.indexOf('Decisions for you') + 1)).toEqual([...(await pickRowsOf(ui, 0)), '○ A. Recommended:', ...(await pickDetailOf(ui, 1, 'A')), '○ none of these', 'Send', PLAN_SEND_WORDS, 'Uploads retry.'])
   expect((await ui.findAll({ type: 'Input' })).map(input => input.key)).toEqual(['decision-0-words', 'decision-1-words', 'decisions-words'])
   const keysInOrder = (await ui.findAll({})).map(element => element.key)
   expect(keysInOrder.indexOf('decision-0-pick-B')).toBeLessThan(keysInOrder.indexOf('decision-0-words'))
@@ -824,14 +831,14 @@ test('a decision the session gave three options draws each as a lettered pick, a
 
   expect(await pickRowsOf(ui, 0)).toEqual([
     '○ A. Recommended: An open-weight model we host on our own machines',
-    '○ B. Another provider, for the two registers that hold names only: no hosting to run. Costs: a second contract to keep.',
-    '○ C. A third provider for everything: the best scores on the sample. Costs: twice the price per page.',
+    '○ B. Another provider, for the two registers that hold names only',
+    '○ C. A third provider for everything',
     '○ none of these',
   ])
   await ui.press({ key: 'decision-0-pick-C' })
   expect([await buttonText(ui, 'decision-0-pick-A'), await buttonText(ui, 'decision-0-pick-C')]).toEqual([
     '○ A. Recommended: An open-weight model we host on our own machines',
-    '● C. A third provider for everything: the best scores on the sample. Costs: twice the price per page.',
+    '● C. A third provider for everything',
   ])
   await ui.press({ key: 'send-decisions' })
 
@@ -954,7 +961,9 @@ test('at 30, 46 and 120 columns each answer is a plain row of its own whose word
     const rowWords = (await ui.find({ type: 'Text', text: /^○ B\. Another provider/ }))?.props
     expect(rowWords?.wrap).toBeUndefined()
     expect((await ui.find({ key: 'decision-0-picks' }))?.props.flexDirection).toBe('column')
-    expect(await buttonText(ui, 'decision-0-pick-B')).toContain('for the two registers that hold names only: no hosting to run. Costs: a second contract to keep.')
+    expect(await buttonText(ui, 'decision-0-pick-B')).toBe('○ B. Another provider, for the two registers that hold names only')
+    expect(await pickDetailOf(ui, 0, 'B')).toEqual(['  no hosting to run.', '  Costs: a second contract to keep.'])
+    expect((await ui.find({ type: 'Text', text: /^ {2}Costs: a second contract to keep\.$/ }))?.props.wrap).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -1064,7 +1073,8 @@ test('an answer row carries its letter and its own words, the recommended one sa
   const rows = await pickRowsOf(ui, 0)
   expect(rows[0]).toBe('○ A. Recommended: An open-weight model we host on our own machines')
   expect(rows.slice(1).some(row => row.includes('Recommended'))).toBe(false)
-  expect(rows[2]).toBe('○ C. A third provider for everything: the best scores on the sample. Costs: twice the price per page.')
+  expect(rows[2]).toBe('○ C. A third provider for everything')
+  expect(await pickDetailOf(ui, 0, 'C')).toEqual(['  the best scores on the sample.', '  Costs: twice the price per page.'])
   expect((await ui.findAll({ type: 'Markdown' })).filter(element => /-option-/.test(element.key ?? ''))).toEqual([])
   expect(await ui.findAll({ type: 'Text', text: /A third provider for everything/ })).toHaveLength(1)
   await ui.unmount()
@@ -1488,6 +1498,14 @@ test('the plan view starts with the short version, then its open decisions, and 
 
   expect(await planPartsInOrder(ui)).toEqual(['in-short', 'decisions-for-you', 'destination', 'path', 'analysis', 'excerpts'])
   expect((await ui.find({ key: 'in-short' }))?.text).toBe(IN_SHORT)
+  const helpUnderSend = (await ui.findAll({ type: 'Text' })).map(element => element.text).find(text => text.startsWith('Send, or the s key')) ?? ''
+  expect(helpUnderSend).toContain('Or answer in the chat with the letter and your words.')
+  expect(helpUnderSend).not.toMatch(/\b\d[A-Z]\b/)
+
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', decisions: [{ question: 'Name of the setting?', answer: '`uploadRetries`', decidedBy: 'default' }] }] })
+  const partsWhileAsking = (await ui.findAll({})).map(element => element.key).filter(key => key === 'decisions-for-you' || key === 'taken-by-default' || key === 'already-decided')
+  expect(partsWhileAsking).toEqual(['decisions-for-you', 'taken-by-default', 'already-decided'])
+  expect(childTexts(await ui.find({ key: 'taken-by-default' }))[1]).toBe('Name of the setting? `uploadRetries`')
 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: [], decisions: [{ question: 'How many retries?', answer: 'retries: 2' }] }] })
   expect(await planPartsInOrder(ui)).toEqual(['in-short', 'destination', 'path', 'analysis', 'excerpts', 'already-decided'])
@@ -1949,7 +1967,7 @@ const waitingTicketFile = (forYou: string): string => ticketFile('SQ-3', 'Pick a
 const DONE_WHEN = '- [ ] a failed upload waits the picked time before it tries again'
 
 const waitingTicketWithDoneWhen = (what: string): string =>
-  waitingTicketFile(FOR_YOU_SECTION).replace('Pick a backoff works.', what).replace('## Log', `## Done when\n${DONE_WHEN}\n\n## Log`)
+  waitingTicketFile(FOR_YOU_SECTION).replace('Pick a backoff works.', what).replace('- [ ] Pick a backoff works', DONE_WHEN)
 
 test('a waiting ticket draws its What and Done when under the question and its answers, with no press in between', async ($, on) => {
   const files = seededBoard()
@@ -2992,13 +3010,16 @@ test('Yes, build it has the y key and the decisions Send the s key, both drawn a
   await ui.unmount()
 })
 
+const checkNoted = (id: string) => ({ op: 'note', id, text: 'checked: npm test, exit 0' })
+
 const fileUploadsInFlight = async ($: Engine): Promise<void> => {
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.' }] })
   const titles = ['Keep the failed file', 'Retry twice', 'One report after the last try', 'Say it in the band', 'Retry three times']
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: titles.map(title => ({ op: 'create', title, story: 'ST-1' })) })
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: titles.map(title => ({ op: 'create', title, story: 'ST-1', doneWhen: `- [ ] ${title}` })) })
   await $.tool.call({
     tool: 'mcp__sidequest__ticket',
     operations: [
+      checkNoted('SQ-4'),
       { op: 'move', id: 'SQ-4', status: 'done' },
       { op: 'move', id: 'SQ-5', status: 'review' },
       { op: 'move', id: 'SQ-6', status: 'doing' },
@@ -3020,7 +3041,7 @@ test('a plan in flight shows a bar of its built tickets next to what runs, on th
   const firstScreen = await textsDrawn()
   expect(firstScreen.indexOf('Uploads 2 of 4 built')).toBe(firstScreen.indexOf('NOW') + 1)
 
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: ['SQ-5', 'SQ-6', 'SQ-7'].map(id => ({ op: 'move', id, status: 'done' })) })
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: ['SQ-5', 'SQ-6', 'SQ-7'].flatMap(id => [checkNoted(id), { op: 'move', id, status: 'done' }]) })
   expect(await ui.find({ text: /built/ })).toBeUndefined()
   await ui.unmount()
 })

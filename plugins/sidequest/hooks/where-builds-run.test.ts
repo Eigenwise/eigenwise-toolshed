@@ -12,7 +12,7 @@ import { boardForWhereBuildsRun, WHERE_BUILDS_RUN_QUESTION, whereBuildsRunLine }
 
 const STAMP = '2026-12-02T10:00Z'
 
-const buildTicket = (): Ticket => newTicket('SQ-1', { title: 'Retry failed uploads', category: 'build' }, STAMP)
+const buildTicket = (): Ticket => newTicket('SQ-1', { title: 'Retry failed uploads', category: 'build', doneWhen: '- [ ] retry test passes' }, STAMP)
 const exploreTicket = (): Ticket => newTicket('SQ-2', { title: 'Find the upload code', category: 'explore' }, STAMP)
 
 const boardWith = (settings: Record<string, unknown> | undefined, tickets: Ticket[] = [buildTicket()]): BoardFiles => ({

@@ -32,11 +32,15 @@ const AGREED_PLAN = storyAfter({ op: 'patch', id: 'SQ-S1', awaitsYes: false })
 const STOPPED_PLAN = storyAfter({ op: 'stop', story: 'SQ-S1' })
 const AGREED_THEN_ASKED_AGAIN = applyStoryPatch(AGREED_PLAN, { questions: [{ question: 'Keep the old name?', recommended: 'Yes', otherCosts: 'No: links break' }] }, STAMP)
 
-const replyUnder = (story: Story): string => replyTo([{ op: 'create', title: 'Fold', status: 'doing', story: 'SQ-S1' }], filesOf([], [story]))
+const DONE_WHEN = '- [ ] one skill writes the notes, the changelog and the summary'
+
+const replyUnder = (story: Story): string => replyTo([{ op: 'create', title: 'Fold', status: 'doing', story: 'SQ-S1', doneWhen: DONE_WHEN }], filesOf([], [story]))
 
 test('only the yes to the playback makes a plan agreed: a stop, an early destination, a wait or open questions do not', () => {
-  for (const story of [PLAN_AWAITING_YES, STOPPED_PLAN, DESTINATION_ONLY, AGREED_THEN_ASKED_AGAIN]) expect(replyUnder(story)).toContain(TALK_IT_THROUGH)
-  expect(replyUnder(AGREED_PLAN)).not.toContain(TALK_IT_THROUGH)
+  for (const story of [STOPPED_PLAN, DESTINATION_ONLY]) expect(replyUnder(story)).toContain(TALK_IT_THROUGH)
+  expect(replyUnder(PLAN_AWAITING_YES)).toContain("SQ-1 is ready, not doing: its plan still waits for the person's yes.")
+  expect(replyUnder(AGREED_THEN_ASKED_AGAIN)).toContain('SQ-1 is ready, not doing: its plan SQ-S1 still has 1 open decision for the person, first: "Keep the old name?".')
+  for (const story of [PLAN_AWAITING_YES, AGREED_THEN_ASKED_AGAIN, AGREED_PLAN]) expect(replyUnder(story)).not.toContain(TALK_IT_THROUGH)
   expect(AGREED_PLAN.agreedOn).toBe(STAMP)
   expect(STOPPED_PLAN.agreedOn).toBeUndefined()
 })
@@ -58,8 +62,8 @@ test('research, a ready ticket and a later move to doing never carry the line', 
 
 test('several created in one call are named in one line', () => {
   const reply = replyTo([
-    { op: 'create', title: 'Fold the notes', status: 'doing' },
-    { op: 'create', title: 'Fold the changelog', status: 'doing' },
+    { op: 'create', title: 'Fold the notes', status: 'doing', doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Fold the changelog', status: 'doing', doneWhen: DONE_WHEN },
   ])
 
   expect(reply.split(TALK_IT_THROUGH).length - 1).toBe(1)

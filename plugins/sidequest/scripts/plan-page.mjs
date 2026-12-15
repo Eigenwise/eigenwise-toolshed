@@ -110,9 +110,11 @@ export const defaultsIn = (decisionsText) =>
     .map((match) => ({ question: match[1], answer: match[2] }));
 
 // The analysis keeps the approaches under a heading of their own, lettered A, B, C.
-export function optionsPartOf(analysis) {
+export const optionsPartOf = (analysis) => analysisSection(analysis, /^#{2,4}\s+(Options|Approaches)\b/i);
+
+function analysisSection(analysis, heading) {
   const lines = (analysis ?? "").split("\n");
-  const start = lines.findIndex((line) => /^#{2,4}\s+(Options|Approaches)\b/i.test(line.trim()));
+  const start = lines.findIndex((line) => heading.test(line.trim()));
   if (start === -1) return "";
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^#{2,4}\s/.test(line.trim()));
@@ -152,6 +154,8 @@ export function planPageData(storyText, ticketTexts) {
     inShort: textIn(sections, "In short"),
     destination: textIn(sections, "Destination"),
     options: optionsPartOf(sections.get("Analysis")),
+    canvas: analysisSection(sections.get("Analysis"), /^###\s+Canvas$/i),
+    engineeringChoices: analysisSection(sections.get("Analysis"), /^###\s+Engineering choices$/i),
     questions: openQuestionsIn(sections.get("Decisions for you")),
     picksSent: Array.isArray(fields.decisionPicksSent) ? fields.decisionPicksSent : [],
     path: pathStopsIn(sections.get("Path")),
@@ -186,10 +190,22 @@ export function textAsHtml(text) {
 
 const sentence = (text) => (text.trim() === "" ? "" : `${text.trim().replace(/\.+$/, "")}.`);
 
+const LETTER_AS_LABEL = /^(?:option\s+)?[A-Z][.):]?$/i;
+
+// The page letters the answers itself, so a label that is only its letter is left out and what it gets leads.
+const isLetterOnly = (option) => LETTER_AS_LABEL.test(option.label.trim()) && option.gets.trim() !== "";
+
+const wordedOption = (option) => (isLetterOnly(option) ? { lead: option.gets, gets: "" } : { lead: option.label, gets: sentence(option.gets) });
+
+const costsOf = (option) => (option.costs.trim() === "" ? "" : `Costs: ${sentence(option.costs)}`);
+
+const withItsCost = (lead, costs) => (costs === "" ? lead : `${sentence(lead)} ${costs}`);
+
 function optionText(option) {
-  const costs = option.costs.trim() === "" ? "" : ` Costs: ${sentence(option.costs)}`;
-  const said = `${sentence(option.gets)}${costs}`.trim();
-  return said === "" ? option.label : `${option.label}: ${said}`;
+  const { lead, gets } = wordedOption(option);
+  const costs = costsOf(option);
+  if (gets === "") return withItsCost(lead, costs);
+  return `${lead}: ${[gets, costs].filter((part) => part !== "").join(" ")}`;
 }
 
 const recommendedText = (question) =>
@@ -242,8 +258,10 @@ const pathStopText = (stop) => [stop.what, `${stop.file}:${stop.line}`, stop.isC
 
 const pathList = (path) => (path.length === 0 ? "" : `<ol class="path">${path.map((stop) => `<li>${escapeHtml(pathStopText(stop))}</li>`).join("")}</ol>`);
 
+const CHANGE_A_DEFAULT = "Small choices that can be changed later. To change one, say so in Anything else.";
+
 const defaultsList = (defaults) =>
-  defaults.length === 0 ? "" : `<ul>${defaults.map((decision) => `<li>${escapeHtml(decision.question)} <strong>${escapeHtml(decision.answer)}</strong></li>`).join("")}</ul>`;
+  defaults.length === 0 ? "" : `<p class="meta">${CHANGE_A_DEFAULT}</p><ul>${defaults.map((decision) => `<li>${escapeHtml(decision.question)} <strong>${escapeHtml(decision.answer)}</strong></li>`).join("")}</ul>`;
 
 // The yes is never kept: a page drawn again after a correction shows tickets the person has not seen, and an earlier tick
 // must not answer for them.
@@ -259,13 +277,38 @@ function optionsSection(data, isLeftOut) {
   return section("The options", textAsHtml(data.options));
 }
 
+function flowLane(label, value) {
+  const name = `flow-${label.toLowerCase()}-${shortHash(value)}`;
+  const boxes = value.split(/\s*(?:->|→)\s*/).map((text) => `<li>${escapeHtml(text)}</li>`).join("");
+  return `<div><h3>${label}</h3><ol class="flow">${boxes}</ol><label for="${name}">Edit ${label.toLowerCase()} flow</label>
+    <textarea id="${name}" name="${name}" data-flow="${label}" rows="3">${escapeHtml(value)}</textarea></div>`;
+}
+
+// A lane is one line of the canvas, written `Current: a -> b` on its own or as a list item.
+const laneIn = (lines, label) => lines.map((line) => new RegExp(`^\\s*(?:[-*]\\s+)?${label}:\\s*(.*)$`).exec(line)).find((match) => match !== null);
+
+const HOW_TO_CORRECT = "Choose a step to edit it below. Separate steps with arrows (→ or ->). Your correction goes into the block at the bottom to paste back, and is never a yes.";
+
+function canvasOf(text) {
+  if (!text) return "";
+  const lines = text.split("\n");
+  const current = laneIn(lines, "Current");
+  const proposed = laneIn(lines, "Proposed");
+  if (!current || !proposed) return section("Today and proposed", textAsHtml(text));
+  const notes = lines.filter((line) => line !== current[0] && line !== proposed[0]).join("\n");
+  const flows = flowLane("Current", current[1]) + flowLane("Proposed", proposed[1]);
+  return section("Today and proposed", `<div class="comparison">${flows}</div><p class="meta">${HOW_TO_CORRECT}</p>${textAsHtml(notes)}`);
+}
+
 function mainOf(data, isOptionsLeftOut) {
   return [
     section("In short", textAsHtml(data.inShort)),
     data.proposed.length > 0 ? section("Where it ends", textAsHtml(data.destination)) : "",
+    canvasOf(data.canvas),
+    section("Engineering choices", textAsHtml(data.engineeringChoices)),
     optionsSection(data, isOptionsLeftOut),
     section("Decisions for you", data.questions.map((question, index) => decisionSection(question, index, data.picksSent)).join("")),
-    data.proposed.length > 0 ? section("Taken by default", defaultsList(data.takenByDefault)) : "",
+    section("Taken by default", defaultsList(data.takenByDefault)),
     section("The proposed tickets", data.proposed.map(ticketSection).join("")),
     planAsAWhole(data),
     section("Anything else", wordsBox(`anything-else-${shortHash(JSON.stringify(data))}`, "Anything else about the plan, a line per remark", " data-anything-else")),
@@ -288,7 +331,9 @@ export function blockFrom(answers) {
     ...wordsLine(`ticket ${ticket.number}`, ticket.words),
   ]);
   const remarks = String(answers.anythingElse ?? "").split("\n").map(oneLine).filter((line) => line !== "").map((line) => `Also: ${line}`);
-  return [...(answers.planYes === "yes" ? ["yes"] : []), ...decisionLines, ...ticketLines, ...remarks].join("\n");
+  const corrections = (answers.flows ?? []).map((flow) => `Correction to ${flow.label} flow: ${oneLine(flow.value) || "(clear)"}`);
+  const approve = answers.planYes === "yes" && corrections.length === 0;
+  return [...(approve ? ["yes"] : []), ...decisionLines, ...ticketLines, ...remarks, ...corrections].join("\n");
 }
 
 function pickedIn(form, name) {
@@ -303,6 +348,8 @@ function answersIn(form) {
     planYes: pickedIn(form, "plan-yes"),
     decisions: cards("decision").map((card) => ({ number: card.dataset.number, letter: pickedIn(form, card.dataset.name), words: wordsOf(card) })),
     tickets: cards("ticket").map((card) => ({ number: card.dataset.number, choice: pickedIn(form, card.dataset.name), words: wordsOf(card) })),
+    flows: [...form.querySelectorAll("textarea[data-flow]")].filter((field) => field.defaultValue !== field.value)
+      .map((field) => ({ label: field.dataset.flow, value: field.value })),
     anythingElse: form.querySelector("[data-anything-else]")?.value ?? "",
   };
 }
@@ -335,7 +382,39 @@ function putBack(form, kept) {
   for (const field of form.querySelectorAll("input[type=radio]")) if (isKeptFor(field, kept)) field.checked = kept[field.name] === field.value;
 }
 
+function flowSteps(value) {
+  const parts = value.split(/(\s*(?:->|→)\s*)/);
+  const steps = [];
+  let start = 0;
+  for (const [index, part] of parts.entries()) {
+    if (index % 2 === 0) steps.push({ text: part, start });
+    start += part.length;
+  }
+  return steps;
+}
+
+function stepButton(field, step) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = step.text || "Add a step";
+  button.addEventListener("click", () => {
+    field.focus();
+    field.setSelectionRange(step.start, step.start + step.text.length);
+  });
+  const item = document.createElement("li");
+  item.append(button);
+  return item;
+}
+
+function redrawFlow(field) {
+  const list = field.parentElement.querySelector("ol");
+  if (list.dataset.drawn === field.value) return;
+  list.dataset.drawn = field.value;
+  list.replaceChildren(...flowSteps(field.value).map((step) => stepButton(field, step)));
+}
+
 function showBlock(form, output) {
+  form.querySelectorAll("textarea[data-flow]").forEach(redrawFlow);
   const block = blockFrom(answersIn(form));
   output.value = block === "" ? "" : block;
   output.placeholder = "Pick or type above and your answer appears here.";
@@ -353,7 +432,30 @@ function copyBlock(output, status) {
   else byHand();
 }
 
+function startTheme() {
+  const selector = document.getElementById("theme");
+  const key = "sidequest-plan-theme";
+  const setTheme = (value) => {
+    selector.value = ["light", "dark"].includes(value) ? value : "system";
+    document.documentElement.dataset.theme = selector.value;
+  };
+  selector.addEventListener("change", () => {
+    setTheme(selector.value);
+    try {
+      localStorage.setItem(key, selector.value);
+    } catch {
+      // The selection still works when storage is disabled.
+    }
+  });
+  try {
+    setTheme(localStorage.getItem(key));
+  } catch {
+    setTheme("system");
+  }
+}
+
 function startPage(storageKey) {
+  startTheme();
   const form = document.getElementById("plan");
   const output = document.getElementById("answer");
   putBack(form, keptAnswers(storageKey));
@@ -367,14 +469,19 @@ function startPage(storageKey) {
   showBlock(form, output);
 }
 
-const PAGE_FUNCTIONS = [blockFrom, pickedIn, answersIn, keptAnswers, keepAnswers, isKeptFor, putBack, showBlock, copyBlock, startPage];
+const PAGE_FUNCTIONS = [blockFrom, pickedIn, answersIn, keptAnswers, keepAnswers, isKeptFor, putBack, flowSteps, stepButton, redrawFlow, showBlock, copyBlock, startTheme, startPage];
 
 const STYLE = `
 :root{color-scheme:light dark;--paper:#fbfaf7;--ink:#1d1d1b;--quiet:#5d5b55;--line:#dcd8cf;--card:#ffffff;--accent:#1f5f8b;--accent-soft:#e3edf5}
-@media (prefers-color-scheme:dark){:root{--paper:#161615;--ink:#ecebe6;--quiet:#a9a69d;--line:#34332f;--card:#1e1e1c;--accent:#7fb2d8;--accent-soft:#1d2c38}}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--paper:#161615;--ink:#ecebe6;--quiet:#a9a69d;--line:#34332f;--card:#1e1e1c;--accent:#7fb2d8;--accent-soft:#1d2c38}}
+:root[data-theme=dark]{color-scheme:dark;--paper:#161615;--ink:#ecebe6;--quiet:#a9a69d;--line:#34332f;--card:#1e1e1c;--accent:#7fb2d8;--accent-soft:#1d2c38}
+:root[data-theme=light]{color-scheme:light}
+.theme{display:flex;align-items:center;justify-content:flex-end;gap:.55rem;color:var(--quiet);font-size:.875rem;margin-bottom:1.25rem}
+.theme select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:.5rem;font:inherit;padding:.45rem .7rem}
+.theme select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-main{max-width:44rem;margin:0 auto;padding:3rem 1rem 4rem}
+main{max-width:44rem;margin:0 auto;padding:1.25rem 1rem 4rem}
 h1{font-size:1.75rem;line-height:1.25;margin:0 0 .5rem}
 .lead{color:var(--quiet);margin:0 0 2.5rem}
 h2{font-size:1.05rem;letter-spacing:.02em;text-transform:uppercase;color:var(--quiet);margin:3rem 0 1rem;padding-bottom:.4rem;border-bottom:1px solid var(--line)}
@@ -396,6 +503,19 @@ legend{font-weight:600;padding:0 .4rem;margin-left:-.4rem;font-size:1.05rem}
 textarea{width:100%;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem;resize:vertical}
 textarea:focus,input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .path li{margin:.25rem 0}
+.comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1.25rem}
+.comparison h3{margin:.25rem 0}
+.comparison label{font-size:.9rem;color:var(--quiet)}
+.comparison textarea{font-size:.92rem;margin-top:.35rem}
+.flow{list-style:none;padding:0}
+.flow li{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere;position:relative}
+.flow button{display:block;width:100%;padding:.65rem .85rem;margin:0;font:inherit;text-align:left;background:transparent;color:inherit;overflow-wrap:anywhere}
+.flow button:is(:hover,:focus-visible){background:var(--accent-soft);color:var(--accent)}
+.comparison>div+div .flow li{border-left:4px solid var(--accent)}
+.comparison>div+div h3{color:var(--accent)}
+.comparison>div{min-width:0}
+.flow li+li{margin-top:1.55rem}
+.flow li+li:before{content:"↓";position:absolute;top:-1.55rem;left:48%;color:var(--quiet)}
 .answer textarea{font:.95rem/1.5 ui-monospace,"Cascadia Code",Menlo,Consolas,monospace;min-height:7rem}
 button{font:inherit;font-weight:600;color:var(--paper);background:var(--accent);border:0;border-radius:8px;padding:.6rem 1.2rem;margin-top:.75rem;cursor:pointer}
 .status{margin-left:.75rem;color:var(--quiet)}
@@ -418,6 +538,9 @@ function pageHtml(data, isOptionsLeftOut, shownAs, storageKey, canDrawPane) {
 </head>
 <body>
 <main>
+<label class="theme">Appearance <select id="theme">
+<option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+</select></label>
 <h1>${escapeHtml(data.title)}</h1>
 <p class="lead">Pick and type what you like, then copy the block at the bottom and paste it into the chat. What you type stays on this page if you reload it.</p>
 <p class="where-shown">${inlineMarkup(escapeHtml(whereShownLine(shownAs, canDrawPane)))}</p>

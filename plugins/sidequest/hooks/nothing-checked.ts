@@ -130,6 +130,23 @@ export const finishedRunWordsOf = (ticket: Ticket): FinishedRunWords => {
   return { unverified: unverifiedWords(ticket, block), leftUncertain: leftUncertainWords(ticket, block) }
 }
 
+// Measured on five real boards on 2026-12-14: of 283 finished build tickets, 185 had a finish with a check or a note in
+// the contract's words, 96 were closed by the session with a note in its own words (a release, a full check), and 2
+// with no word at all. The board cannot weigh prose, so any note counts as the session saying how: holding the 96 for
+// the wording would be bookkeeping. Only a ticket closed with nothing is held.
+// A note the board wrote itself, or one that only says a return was read or a doubt settled, says nothing about a check.
+const SAYS_HOW_IT_WAS_CHECKED = /^note (?!review skipped\b|read:|settled:|whole-change review due\b)\S/i
+
+const wasFinishedWithACheck = (ticket: Ticket): boolean => {
+  const block = lastFinishBlock(ticket.log)
+
+  return block.length > 0 && !saysNothingWasChecked(checkOfLastFinish(ticket, block))
+}
+
+// Read since the last start, so a check from an earlier run never stands in for this one.
+export const hasCheckOnRecord = (ticket: Ticket): boolean =>
+  logTextsSinceLastStart(ticket.log).some(text => SAYS_HOW_IT_WAS_CHECKED.test(text)) || wasFinishedWithACheck(ticket)
+
 export const isUnverifiedDone = (ticket: Ticket): boolean => ticket.status === 'done' && finishedRunWordsOf(ticket).unverified !== ''
 
 export const hasSomethingLeftOpen = (ticket: Ticket): boolean => finishedRunWordsOf(ticket).leftUncertain !== ''

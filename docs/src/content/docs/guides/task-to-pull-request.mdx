@@ -110,7 +110,7 @@ A tracker issue you name, by a key like `PAY-41` or a link, goes this way howeve
 
 2. **It tells you what it found, on the board.**
 
-   For a change that looks like one ticket, this is due in about three minutes: a few lines on what is asked, how it works today and what surprised it, then every point the request leaves open, asked in rounds until nothing is unclear, each with its recommended answer. Nothing is designed before that. For work larger than one ticket it may have two or three agents read the code first, each from its own side, when the area is large or unfamiliar. The first time in a project it also asks where you want to see plans (see below).
+   For a change that looks like one ticket, this is due in about three minutes: your goal and one example of done you can check, the actual problem as the code shows it and the weakest assumption in the request, then the first round of questions, related ones together under their topic, each with labelled answers, what each gets and costs, a recommended answer and room for your own words. It waits for you and works with what you say; a question you leave unanswered stays open. Smaller choices that are cheap to undo are taken and listed, and you change one by saying so. Nothing is designed before that. Ask for a picture and you get today beside the proposal; say you want to talk first and nothing is written or started until you say go on. For work larger than one ticket it may have two or three agents read the code first, each from its own side, when the area is large or unfamiliar. The first time in a project it also asks where you want to see plans (see below).
 
 3. **It shows the ways it could be done, side by side.**
 
@@ -200,6 +200,33 @@ After that yes, you are not asked for a go-ahead again. Starting agents, retryin
 <Aside type="tip" title="What counts as yours to decide">
 A choice reaches you only when it cannot be undone, spends money, reaches outside the project, or is a matter of taste or product direction. Anything else with a recommended answer is taken, and you are told in one line what was chosen and how to undo it.
 </Aside>
+
+## A bug, from report to fix
+
+You do not ask for a reproduction. It is the first thing that happens.
+
+```text
+Uploading a photo over 10 MB says "done" and the photo never shows up.
+```
+
+1. Claude makes it fail: it uploads a 12 MB file and sees the photo missing. If that takes more than one command, a read-only agent does it on a `research` ticket.
+2. The ticket for the fix keeps what it saw, so nobody has to find it out twice:
+
+   ```markdown
+   ## Problem
+   A photo over 10 MB should upload or be refused. It says "done" and is dropped.
+
+   ## Reproduction
+   npm test -- upload.large fails: expected 1 photo, got 0.
+   ```
+
+3. The agent that builds it starts from that check, sees it fail, fixes it and runs it again. After landing the same check runs once more on the result.
+
+The board will not start a fix that has no reproduction on it, and it says what is missing. When something will not fail, Claude says what it tried and asks you for the smallest missing detail.
+
+**To skip it**, say so: "skip the reproduction, I know what's wrong, just patch it." That covers the reproduction of this one fix. The ticket then says nobody saw it fail, and the result is reported as a guess that was tested, never as a verified cause.
+
+A feature has nothing to reproduce. It gets one or two examples you can check instead ("a 12 MB photo is refused with a message that says why"), and those are what done means.
 
 ## A written step before building
 

@@ -10,6 +10,18 @@ import { trackerKeyAtTitleStart, trackerKeyFor, trackerKeysInBranch, withBranchA
 import type { BranchWork } from './branch-and-issue'
 import { buildWithoutAgreedPlanNote } from './build-without-agreed-plan'
 import type { CreatedTicket } from './build-without-agreed-plan'
+import {
+  isKnownNotThePersonsTurn,
+  isNotReproduced,
+  missingBeforeBuilding,
+  missingBeforeDone,
+  notDoingWords,
+  notDoneWords,
+  reproductionLogLine,
+  reproductionSetAsideLine,
+  stillWaitsOnThePersonWords,
+  waitsOnThePersonUnanswered,
+} from './engineering-evidence'
 import { optionOf, withForYouInput } from './for-you'
 import { awaitsHumanAnswer, ticketsThatCameDue } from './human-answers'
 import { NO_PAIRS_SAID, noticeOnItsOwnLine, sameKeyNotice } from './leftover-conflicts'
@@ -27,6 +39,7 @@ import {
   applyStoryPatch,
   applyTicketPatch,
   inIdOrder,
+  questionWords,
   newStory,
   newTicket,
   oneLine,
@@ -37,7 +50,7 @@ import {
   withoutPlaybackAnswer,
 } from './tickets'
 import type { Decision, Story, StoryPatch, Ticket, TicketPatch } from './tickets'
-import { chatAfterPlan, chatAfterPlayback, longShortVersionNote, numberedQuestionsInAnalysisNote } from './plan-in-the-chat'
+import { chatAfterPlan, chatAfterPlayback, longShortVersionNote, missingEngineeringChoicesNote, numberedQuestionsInAnalysisNote } from './plan-in-the-chat'
 import type { ChatEnding } from './chat-ending'
 import { chosenPlaceFor, sessionCanOf } from './where-plans-show'
 import type { PlanPlace, SessionCan } from './where-plans-show'
@@ -45,7 +58,7 @@ import { chatAfterSayingYesTo, commitQuestionAmong, commitQuestionOf, isPastTheY
 import { parseForYou } from './for-you'
 import { proposedTicketsOf } from './proposed-tickets'
 import { wordsChangedAfterTheYesLine } from './saying-yes-to'
-import { decisionLetter, MOST_OTHER_OPTIONS, optionsOverOtherCostsLine } from './decisions-for-you'
+import { decisionLetter, MOST_OTHER_OPTIONS, optionsOverOtherCostsLine, withoutLetterAsLabel, withoutLetterBeforeIt } from './decisions-for-you'
 import type { DecisionOption, OpenQuestion } from './decisions-for-you'
 import type { Excerpt, PathStep } from '../types'
 import { readsBackAsWritten } from './code-path'
@@ -66,6 +79,8 @@ export const TICKET_FIELDS: FieldTable = {
   title: 'text',
   what: 'text',
   doneWhen: 'text',
+  problem: 'text',
+  reproduction: 'text',
   status: 'text',
   kind: 'text',
   mode: 'text',
@@ -95,7 +110,7 @@ export const STORY_FIELDS: FieldTable = {
   awaitsYes: 'yesNo',
 }
 
-const TICKET_TEXT_KEYS = ['title', 'what', 'doneWhen', 'status', 'kind', 'mode', 'category', 'story', 'branch', 'issue', 'pullRequest', 'startedBy'] as const
+const TICKET_TEXT_KEYS = ['title', 'what', 'problem', 'reproduction', 'doneWhen', 'status', 'kind', 'mode', 'category', 'story', 'branch', 'issue', 'pullRequest', 'startedBy'] as const
 const TICKET_LIST_KEYS = ['blockedBy', 'decisions', 'uses'] as const
 const STORY_TEXT_KEYS = ['title', 'destination', 'inShort', 'outOfScope', 'handOver', 'analysis'] as const
 
@@ -163,7 +178,7 @@ const decisionFrom = (value: unknown): Decision => {
 const recommendedFrom = (record: JsonRecord): string => {
   const value = record.recommended
 
-  return isTextList(value) ? value.map(oneLine).join('\n') : oneLine(textOr(record, 'recommended', ''))
+  return isTextList(value) ? value.map(oneLine).join('\n') : withoutLetterBeforeIt(oneLine(textOr(record, 'recommended', '')))
 }
 
 const optionRecordFrom = (value: unknown): DecisionOption => {
@@ -176,7 +191,7 @@ const optionRecordFrom = (value: unknown): DecisionOption => {
 const decisionOptionFrom = (value: unknown): DecisionOption => {
   const option = typeof value === 'string' ? optionOf(value) : optionRecordFrom(value)
 
-  return { label: oneLine(option.label), gets: oneLine(option.gets), costs: oneLine(option.costs) }
+  return withoutLetterAsLabel({ label: oneLine(option.label), gets: oneLine(option.gets), costs: oneLine(option.costs) })
 }
 
 const optionsGiven = (question: unknown): DecisionOption[] =>
@@ -404,6 +419,96 @@ const branchWorkOf = (working: Working, ticket: Ticket): BranchWork => {
   return storyTitle === undefined ? { isBuildWork } : { isBuildWork, storyTitle }
 }
 
+const isSessionWrite = (working: Working): boolean => working.turn.isPressOnTheBoard !== true
+
+const storyOfTicket = (working: Working, ticket: Ticket): Story | undefined => (ticket.story === undefined ? undefined : working.stories.get(ticket.story))
+
+const withoutStatus = (patch: TicketPatch): TicketPatch => {
+  const kept = { ...patch }
+  delete kept.status
+
+  return kept
+}
+
+const entersStatus = (ticket: Ticket, patch: TicketPatch, status: string): boolean => patch.status === status && ticket.status !== status
+
+// The session's own write only: the person can press a ticket anywhere, and that is never held.
+const heldOutOfDoing = (working: Working, ticket: Ticket, patch: TicketPatch): TicketPatch => {
+  if (!entersStatus(ticket, patch, 'doing')) return patch
+  const asWritten = { ...ticket, ...patch }
+  const missing = missingBeforeBuilding(asWritten, storyOfTicket(working, asWritten), working.config)
+  if (missing === undefined) return patch
+  working.repairs.push(notDoingWords(ticket, ticket.status, missing))
+
+  return withoutStatus(patch)
+}
+
+const heldOutOfDone = (working: Working, ticket: Ticket, patch: TicketPatch): TicketPatch => {
+  if (!entersStatus(ticket, patch, 'done')) return patch
+  const missing = missingBeforeDone({ ...ticket, ...patch }, working.config)
+  if (missing === undefined) return patch
+  working.repairs.push(notDoneWords(ticket, missing))
+
+  return withoutStatus(patch)
+}
+
+const leavesWaitingUnanswered = (ticket: Ticket, patch: TicketPatch): boolean =>
+  patch.status !== undefined && patch.status !== 'needs-you' && waitsOnThePersonUnanswered(ticket)
+
+const heldWaitingOnThePerson = (working: Working, ticket: Ticket, patch: TicketPatch): TicketPatch => {
+  if (!leavesWaitingUnanswered(ticket, patch) || !isKnownNotThePersonsTurn(working.turn.words)) return patch
+  working.repairs.push(stillWaitsOnThePersonWords(ticket, working.turn.words))
+
+  return withoutStatus(patch)
+}
+
+// A status the evidence on the ticket does not carry yet is left out of the write, and the reply says what is missing
+// and the one move that supplies it. The rest of the write lands.
+const withStatusTheEvidenceCarries = (working: Working, ticket: Ticket, patch: TicketPatch): TicketPatch =>
+  isSessionWrite(working) ? heldOutOfDone(working, ticket, heldOutOfDoing(working, ticket, heldWaitingOnThePerson(working, ticket, patch))) : patch
+
+const rewordsTheProblem = (ticket: Ticket, patch: TicketPatch): boolean =>
+  patch.problem !== undefined && ticket.problem !== undefined && oneLine(patch.problem) !== oneLine(ticket.problem)
+
+const leavesAnOldReproduction = (ticket: Ticket, patch: TicketPatch): boolean =>
+  rewordsTheProblem(ticket, patch) && ticket.reproduction !== undefined && patch.reproduction === undefined
+
+// A reproduction shows the problem as it was worded when it was seen. Reworded, it has to be seen again.
+const withOldReproductionSetAside = (working: Working, ticket: Ticket, patch: TicketPatch): TicketPatch => {
+  if (!leavesAnOldReproduction(ticket, patch)) return patch
+  working.repairs.push(`${ticket.id}: its problem was reworded, so the reproduction of the old wording was set aside. See it fail as it now reads and patch reproduction again.`)
+
+  return { ...patch, reproduction: '' }
+}
+
+const reproductionState = (reproduction: string | undefined): string => {
+  if ((reproduction ?? '').trim() === '') return 'none'
+
+  return isNotReproduced(reproduction) ? 'not seen' : 'seen'
+}
+
+const reproductionLineFor = (before: Ticket, after: Ticket): string | undefined => {
+  if (reproductionState(before.reproduction) === reproductionState(after.reproduction)) return undefined
+
+  return after.reproduction === undefined ? reproductionSetAsideLine(before.problem === after.problem ? undefined : before.problem) : reproductionLogLine(after.reproduction)
+}
+
+// Seen in a review: taking the problem off a ticket also took it out of the reproduction check, with nothing said.
+const withProblemRemovalLogged = (working: Working, before: Ticket, after: Ticket): Ticket => {
+  if (before.problem === undefined || after.problem !== undefined) return after
+  working.repairs.push(`${after.id}: its problem was taken off, so nothing asks for a reproduction on it now. If it still fixes something reported broken, patch problem again.`)
+
+  return appendLogLine(after, working.stamp, 'problem taken off')
+}
+
+// The log says when a problem went from unseen to seen failing, or the other way, so an answer of the person can be
+// told from one that came before.
+const withReproductionLogged = (working: Working, before: Ticket, after: Ticket): Ticket => {
+  const line = reproductionLineFor(before, after)
+
+  return withProblemRemovalLogged(working, before, line === undefined ? after : appendLogLine(after, working.stamp, line))
+}
+
 const createTicket = (working: Working, operation: JsonRecord): void => {
   const number = nextNumber(working.config.nextTicket, working.tickets.keys(), working.idsOnDisk.tickets)
   const id = ticketIdOn(idsForNewId(working), number)
@@ -411,9 +516,11 @@ const createTicket = (working: Working, operation: JsonRecord): void => {
   working.isConfigChanged = true
   working.editedTickets.add(id)
   working.createdTickets.push(id)
-  const patch = repairedPatchFor(working, newTicket(id, {}, working.stamp), ticketPatchFrom(operation))
+  const blank = newTicket(id, {}, working.stamp)
+  const patch = withStatusTheEvidenceCarries(working, blank, repairedPatchFor(working, blank, ticketPatchFrom(operation)))
   const created = withForYouInput(newTicket(id, patch, working.stamp), operation.forYou)
-  const ticket = withoutEmptyOptionalFields(withBranchAndIssue(created, working.checkedOutBranch, idsOnThisBoard(working).isTicketId, branchWorkOf(working, created)))
+  const filed = withoutEmptyOptionalFields(withBranchAndIssue(created, working.checkedOutBranch, idsOnThisBoard(working).isTicketId, branchWorkOf(working, created)))
+  const ticket = withReproductionLogged(working, blank, filed)
   putTicket(working, ticket, `created ${id}`)
   noteProposedWrite(working, ticket, undefined)
 }
@@ -488,9 +595,10 @@ const withKeyOfNewBranchWork = (working: Working, before: Ticket, after: Ticket)
 }
 
 const patchedTicket = (working: Working, ticket: Ticket, operation: JsonRecord): Ticket => {
-  const patch = repairedPatchFor(working, ticket, ticketPatchFrom(operation))
+  const written = withOldReproductionSetAside(working, ticket, repairedPatchFor(working, ticket, ticketPatchFrom(operation)))
+  const patch = withStatusTheEvidenceCarries(working, ticket, written)
   const patched = withKeyOfNewBranchWork(working, ticket, withoutEmptyOptionalFields(withForYouInput(applyTicketPatch(ticket, patch, working.stamp), operation.forYou)))
-  const logged = withReaskLogged(working, ticket, withWordsChangeLogged(working, ticket, withReplacedValuesLogged(working, ticket, patched)))
+  const logged = withReproductionLogged(working, ticket, withReaskLogged(working, ticket, withWordsChangeLogged(working, ticket, withReplacedValuesLogged(working, ticket, patched))))
   noteProposedWrite(working, logged, ticket)
 
   return logged
@@ -516,12 +624,32 @@ const createStory = (working: Working, operation: JsonRecord): void => {
   putWrittenStory(working, newStory(id, '', working.stamp), operation, `created ${id}`)
 }
 
+const readsTheSame = (open: OpenQuestion, question: string): boolean => questionWords(open.question) === questionWords(question)
+
+const isKeptOrAnswered = (open: OpenQuestion, patch: StoryPatch): boolean =>
+  (patch.questions ?? []).some(kept => readsTheSame(open, kept.question)) || (patch.decisions ?? []).some(decision => readsTheSame(open, decision.question))
+
+// A decision takes its question off the list. A list written again without it, and with no decision for it, makes the
+// question vanish: seen in a review, that cleared the hold on a plan's tickets with nothing recorded.
+const questionsDroppedUnanswered = (story: Story, patch: StoryPatch): OpenQuestion[] =>
+  patch.questions === undefined ? [] : story.questions.filter(open => !isKeptOrAnswered(open, patch))
+
+const droppedQuestionsNote = (story: Story, dropped: readonly OpenQuestion[]): string[] => {
+  const [first] = dropped
+  if (first === undefined) return []
+  const count = dropped.length === 1 ? 'An open decision' : `${dropped.length} open decisions`
+
+  return [`${count} left ${story.id} with no answer recorded, first: ${JSON.stringify(first.question)}. Record each as a decision (decidedBy human for the person's answer, default when the code leaves one), so the briefs carry it and nobody asks it again.`]
+}
+
 const putWrittenStory = (working: Working, story: Story, operation: JsonRecord, done: string): void => {
   const patch = storyPatchFrom(operation)
   const written = withAgreementOf(story, applyStoryPatch(story, patch, working.stamp), patch, working.stamp)
   putStory(working, written, done)
+  working.notes.push(...droppedQuestionsNote(story, questionsDroppedUnanswered(story, patch)))
   if (patch.inShort) working.notes.push(...longShortVersionNote(written))
   if (patch.analysis) working.notes.push(...numberedQuestionsInAnalysisNote(written))
+  if (patch.awaitsYes === true) working.notes.push(...missingEngineeringChoicesNote(written))
   working.notes.push(
     ...optionsOverOtherCostsLine(numbersWithOptionsAndOtherCosts(operation)),
     ...pathLinkNotes(operation.path),
@@ -590,7 +718,7 @@ const moveTicket = (working: Working, operation: JsonRecord): void => {
     working.problems.push(notOnBoardProblem(working, id))
     return
   }
-  const status = repairedPatchFor(working, ticket, { status: textOr(operation, 'status', '') }).status
+  const status = withStatusTheEvidenceCarries(working, ticket, repairedPatchFor(working, ticket, { status: textOr(operation, 'status', '') })).status
   if (status === undefined) return
   if (status === DROPPED) return dropOne(working, ticket)
   const moved = appendLogLine(applyTicketPatch(ticket, { status }, working.stamp), working.stamp, `moved ${ticket.status} to ${status}${pressSuffix(working)}`)

@@ -69,7 +69,7 @@ const boardOf = (tickets: readonly Ticket[]): Map<string, string> =>
   new Map([[`${ROOT}/.git/HEAD`, 'ref: refs/heads/main\n'], [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n'], [`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true } })], ...tickets.map((ticket): [string, string] => [`${TICKETS}/${ticket.id}.md`, serializeTicket(ticket)])])
 
 const ticketOf = (id: string, fields: Parameters<typeof newTicket>[1], log: string[] = []): Ticket => ({
-  ...newTicket(id, { branch: 'main', ...fields }, STAMP),
+  ...newTicket(id, { branch: 'main', doneWhen: '- [ ] retry test passes', ...fields }, STAMP),
   log,
 })
 

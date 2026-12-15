@@ -14,7 +14,7 @@ const STAMP = '2026-12-02T10:00Z'
 const REVIEW_PASS = 'review pass: does what the ticket says'
 const DUE_LINE = 'All 2 build tickets of PL-S1 are back: before it lands, its whole change gets its review'
 
-const ticketOf = (id: string, fields: Partial<Ticket>): Ticket => ({ ...newTicket(id, { title: `Piece ${id}` }, STAMP), ...fields })
+const ticketOf = (id: string, fields: Partial<Ticket>): Ticket => ({ ...newTicket(id, { title: `Piece ${id}`, doneWhen: `- [ ] piece ${id} shows` }, STAMP), ...fields })
 
 const passed = (id: string, fields: Partial<Ticket>): Ticket => ticketOf(id, { status: 'review', log: [`${STAMP} note ${REVIEW_PASS}`], ...fields })
 

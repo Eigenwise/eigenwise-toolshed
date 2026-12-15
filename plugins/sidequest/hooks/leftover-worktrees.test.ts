@@ -40,6 +40,9 @@ const ticketFile = (id: string, status: string, log: string[]): string =>
     '## What',
     'It works.',
     '',
+    '## Done when',
+    '- [ ] it works',
+    '',
     '## Log',
     ...log.map(line => `- ${line}`),
     '',
@@ -196,6 +199,8 @@ const landingReport = (agentAbc: string): string =>
     branchRemovals: [],
   })
 
+const CHECKED = 'checked: npm test, exit 0'
+
 test('a landing that records its tickets done removes each run\'s worktree in one process and names a kept one with its reason', async ($, on) => {
   const files = repositoryFiles()
   const agentAbc = linkedWorktree(files, 'agent-abc', { gitWroteAt: NOW })
@@ -208,6 +213,8 @@ test('a landing that records its tickets done removes each run\'s worktree in on
     await $.tool.call({
       tool: 'mcp__sidequest__ticket',
       operations: [
+        { op: 'note', id: 'SQ-1', text: CHECKED },
+        { op: 'note', id: 'SQ-2', text: CHECKED },
         { op: 'move', id: 'SQ-1', status: 'done' },
         { op: 'patch', id: 'SQ-2', status: 'done' },
       ],
@@ -229,7 +236,7 @@ test('a landed ticket whose run is on main, or on the branch the main checkout h
   const standIn = standInForEngine(on, files)
   await startSession($)
 
-  const answer = textOf(await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'move', id: 'SQ-1', status: 'done' }, { op: 'move', id: 'SQ-2', status: 'done' }] }))
+  const answer = textOf(await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'note', id: 'SQ-1', text: CHECKED }, { op: 'note', id: 'SQ-2', text: CHECKED }, { op: 'move', id: 'SQ-1', status: 'done' }, { op: 'move', id: 'SQ-2', status: 'done' }] }))
 
   expect(standIn.scriptCalls).toEqual([])
   expect(answer).toContain('SQ-1: its branch main is not one the agent\'s host named, so it and any worktree on it are kept.')
@@ -243,7 +250,7 @@ test('a move to done of a ticket that never ran, or a note on a done ticket, sta
   const standIn = standInForEngine(on, files)
   await startSession($)
 
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'move', id: 'SQ-1', status: 'done' }, { op: 'note', id: 'SQ-2', text: 'merged as abc123' }] })
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'note', id: 'SQ-1', text: CHECKED }, { op: 'move', id: 'SQ-1', status: 'done' }, { op: 'note', id: 'SQ-2', text: 'merged as abc123' }] })
 
   expect(standIn.scriptCalls).toEqual([])
 })

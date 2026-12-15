@@ -16,7 +16,7 @@ const BOARD_WITH_WORKTREES = { ...DEFAULT_BOARD_CONFIG, settings: { ...DEFAULT_B
 const STAMP = '2026-11-22T10:02Z'
 const LOCAL_BRANCHES = ['fix/login-x', 'main']
 
-const ticketWith = (fields: Partial<Ticket>): Ticket => ({ ...newTicket('SQ-2', { title: 'Second slice' }, STAMP), ...fields })
+const ticketWith = (fields: Partial<Ticket>): Ticket => ({ ...newTicket('SQ-2', { title: 'Second slice', doneWhen: '- [ ] the second slice shows' }, STAMP), ...fields })
 
 const filesFor = (tickets: Ticket[]): BoardFiles => ({
   config: BOARD_WITH_WORKTREES,

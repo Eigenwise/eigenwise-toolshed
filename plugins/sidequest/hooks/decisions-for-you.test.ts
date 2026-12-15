@@ -79,8 +79,8 @@ test('a recommended answer with several parts is one part per line, in the chat,
     {
       question: '1. What does the new option look like?',
       options: [
-        { letter: 'A', lines: ['A. Recommended:', '- `archived: "exclude" | "include" | "only"`', '- default "exclude" (today\'s behaviour)'], answerWords: 'the recommended answer' },
-        { letter: 'B', lines: ['B. includeArchived: boolean can never ask for archived notes alone.'], answerWords: 'includeArchived: boolean can never ask for archived notes alone' },
+        { letter: 'A', lines: ['A. Recommended:', '- `archived: "exclude" | "include" | "only"`', '- default "exclude" (today\'s behaviour)'], answerWords: 'the recommended answer', row: 'A. Recommended:', detail: ['- `archived: "exclude" | "include" | "only"`', '- default "exclude" (today\'s behaviour)'] },
+        { letter: 'B', lines: ['B. includeArchived: boolean can never ask for archived notes alone.'], answerWords: 'includeArchived: boolean can never ask for archived notes alone', row: 'B. includeArchived: boolean can never ask for archived notes alone.', detail: [] },
       ],
     },
   ])
@@ -125,7 +125,7 @@ test('a decision the session gave three options draws each lettered, A the recom
     '   - C. `provider: third`: the best scores on the sample. Costs: twice the price per page.',
   ])
   expect(chatBlockOf([PROVIDER_QUESTION]).split('\n').at(-1)).toBe(
-    'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes the recommended answer. "You decide" takes the recommended answer for everything still open and ends the questions. The reasoning for each is in the plan on the board (/board opens it).',
+    'Answer with the letter, A, B or C, and your own words after it if you like, or your words alone. Or yes takes the recommended answer. "You decide" takes the recommended answer for everything still open and ends the questions. The reasoning for each is in the plan on the board (/board opens it).',
   )
 })
 

@@ -1,7 +1,7 @@
 import type { Color, Elements, RenderElement, RenderPropsOf } from 'claude-code'
 
 import type { DecisionForYou, DecisionOptionShown, FinishedAgentDetail, PlanForm, ProposedTicket, SayingYesToShown, SidequestSummary, StoryDetail, TicketDetail, TicketForm } from '../../types'
-import { DECISIONS_FOR_YOU, NO_OPTION, NONE_OF_THESE } from '../decisions-for-you'
+import { answerInTheChatWords, DECISIONS_FOR_YOU, NO_OPTION, NONE_OF_THESE } from '../decisions-for-you'
 import { YES_BUILD_IT } from '../human-answers'
 import { decisionAnswerIn, decisionsLeftOpenLine, isPickedIn, keptWordsLine } from './answer-form'
 import type { WordsInAField } from './answer-form'
@@ -73,7 +73,7 @@ const SAID_ABOUT_A_TICKET = 'Same as typing in the chat, with this ticket named.
 const SAID_ABOUT_THE_PLAN = 'Same as typing in the chat, with this plan named.'
 const WORDS_ABOUT_THE_PLAN = 'About the plan as a whole, if anything'
 const PLAN_SEND_WORDS =
-  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with no row pressed goes as A, the recommended answer, or as your words alone if you typed some. Or answer in the chat, like 2B and your words.'
+  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with no row pressed goes as A, the recommended answer, or as your words alone if you typed some.'
 const ALSO_YOURS_WORDS = 'Also yours, tick what to do too'
 const ONE_SEND_WORDS = 'Send puts your pick, what you ticked and your words in the chat as your one message, and on the ticket.'
 const STILL_REVIEWED_WORDS = 'The review still runs. What it finds, the words that go out and the question come here.'
@@ -702,7 +702,7 @@ const sentAnswerOf = (drawing: Drawing, { story, decision, index }: PlanDecision
 
 // Each answer is read once, on the row that picks it: its letter and its words, A saying it is the recommended one.
 // Nothing is drawn as picked until the person presses, though a decision left alone still goes as A.
-type DecisionPick = { option: number | null; words: string; keyPart: string }
+type DecisionPick = { option: number | null; words: string; keyPart: string; detail: string[] }
 
 const pickRow = (drawing: Drawing, { story, form, index }: PlanDecision, pick: DecisionPick): RenderElement => {
   const isPicked = isPickedIn(form, index, pick.option)
@@ -715,9 +715,26 @@ const pickRow = (drawing: Drawing, { story, form, index }: PlanDecision, pick: D
   })
 }
 
-const PICK_OF_NONE: DecisionPick = { option: null, words: NONE_OF_THESE, keyPart: NO_OPTION }
+// Under the row, where a Text wraps: what the answer gets and costs, and its whole words when the row cut them.
+const pickDetail = (drawing: Drawing, index: number, pick: DecisionPick): RenderElement | false => {
+  const { Box, Text } = drawing.elements
 
-const pickOfOption = (option: DecisionOptionShown, optionIndex: number): DecisionPick => ({ option: optionIndex, words: answerRowWords(option.lines), keyPart: option.letter })
+  return (
+    pick.detail.length > 0 && (
+      <Box key={`decision-${index}-pick-${pick.keyPart}-detail`} flexDirection="column">
+        {pick.detail.map((line, lineIndex) => (
+          <Text key={`detail-${lineIndex}`} dimColor>
+            {`  ${answerRowWords([line])}`}
+          </Text>
+        ))}
+      </Box>
+    )
+  )
+}
+
+const PICK_OF_NONE: DecisionPick = { option: null, words: NONE_OF_THESE, keyPart: NO_OPTION, detail: [] }
+
+const pickOfOption = (option: DecisionOptionShown, optionIndex: number): DecisionPick => ({ option: optionIndex, words: answerRowWords([option.row]), keyPart: option.letter, detail: option.detail })
 
 const picksOf = (drawing: Drawing, planDecision: PlanDecision): RenderElement => {
   const { Box } = drawing.elements
@@ -726,7 +743,7 @@ const picksOf = (drawing: Drawing, planDecision: PlanDecision): RenderElement =>
 
   return (
     <Box key={`decision-${index}-picks`} flexDirection="column">
-      {picks.map(pick => pickRow(drawing, planDecision, pick))}
+      {picks.flatMap(pick => [pickRow(drawing, planDecision, pick), pickDetail(drawing, index, pick)])}
     </Box>
   )
 }
@@ -819,7 +836,7 @@ const decisionsForm = (drawing: Drawing, story: StoryDetail, form: PlanForm): Re
         <Button key="send-decisions" label="Send" hotkey={SEND_KEY} plain onPress={() => drawing.actions.sendPlanAnswers(story.id)}>
           <Text bold>Send</Text>
         </Button>
-        <Text dimColor>{PLAN_SEND_WORDS}</Text>
+        <Text dimColor>{`${PLAN_SEND_WORDS} ${answerInTheChatWords(story.decisionsForYou.length)}`}</Text>
       </Box>
     </Box>
   )
@@ -1054,7 +1071,7 @@ const playbackParts = (drawing: Drawing, story: StoryDetail, form: PlanForm): (R
 
 const planParts = (drawing: Drawing, story: StoryDetail, form: PlanForm): (RenderElement | false)[] => {
   if (story.proposedTickets.length > 0) return playbackParts(drawing, story, form)
-  if (story.decisionsForYou.length > 0) return [inShortOf(drawing, story), decisionsForYouOf(drawing, story, form), ...planReading(drawing, story)]
+  if (story.decisionsForYou.length > 0) return [inShortOf(drawing, story), decisionsForYouOf(drawing, story, form), takenByDefaultOf(drawing, story), ...planReading(drawing, story), alreadyDecidedOf(drawing, story.decided)]
 
   return [inShortOf(drawing, story), ...planReading(drawing, story), alreadyDecidedOf(drawing, story.decided), sayAboutThePlan(drawing, story, form)]
 }

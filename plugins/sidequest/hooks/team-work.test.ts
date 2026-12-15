@@ -80,7 +80,7 @@ const view = async ($: Engine, name: string): Promise<string> => textOf(await $.
 
 const start = async ($: Engine, id: string): Promise<string> => textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id }))
 
-const ticketOf = (id: string, fields: Parameters<typeof newTicket>[1], log: string[] = []): Ticket => ({ ...newTicket(id, fields, STAMP), log })
+const ticketOf = (id: string, fields: Parameters<typeof newTicket>[1], log: string[] = []): Ticket => ({ ...newTicket(id, { doneWhen: '- [ ] retry test passes', ...fields }, STAMP), log })
 
 const boardOf = (tickets: readonly Ticket[], gitConfig?: string): Map<string, string> => {
   const files = new Map([[`${ROOT}/.git/HEAD`, 'ref: refs/heads/main\n'], [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n'], [`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true } })], ...tickets.map((ticket): [string, string] => [`${TICKETS}/${ticket.id}.md`, serializeTicket(ticket)])])

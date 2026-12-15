@@ -108,6 +108,9 @@ const textOf = (answer: ToolCallResult): string => (typeof answer.result === 'st
 const createTickets = ($: Engine, operations: Record<string, unknown>[]) =>
   $.tool.call({ tool: 'mcp__sidequest__ticket', operations })
 
+const DONE_WHEN = '- [ ] retry test passes'
+const CHECKED = 'checked: npm test, exit 0'
+
 test('the first ticket creates the board and excludes it from git', async ($, on) => {
   const files = new Map([[`${ROOT}/.git/info/exclude`, '# git ls-files --others\n']])
   const stateWrites = standInForEngine(on, files)
@@ -425,7 +428,7 @@ test('start with a delivery rule puts it in the brief and on the start log line'
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'create', title: 'Retry failed uploads', what: 'Uploads retry.', doneWhen: '- [ ] retry test passes' },
-    { op: 'create', title: 'Trace upload flow' },
+    { op: 'create', title: 'Trace upload flow', doneWhen: DONE_WHEN },
   ])
 
   const plain = textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1' }))
@@ -444,8 +447,8 @@ test('the brief carries the story the human agreed to', async ($, on) => {
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'story', title: 'Uploads', destination: 'Uploads survive a flaky network.', decisions: [{ question: 'Retries?', answer: 'Three' }] },
-    { op: 'create', title: 'Retry failed uploads', story: 'REPO-S1', what: 'Uploads retry.' },
-    { op: 'create', title: 'Unrelated' },
+    { op: 'create', title: 'Retry failed uploads', story: 'REPO-S1', what: 'Uploads retry.', doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Unrelated', doneWhen: DONE_WHEN },
   ])
 
   const withStory = textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1' }))
@@ -463,8 +466,8 @@ test('a brief carries only the decisions its ticket names, and all of them when 
   const answers = ['One', 'Two', 'Three', 'Four', 'Five']
   await createTickets($, [
     { op: 'story', title: 'Uploads', decisions: answers.map(answer => ({ question: `Q${answer}?`, answer })) },
-    { op: 'create', title: 'Names two', story: 'REPO-S1', decisions: ['D-4', 'D-2'] },
-    { op: 'create', title: 'Names none', story: 'REPO-S1' },
+    { op: 'create', title: 'Names two', story: 'REPO-S1', decisions: ['D-4', 'D-2'], doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Names none', story: 'REPO-S1', doneWhen: DONE_WHEN },
   ])
 
   const promptOf = async (id: string): Promise<string> => {
@@ -498,7 +501,7 @@ test('a ticket whose what holds its own sections reaches the builder whole, thro
     "'POST /search with archived \"only\" answers archived notes alone'",
     'Run with `npm test -- test/http.test.mjs`.',
   ].join('\n')
-  await createTickets($, [{ op: 'create', title: 'Search can include archived notes', what }])
+  await createTickets($, [{ op: 'create', title: 'Search can include archived notes', what, doneWhen: DONE_WHEN }])
 
   const started = textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1' }))
   const prompt: string = JSON.parse(started.slice(started.indexOf('{'), started.lastIndexOf('}') + 1)).prompt
@@ -516,7 +519,7 @@ test('a ticket sent back after a failed review starts with the branch and the fi
   const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Retry failed uploads', what: 'Uploads retry.' }])
+  await createTickets($, [{ op: 'create', title: 'Retry failed uploads', what: 'Uploads retry.', doneWhen: DONE_WHEN }])
   await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1' })
   await $.tool.call({ tool: 'mcp__sidequest__finish', id: 'REPO-1', outcome: 'done', result: 'Retries.', branch: 'worktree-repo-1', commits: '1' })
   await createTickets($, [
@@ -546,7 +549,7 @@ test('a ticket the board recorded by itself takes its branch from the return rec
   await createTickets($, [{ op: 'note', id: 'REPO-1', text: 'review fail: the retry count is never reset' }, { op: 'move', id: 'REPO-1', status: 'ready' }])
 
   const restarted = textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1' }))
-  await createTickets($, [{ op: 'create', title: 'No branch' }])
+  await createTickets($, [{ op: 'create', title: 'No branch', doneWhen: DONE_WHEN }])
   await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-2' })
   await createTickets($, [{ op: 'note', id: 'REPO-2', text: 'review fail: nothing was built' }, { op: 'move', id: 'REPO-2', status: 'ready' }])
   const withoutBranch = textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-2' }))
@@ -756,7 +759,7 @@ test('start on a ticket whose category has no route returns an Agent call on the
   const stateWrites = standInForEngine(on, files)
   recordingSpawns(on, [])
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Tidy the docs', category: 'misc' }])
+  await createTickets($, [{ op: 'create', title: 'Tidy the docs', category: 'misc', doneWhen: DONE_WHEN }])
 
   const started = textOf(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1', priority: 'high' }))
   const call = JSON.parse(started.slice(started.indexOf('{'), started.lastIndexOf('}') + 1))
@@ -792,7 +795,7 @@ const CONTRACT_ANSWER = [
 ].join('\n')
 
 const startAndSpawn = async ($: Engine, title = 'Retry failed uploads') => {
-  await createTickets($, [{ op: 'create', title }])
+  await createTickets($, [{ op: 'create', title, doneWhen: DONE_WHEN }])
   await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1' })
   await $.agent.spawn(spawnInput({ subagentType: 'sidequest:worker', prompt: `Ticket REPO-1: ${title}`, description: 'REPO-1 retry' }))
 }
@@ -1093,7 +1096,7 @@ test('a spawn naming a ticket runs on the ticket category model and is recorded'
     return { model: 'claude-opus-resolved', agentId: 'agent-1' }
   })
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard' }])
+  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard', doneWhen: DONE_WHEN }])
 
   const started = await $.agent.spawn(spawnInput({ subagentType: 'sidequest:worker', prompt: 'Ticket REPO-1: Untangle the parser', description: 'REPO-1 parser' }))
 
@@ -1217,7 +1220,7 @@ test('a routed spawn that names a model keeps it and is still recorded, and a fo
   const seen: (string | undefined)[] = []
   recordingSpawns(on, seen)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard' }])
+  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard', doneWhen: DONE_WHEN }])
 
   await $.agent.spawn(spawnInput({ subagentType: 'sidequest:worker', prompt: 'REPO-1 [route:hard] fix it', description: 'fix', model: 'haiku' }))
   await $.agent.spawn(spawnInput({ subagentType: 'fork', prompt: 'REPO-1 [route:hard] fork', description: 'fork', fork: true }))
@@ -1236,7 +1239,7 @@ test('an agent type that may name its own model keeps it, even with a ticket ref
   const seen: (string | undefined)[] = []
   recordingSpawns(on, seen)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard' }])
+  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard', doneWhen: DONE_WHEN }])
 
   await $.agent.spawn(spawnInput({ subagentType: 'statusline-setup', prompt: 'REPO-1 [route:hard] fix it', description: 'fix' }))
   await $.agent.spawn(spawnInput({ subagentType: 'review-kit:auditor', prompt: 'Ticket REPO-1: audit it', description: 'audit' }))
@@ -1577,7 +1580,7 @@ test('a ticket carries the branch it was created on and a tracker key, and the b
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
-    { op: 'create', title: 'Retry failed payments' },
+    { op: 'create', title: 'Retry failed payments', doneWhen: DONE_WHEN },
     { op: 'create', title: 'OPS-7 Rotate the keys' },
     { op: 'create', title: 'Pick payments', status: 'needs-you', forYou: PAYMENT_CHOICE },
     { op: 'create', title: 'Tidy the logs', branch: '' },
@@ -1836,10 +1839,10 @@ const RELOAD_THE_SKILL =
 const AFTER_COMPACTION_LINE = `Sidequest: this conversation was just compacted. The board work this conversation touched: story REPO-S1 (Uploads) is in flight, 1 doing, 1 ready. ${RELOAD_THE_SKILL}`
 
 const FIRST_PROMPT_LINE =
-  "Sidequest: this project has a board with open tickets. They record earlier work, or another session's, and are not a request: do what the person asks. When that is work on the board (a ticket they name, or carrying on with it), load the sidequest:sidequest skill first, plan, call mcp__sidequest__start for each ticket they asked for, and let the routed agents do the building. For any other request to change, fix, build or look into something, load the sidequest:sidequest skill first and plan before doing the work. Work of more than one part with a choice still the person's, or asked for loosely (\"anything else\"), goes to sidequest:plan before any edit; a go-ahead settles only what it answered."
+  "Sidequest: this project has a board with open tickets. They record earlier work, or another session's, and are not a request: do what the person asks. When that is work on the board (a ticket they name, or carrying on with it), load the sidequest:sidequest skill first, plan, call mcp__sidequest__start for each ticket they asked for, and let the routed agents do the building. For any other request to change, fix, build or look into something, load the sidequest:sidequest skill first and plan before doing the work. Work of more than one part with a choice still the person's, or asked for loosely (\"anything else\", or a result nobody could check yet, like \"make it easier\"), goes to sidequest:plan before any edit, however small the project; a go-ahead settles only what it answered. Before the first edit, search for what else uses the thing you change: when it also feeds stored data, a calculation or behaviour others rely on, say so and ask first."
 
 const EMPTY_BOARD_LINE =
-  'Sidequest: for a request to change, fix, build or look into something, load the sidequest:sidequest skill first and say your plan before the first edit. A small change too. Work of more than one part with a choice still the person\'s, or asked for loosely ("anything else"), goes to sidequest:plan before any edit; a go-ahead settles only what it answered. Only reading back what is already there (a file, a log, an earlier session) needs neither.'
+  'Sidequest: for a request to change, fix, build or look into something, load the sidequest:sidequest skill first and say your plan before the first edit. A small change too. Work of more than one part with a choice still the person\'s, or asked for loosely ("anything else", or a result nobody could check yet, like "make it easier"), goes to sidequest:plan before any edit, however small the project; a go-ahead settles only what it answered. Before the first edit, search for what else uses the thing you change: when it also feeds stored data, a calculation or behaviour others rely on, say so and ask first. Only reading back what is already there (a file, a log, an earlier session) needs neither.'
 
 const SUMMARY_ONLY = [{ role: 'user' as const, text: 'Summary of the conversation so far.', toolUses: [] }]
 
@@ -1872,7 +1875,7 @@ test('after a compaction with a ticket in doing the next prompt carries the line
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'story', title: 'Uploads', destination: 'Uploads survive.' },
-    { op: 'create', title: 'Retry failed uploads', story: 'REPO-S1' },
+    { op: 'create', title: 'Retry failed uploads', story: 'REPO-S1', doneWhen: DONE_WHEN },
     { op: 'create', title: 'Show retry count' },
   ])
   await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1' })
@@ -1886,7 +1889,7 @@ test('after a compaction with a ticket in doing the next prompt carries the line
 })
 
 const lastWeeksTicket = (id: string, status: string): string =>
-  ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: build', '---', ''].join('\n')
+  ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: build', '---', '', '## Done when', DONE_WHEN, ''].join('\n')
 
 test('after a compaction the line counts only the tickets this session wrote or started, and never says to carry on', async ($, on) => {
   const files = new Map([
@@ -2102,7 +2105,9 @@ test('a board whose tickets are all finished still gets the reload reminder afte
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await typePrompt($, 'a day of work')
   await createTickets($, [
-    { op: 'create', title: 'Finished work', status: 'done' },
+    { op: 'create', title: 'Finished work', doneWhen: DONE_WHEN },
+    { op: 'note', id: 'REPO-1', text: CHECKED },
+    { op: 'move', id: 'REPO-1', status: 'done' },
     { op: 'create', title: 'Set aside work', status: 'dropped' },
   ])
   await $.session.compact({ trigger: 'auto', messages: SUMMARY_ONLY })
@@ -2131,7 +2136,9 @@ test('an empty board, and a board with only done, parked and inbox tickets, carr
   await typePrompt($, 'empty board')
   sessionIdentity.id = 'session-2'
   await createTickets($, [
-    { op: 'create', title: 'Finished work', status: 'done' },
+    { op: 'create', title: 'Finished work', doneWhen: DONE_WHEN },
+    { op: 'note', id: 'REPO-1', text: CHECKED },
+    { op: 'move', id: 'REPO-1', status: 'done' },
     { op: 'create', title: 'Set aside work', status: 'parked' },
     { op: 'create', title: 'Spotted in passing', status: 'inbox' },
   ])
@@ -2218,17 +2225,20 @@ test('a parked ticket moved in a turn a finished background task started still m
   expect(notifications).toEqual([notice])
 })
 
-test('a ticket moved out of needs-you with no answer of the person on it logs whose words moved it', async ($, on) => {
+test('a ticket at needs-you with no answer of the person on it stays there on a message from another session, and the reply says whose words those were', async ($, on) => {
   const files = new Map([[`${TICKETS}/REPO-1.md`, lastWeeksTicket('REPO-1', 'needs-you')]])
   standInForEngine(on, files)
   recordingPromptContexts(on)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
 
   await $.prompt.submit({ text: 'land what is in review', wait: false, origin: { kind: 'peer' } })
-  await createTickets($, [{ op: 'move', id: 'REPO-1', status: 'done' }])
+  const answer = await createTickets($, [{ op: 'note', id: 'REPO-1', text: CHECKED }, { op: 'move', id: 'REPO-1', status: 'done' }])
 
-  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('status: done')
-  expect(logOf(files, 'REPO-1')).toContain('- 2026-11-16T10:02Z taken out of needs-you on a message from another session: "land what is in review"')
+  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('status: needs-you')
+  expect(textOf(answer)).toContain(
+    'REPO-1 waits on the person and they have not answered. This write comes on a message from another session: "land what is in review", and only their own word takes a ticket out of needs-you.',
+  )
+  expect(logOf(files, 'REPO-1')).not.toContain('taken out of needs-you')
 })
 
 test('a ticket moved out of needs-you after the person answered it on the board logs nothing more about whose words', async ($, on) => {
@@ -2239,7 +2249,7 @@ test('a ticket moved out of needs-you after the person answered it on the board 
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
 
   await typePrompt($, 'go on')
-  await createTickets($, [{ op: 'move', id: 'REPO-1', status: 'done' }])
+  await createTickets($, [{ op: 'note', id: 'REPO-1', text: CHECKED }, { op: 'move', id: 'REPO-1', status: 'done' }])
 
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('status: done')
   expect(logOf(files, 'REPO-1')).not.toContain('taken out of')
@@ -2310,7 +2320,7 @@ test('stop with a story parks its unstarted tickets with the turn words and leav
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'story', title: 'Uploads', destination: 'Uploads survive.' },
-    { op: 'create', title: 'Retry failed uploads', story: 'REPO-S1' },
+    { op: 'create', title: 'Retry failed uploads', story: 'REPO-S1', doneWhen: DONE_WHEN },
     { op: 'create', title: 'Show retry count', story: 'REPO-S1' },
     { op: 'create', title: 'Note the retries', story: 'REPO-S1', status: 'inbox' },
     { op: 'create', title: 'Unrelated', status: 'ready' },
@@ -2361,10 +2371,10 @@ test('the planning view answers the routing view, the stories and the open ticke
   await createTickets($, [
     { op: 'story', title: 'Uploads', destination: 'Uploads survive a flaky network.' },
     { op: 'create', title: 'Retry failed uploads', story: 'REPO-S1' },
-    { op: 'create', title: 'Already shipped' },
+    { op: 'create', title: 'Already shipped', doneWhen: DONE_WHEN },
     { op: 'create', title: 'Let go' },
   ])
-  await createTickets($, [{ op: 'status', id: 'REPO-2', status: 'done' }, { op: 'status', id: 'REPO-3', status: 'dropped' }])
+  await createTickets($, [{ op: 'note', id: 'REPO-2', text: CHECKED }, { op: 'status', id: 'REPO-2', status: 'done' }, { op: 'status', id: 'REPO-3', status: 'dropped' }])
 
   const planning = await view('planning')
 
@@ -2508,7 +2518,7 @@ test('every sidequest tool answers with a result the host accepts', async ($, on
     return $.tool.call({ tool: `mcp__sidequest__${name}`, ...input })
   }
   const answers = [
-    await call('ticket', { operations: [{ op: 'create', title: 'Build it' }] }),
+    await call('ticket', { operations: [{ op: 'create', title: 'Build it', doneWhen: DONE_WHEN }] }),
     await call('board', { view: 'summary' }),
     await call('start', { id: 'REPO-1' }),
     await call('finish', { id: 'REPO-1', outcome: 'done', result: 'Done.', checked: 'not checked' }),
@@ -2537,7 +2547,7 @@ test('a board with nothing shared and worktrees on gives the brief, frontier and
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'create', title: 'Retry failed uploads', what: 'Uploads retry.', doneWhen: '- [ ] retry test passes' },
-    { op: 'create', title: 'Show retry count' },
+    { op: 'create', title: 'Show retry count', doneWhen: DONE_WHEN },
   ])
   const call = {
     subagent_type: 'sidequest:worker',
@@ -2594,7 +2604,7 @@ ${RESULT_CONTRACT}`)
 test('with no checks setting the brief has no such section and the routing view says nobody wrote it down', async ($, on) => {
   standInForEngine(on, boardWith({ checks: '  ' }))
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Retry failed uploads' }])
+  await createTickets($, [{ op: 'create', title: 'Retry failed uploads', doneWhen: DONE_WHEN }])
 
   const brief = briefIn(textOf(await startAnswer($, { id: 'REPO-1' })))
   const routing = textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view: 'routing' }))
@@ -2607,7 +2617,7 @@ test('a new board asks where builds run before its first build, and once the ans
   const files = new Map<string, string>()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Retry failed uploads' }])
+  await createTickets($, [{ op: 'create', title: 'Retry failed uploads', doneWhen: DONE_WHEN }])
   const boardFile = JSON.parse(files.get(`${ROOT}/.sidequest/board.json`) ?? '{}')
 
   expect(boardFile.settings.worktrees).toBe(undefined)
@@ -2625,10 +2635,10 @@ test('a ticket that uses the stack another doing ticket holds waits behind it, a
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   const created = await createTickets($, [
-    { op: 'create', title: 'Check the login against the stack', uses: ['stack'] },
-    { op: 'create', title: 'Fix the session timeout', uses: ['stack'] },
-    { op: 'create', title: 'Fix the footer typo' },
-    { op: 'create', title: 'Seed the reports', uses: ['reports-db'] },
+    { op: 'create', title: 'Check the login against the stack', uses: ['stack'], doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Fix the session timeout', uses: ['stack'], doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Fix the footer typo', doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Seed the reports', uses: ['reports-db'], doneWhen: DONE_WHEN },
   ])
   const view = async (name: string) => textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view: name }))
 
@@ -2661,8 +2671,8 @@ test('with worktrees off a second worker ticket waits for the checkout, and a sc
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
-    { op: 'create', title: 'Retry failed uploads' },
-    { op: 'create', title: 'Show retry count', category: 'quick' },
+    { op: 'create', title: 'Retry failed uploads', doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Show retry count', category: 'quick', doneWhen: DONE_WHEN },
     { op: 'create', title: 'Trace upload flow', category: 'explore', kind: 'research' },
   ])
 
@@ -2685,8 +2695,8 @@ test('the brief of a run that holds the stack and of one that does not each say 
   standInForEngine(on, boardWith({ shared: { stack: STACK } }))
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
-    { op: 'create', title: 'Check the login against the stack', uses: ['stack'] },
-    { op: 'create', title: 'Fix the footer typo' },
+    { op: 'create', title: 'Check the login against the stack', uses: ['stack'], doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Fix the footer typo', doneWhen: DONE_WHEN },
   ])
 
   const holding = briefIn(textOf(await startAnswer($, { id: 'REPO-1' })))
@@ -2705,7 +2715,7 @@ test('the brief of a run that holds the stack and of one that does not each say 
 
 const seededTicket = (id: string, fields: Parameters<typeof newTicket>[1], log: string[] = []): [string, string] => [
   `${TICKETS}/${id}.md`,
-  serializeTicket({ ...newTicket(id, fields, '2026-11-16T09:56Z'), log }),
+  serializeTicket({ ...newTicket(id, { doneWhen: DONE_WHEN, ...fields }, '2026-11-16T09:56Z'), log }),
 ]
 
 const HOLDING_TICKET = seededTicket('SQ-1', { title: 'Check the login against the stack', status: 'doing', uses: ['stack'] }, [
@@ -2803,8 +2813,8 @@ test('the brief says what leaves this machine: the tracker key when the ticket h
   standInForEngine(on, boardThatAnsweredWorktrees())
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
-    { op: 'create', title: 'Retry failed uploads', issue: 'PAY-41' },
-    { op: 'create', title: 'Show retry count' },
+    { op: 'create', title: 'Retry failed uploads', issue: 'PAY-41', doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Show retry count', doneWhen: DONE_WHEN },
   ])
 
   const keyed = briefIn(textOf(await startAnswer($, { id: 'REPO-1' })))
@@ -2820,7 +2830,7 @@ test('the brief says what leaves this machine: the tracker key when the ticket h
 
 test('a board.json from before the question stays byte for byte through reads, and the first start writes the answer its worktree builds gave', async ($, on) => {
   const ticketFile = (id: string, status: string, log: string[]) =>
-    ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: build', '---', '', '## Log', ...log, ''].join('\n')
+    ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: build', '---', '', '## Done when', DONE_WHEN, '', '## Log', ...log, ''].join('\n')
   const fromBefore = '{\n  "prefix": "REPO",\n  "nextTicket": 3,\n  "settings": { "verify": "npm test", "unrouted": "build" },\n  "handWritten": 1\n}\n'
   const files = new Map([
     [`${ROOT}/.sidequest/board.json`, fromBefore],
@@ -2840,4 +2850,25 @@ test('a board.json from before the question stays byte for byte through reads, a
   expect(started).toContain('so it wrote worktrees: true into .sidequest/board.json')
   expect(written.settings).toEqual({ verify: 'npm test', unrouted: 'build', worktrees: true })
   expect(written.handWritten).toBe(1)
+})
+
+test('a worker named onto a ticket nobody prepared is not started, while a scout on the same ticket is', async ($, on) => {
+  const files = boardThatAnsweredWorktrees()
+  standInForEngine(on, files)
+  const seen: (string | undefined)[] = []
+  recordingSpawns(on, seen)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await createTickets($, [{ op: 'create', title: 'Large photos go missing', problem: 'It says done and the photo is gone.', doneWhen: DONE_WHEN }])
+  const workerOnIt = spawnInput({ subagentType: 'sidequest:worker', prompt: 'Ticket REPO-1: Large photos go missing', description: 'REPO-1 fix' })
+
+  const unprepared = await $.agent.spawn(workerOnIt)
+  const reproducer = await $.agent.spawn(spawnInput({ subagentType: 'sidequest:scout', prompt: 'REPO-1 [route:research] Make the large upload fail and say what you saw.', description: 'REPO-1 reproduce' }))
+  await createTickets($, [{ op: 'patch', id: 'REPO-1', reproduction: 'npm test -- upload.large fails: expected 1, got 0' }])
+  const prepared = await $.agent.spawn(workerOnIt)
+
+  expect(unprepared.deny).toContain('No worker was started on REPO-1: it fixes a reported problem and nothing on it shows that problem failing here.')
+  expect(unprepared.deny).toContain('A scout can still look into it or make it fail.')
+  expect(reproducer.deny).toBeUndefined()
+  expect(prepared.deny).toBeUndefined()
+  expect(seen.length).toBe(2)
 })

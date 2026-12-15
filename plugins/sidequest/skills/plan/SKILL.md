@@ -1,11 +1,13 @@
 ---
 name: plan
-description: Use for a feature, a reported problem or a new project that needs the human's decisions, or when they ask for a step of their own before anything is built (a written plan, a design note). Reads the whole request and the code, talks it through on the board where the person reads plans, shows the approaches side by side, then files tickets.
+description: Use for a feature, a reported problem or a new project that needs the human's decisions, or when they ask for a step of their own before anything is built (a written plan, a design note). Reads the whole request and the code, opens with their goal and the actual problem, talks it through in grouped questions on the board where the person reads plans, draws today beside the proposal when asked, then files tickets.
 ---
 
 # Plan
 
-Turn a request into a plan the human agreed to, then into tickets. The stops, one message each: a reproduction's go-ahead, if any; what you found, with the first round of questions; each next round; the approaches side by side; the rounds that hang off the pick; the plan and the tickets, for one yes. A correction is folded in first and is never the yes.
+Turn a request into a plan the human agreed to, then into tickets. It is a discussion they steer, back and forth. The stops, one message each: a reproduction's go-ahead, if any; their goal, the actual problem and the weakest assumption, the picture of today beside a provisional way forward, and the first round of questions grouped by topic; each next round, after what their answers changed was looked into; the approaches side by side; the rounds that hang off the pick; the plan and the tickets, for one yes. A correction is folded in first and is never the yes.
+
+**Talk first.** When they say to talk it through first, to hold on, or to stop and discuss, that comes before every step here. Answer what they raise, in the chat. Write nothing to the board, draw nothing, file nothing and start nothing until they say to go on; agents already running may finish. Then return to the open point with what they said folded in, and say what it changed. Going on is never the yes.
 
 The board holds the conversation: from its first stop the plan is one story, and each stop is written there. The chat says only what the tool's reply hands you, which follows where the person reads plans (`references/where-plans-show.md`). A question lives in one place.
 
@@ -15,7 +17,7 @@ You orchestrate; `sidequest:scout` agents do the legwork, one sharp brief each, 
 
 The first thing the person gets is what you found (section 2), except a reproduction's go-ahead (section 1). Saying in one line what you read, read:
 
-- **The board, once.** The `planning` view has the settings, the stories and the open tickets: the only board call before your first message. A story that already covers this changes everything. Its `showPlansIn` line says where the person reads a plan: `references/where-plans-show.md`.
+- **The board, once.** The `planning` view has the settings, the stories and the open tickets: the only board call before your first message. A story or ticket that already covers this is where you start: its decisions, its agreed plan and a reproduction on it stand. Read what changed since (new scope, evidence against it, the code it names), reopen only the decision that touches, and ask nothing it already answers. Its `showPlansIn` line says where the person reads a plan: `references/where-plans-show.md`.
 - **The whole request.** A tracker issue is its description, its comments, the issues it links and every attachment: ask the tracker for them even when the text mentions none, and open every image. One you cannot open is named in your first message, with the question what it shows. Never plan while an image went unread.
 - **The code** it touches, and what the project wrote about it.
 
@@ -28,21 +30,41 @@ What the team would see, or closing this conversation would not undo (a tracker 
 - **A reported problem**, unless the request says otherwise:
   1. If making it fail needs a yes (a tracker status, a branch, data added or changed, anything shared), ask only that, first, in the chat, before any story: the steps alone, not a grilling question, no cause, findings, options or decisions.
   2. Make it fail. A failure seen here on demand, or one an earlier run left on disk that fails again, is enough; otherwise a research ticket. Until then, say only what is being tried.
-  3. Read the logs and see what went wrong.
-  4. Plan from that.
+  3. Read the logs and see what went wrong. What you saw is a fact; a cause you did not see is said as a guess.
+  4. Plan from that. The fix ticket carries what should happen against what happens as `problem`, and the smallest failing check with what it printed as `reproduction`: its brief hands them on and `start` asks for them.
 
-  If it will not fail, say so and what was tried before proposing anything, and ask for what is missing; with nothing more, offer a ticket that captures the next failure, or parking it. Never ship a guessed fix. Asked for the failing test first, the first ticket writes it (a build ticket) and blocks the fix.
+  If it will not fail, say so and what was tried before proposing anything, and ask for the smallest thing that is missing; with nothing more, offer a ticket that captures the next failure, or parking it. Never ship a guessed fix. Only their answer builds one unseen: the ticket says `not reproduced:` with what was tried and waits at `needs-you`. Asked for the failing test first, the first ticket writes it (a build ticket) and blocks the fix.
+- **A feature**: show how it behaves today, then settle what the person will be able to do, what is left out, and one or two examples that fail today and a person can check. Those become each ticket's `Done when`. There is nothing to reproduce: never dress a missing behaviour up as a bug.
 - **An empty project**: there is no code to read, see A new project in `references/slicing.md`.
 
 ## 2. What you found, on the board
 
-After reading, create the story (`mcp__sidequest__ticket`, `story`): `inShort`, the `analysis` so far (what is asked, how it works today, what surprised you), `path` and `excerpts` when known, and the first round as `questions` (section 3). When `showPlansIn` is not asked yet, do what the view's line says.
+Two things, in this order, both before your first message:
+
+1. **The story.** After reading, create the story (`mcp__sidequest__ticket`, `story`): `inShort`, opening with their goal and one example of done they can check, then the actual problem and the weakest assumption (`references/rounds.md`); the `analysis` so far (what is asked, how it works today, what surprised you); `path` and `excerpts` when known; the small choices you took as decisions decided by `default`; and the first round as `questions` (section 3). The story is written before a question is asked, however open the request: a question asked only in the chat is on no board, and nothing can show it, count it or keep its answer.
+2. **The picture, by default and unasked.** A plan with a question for the person starts with one. Only a change in one place with nothing to choose, or a person who said text or code only, goes without. In that same call the `analysis` ends with these lines, yours in place of the words in brackets:
+
+   ```markdown
+   ### Canvas
+   - Current: [today's path as you traced it, steps separated by ->]
+   - Proposed: [one possible way forward, steps separated by ->]
+   - Provisional: one way it could go, nothing is chosen yet.
+   - Example: [one real case]
+   - Evidence: [what you saw, and where]
+   - Unknown: [what nobody has seen yet]
+   ```
+
+   Look for the editable Whiteboards template when hosted work is allowed and they chose artifacts or asked to whiteboard together. Use that board for the picture if available, including from the terminal (`references/picture.md`). Otherwise write the page (`references/where-plans-show.md`, `page`) and give its path as a link in your message, even when the questions stay in the pane or chat. It is there to be discussed and redrawn with them before any approach is chosen. The other lines, a whiteboard and their corrections: `references/picture.md`.
+
+When `showPlansIn` is not asked yet, do what the view's line says.
 
 Larger than one ticket with questions: run `references/blind-passes.md` first.
 
-## 3. Clarify every open point, in rounds
+## 3. Clarify what is theirs, in grouped rounds
 
-Read `references/rounds.md` before the first round. Every point the request leaves open is asked, with a recommended answer each; what the code or the request already answers is read, never asked. An answer settles the questions and nothing else: "ok go on" is never the yes.
+Read `references/rounds.md` before the first round. Ask what is theirs to decide in rounds, related questions together under their topic, each with short labelled answers, what each gets and costs, your recommendation and room for their own words. Then wait, say back what their answers changed, look into it, and go deeper where the design moved. A question they left unanswered stays open. Smaller choices that are cheap to undo are taken at their recommended answer and listed where the person can override them; what the code or the request already answers is read, never asked. An answer settles the questions and nothing else: "ok go on" is never the yes.
+
+The picture is redrawn as the discussion moves, and their corrections to it are kept: `references/picture.md`.
 
 ## 4. The approaches, side by side
 
@@ -51,6 +73,8 @@ Read `references/approaches.md` once the rounds settle what they rest on: two or
 ## 5. Write the plan on the board
 
 The story is written as the stops go, never twice. It holds `inShort`; the `analysis` (with how you made it fail and the cause, then `Options` lettered A, B, C; never number an option); the chosen approach as a decision with `words` in their words; the path through the code as `path`; the code that matters as `excerpts`; and the open round as `questions`. Write the path and excerpts as `references/approaches.md` says. No tables.
+
+Before the playback the `analysis` also says how it gets built, under `### Engineering choices`, a line each with its reason: what existing code it reuses and where (`file:line`), or why nothing fits; where each rule lives, one place a rule; what code checks at the boundary, and where a person or a model judges. Only the lines this change has: one place with nothing to choose gets one line.
 
 Never point at the plan by an id or a file path, except a page's own path. With nothing left open, the playback (section 8) follows in the same message. A change in one place with nothing to choose is a short story.
 
@@ -64,4 +88,4 @@ Complete the story: the **destination** (what is true when this is done), the **
 
 ## 8. Play back, then publish
 
-Read `references/playback.md` first. The playback is never skipped and carries no open question. It ends with one question, whether the plan and slicing are right, and that yes is the only one: no ticket starts before it, and a yes that took a round's recommended answers, or a reply that corrects the plan, is not it. The story is patched `awaitsYes: true` with the tickets filed under it; the yes publishes them and loads `run`. After it, never ask a go-ahead question again.
+Read `references/playback.md` first. The playback is never skipped and carries no open question. It ends with one question, whether the plan and slicing are right, and that yes is the only one: no ticket starts before it, and a yes that took a round's recommended answers, a reply that corrects the plan, or "you decide" is not it. The story is patched `awaitsYes: true` with the tickets filed under it; the yes publishes them and loads `run`. After it, never ask a go-ahead question again.

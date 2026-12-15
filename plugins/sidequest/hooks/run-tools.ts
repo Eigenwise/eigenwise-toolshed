@@ -6,6 +6,7 @@ import type { WhereTheRunWorks } from './brief'
 import type { BoardConfig } from './board-config'
 import { ticketsThatCameDue } from './human-answers'
 import { wasCutOffHere } from './interrupted-work'
+import { isKnownNotThePersonsTurn, missingBeforeBuilding, notStartedWords, stillWaitsOnThePersonWords, storyOf, waitsOnThePersonUnanswered } from './engineering-evidence'
 import { effortLevelOf, fallbackCategoryOf, isClaudeAlias, resolveRoute } from './routing'
 import type { ClaudeAlias, EffortLevel, Providers, Route } from './routing'
 import { failedWorktreeNote, fellBackLogPart, hasFailed, isMade, madeWorktreeLogPart, madeWorktreeNotice } from './linked-worktree-root'
@@ -26,6 +27,7 @@ import type { BoardFiles, BriefFile } from './store'
 import { appendLogLine, applyTicketPatch, lastStartStamp, oneLine, runDuration, withChangedTickets } from './tickets'
 import type { Story, Ticket } from './tickets'
 import type { TicketToolResult } from './ticket-tool'
+import type { TurnWords } from './whose-words'
 import { ignoredFieldsNote, isTextList, textOf } from './tool-input'
 import type { JsonRecord } from './tool-input'
 import { checkedSinceLastStart, finishedRunWordsOf, NOTHING_WAS_CHECKED, saysNothingWasChecked, SETTLED_NOTE } from './nothing-checked'
@@ -369,6 +371,8 @@ export type StartFacts = {
   // Present only when the project's .claude/worktrees is a link: the worktree Sidequest made, or why it could not.
   ownWorktree?: OwnWorktree
   hasRemote?: boolean
+  // Whose turn the start happens in, as the board saw the prompt. Absent when it did not see the turn start.
+  turn?: TurnWords
 }
 
 const SPAWN_LINE = /^agent \S+ /
@@ -438,6 +442,19 @@ const startRequestOf = (input: JsonRecord, start: StartRoute, facts: StartFacts,
 const planWaitsRefusal = (ticket: Ticket): string =>
   `${ticket.id} was not started: ${PLAN_WAITS_FOR_YES}. Nothing of a plan starts before it. If they said yes, patch ${ticket.story ?? 'its story'} with awaitsYes false, then start.`
 
+// What the ticket itself has to carry before an agent is put on it. Each answer names what the board saw and the one
+// move that supplies it; nothing here is asked of the person.
+const isNotThisTurnsToAnswer = (ticket: Ticket, facts: StartFacts): boolean => waitsOnThePersonUnanswered(ticket) && isKnownNotThePersonsTurn(facts.turn)
+
+const refusalOnTheTicket = (ticket: Ticket, files: BoardFiles, facts: StartFacts): string | undefined => {
+  if (ticket.mode === 'hitl') return `${ticket.id} is hitl: it needs the human, so it is never dispatched. Patch mode to afk to run it.`
+  if (isUnderPlanWaitingForYes(ticket, storiesWaitingForYes(files.stories))) return planWaitsRefusal(ticket)
+  if (isNotThisTurnsToAnswer(ticket, facts)) return stillWaitsOnThePersonWords(ticket, facts.turn)
+  const missing = missingBeforeBuilding(ticket, storyOf(ticket, files.stories), files.config)
+
+  return missing === undefined ? undefined : notStartedWords(ticket, missing)
+}
+
 export const startTicket = (
   input: JsonRecord,
   files: BoardFiles,
@@ -447,8 +464,8 @@ export const startTicket = (
 ): TicketToolResult => {
   const ticket = findTicket(files, input)
   if (!ticket) return notOnBoard(input)
-  if (ticket.mode === 'hitl') return refused(`${ticket.id} is hitl: it needs the human, so it is never dispatched. Patch mode to afk to run it.`)
-  if (isUnderPlanWaitingForYes(ticket, storiesWaitingForYes(files.stories))) return refused(planWaitsRefusal(ticket))
+  const refusal = refusalOnTheTicket(ticket, files, facts)
+  if (refusal !== undefined) return refused(refusal)
   const start = startRouteFor(ticket, files.config, providers)
   if (!start) return refused(`No category on this board has a route, so ${ticket.id} has nothing to run on. Fix the tiers in .sidequest/board.json.`)
   const asRead = worktreesReadAt(files, facts)
