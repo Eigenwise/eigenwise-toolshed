@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -48,7 +48,7 @@ const commitFile = (folder, name, text) => {
 };
 
 function makeScratchRepository() {
-  const scratch = mkdtempSync(join(tmpdir(), "sidequest-worktrees-"));
+  const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "sidequest-worktrees-")));
   const remote = join(scratch, "remote.git");
   const main = join(scratch, "main");
   execFileSync("git", ["init", "-q", "--bare", remote]);

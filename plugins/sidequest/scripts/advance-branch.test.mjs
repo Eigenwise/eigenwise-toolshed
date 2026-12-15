@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -33,7 +33,7 @@ const commitFile = (folder, name, text, environment = gitEnvironment) => {
 
 // The main checkout holds `main`; the landing builds `landing` in a worktree of its own, cut from main's head.
 function makeLanding() {
-  const scratch = mkdtempSync(join(tmpdir(), "sidequest-advance-"));
+  const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "sidequest-advance-")));
   scratchFolders.push(scratch);
   const main = join(scratch, "main");
   mkdirSync(main);
@@ -70,7 +70,7 @@ describe("a branch checked out in the main checkout", () => {
     assert.equal(answer.exitCode, 0, answer.output);
     assert.match(answer.output, new RegExp(`main advanced from ${landing.seen} to ${landing.result}`));
     assert.equal(git(landing.main, "rev-parse", "main"), landing.result);
-    assert.equal(readFileSync(join(landing.main, "feature.txt"), "utf8"), "landed\n");
+    assert.match(readFileSync(join(landing.main, "feature.txt"), "utf8"), /^landed\r?\n$/);
     assert.equal(git(landing.main, "status", "--porcelain"), "");
     assert.deepEqual(lastLineAsJson(answer.output), { outcome: "advanced", branch: "main", seen: landing.seen, now: landing.result, result: landing.result });
   });
