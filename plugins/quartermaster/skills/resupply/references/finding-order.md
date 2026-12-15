@@ -56,7 +56,7 @@ A skill with corrections or interrupts clustered around its use. An installed sk
 
 ## 4. Knowledge worked out again and again
 
-The same area explored from scratch, the same lookups repeated. Heavy `webSearches` or `hostnames` on documentation with no docs plugin in `attribution` is the usual case. The destination is project knowledge: a map card if the codebase mapper is installed, otherwise `CLAUDE.md`.
+The same area explored from scratch, the same lookups repeated. Heavy `webSearches` or `hostnames` on documentation with no docs plugin in `attribution` is the usual case. The destination is project knowledge: the matching path rule for one area, or `CLAUDE.md` if every session needs it.
 
 ## 5. Friction
 

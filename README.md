@@ -10,13 +10,14 @@ The docs are at [eigenwise.github.io/eigenwise-toolshed](https://eigenwise.githu
 | --- | --- |
 | **quartermaster** | Sets up a workspace, reads where your sessions went badly for you (what you had to correct or ask for every time, what you keep doing by hand), proposes one fix at a time, applies it when you say yes, and checks later whether it helped. |
 | **sidequest** | A work board. Give it a problem and it reads the code, pushes back, asks what only you can answer, then splits the work across agents routed to the right model per kind of work. |
-| **codebase-mapper** | A map of your codebase as native path-scoped rules, so the right card loads when Claude touches that area. |
 | **live-rules** | Write and audit `.claude/rules/` files without guessing the format. |
 | **observability** | A local record of what each turn cost: one line per finished turn, per project, on your machine. Off until you switch it on. |
 
 Each one works alone. Install only Sidequest and you get the board, the planning and model routing with zero setup.
 
 There is no separate quality plugin. The review that runs on finished work checks it against what your project already wrote down (rules files, a contributing or style page, linter config). Where a project has nothing written down, `outfit` offers to write it from what the code already does.
+
+[Already have a codebase map? Keep your guides after Mapper retires.](docs/src/content/docs/why/codebase-mapper.mdx)
 
 ## Install
 
@@ -63,7 +64,7 @@ Found something wrong? Open an issue on [Eigenwise/eigenwise-toolshed](https://g
 
 ## Longer pages
 
-- Each plugin's own README: [quartermaster](plugins/quartermaster/README.md), [sidequest](plugins/sidequest/README.md), [codebase-mapper](plugins/codebase-mapper/README.md), [live-rules](plugins/live-rules/README.md), [observability](plugins/observability/README.md).
+- Each plugin's own README: [quartermaster](plugins/quartermaster/README.md), [sidequest](plugins/sidequest/README.md), [live-rules](plugins/live-rules/README.md), [observability](plugins/observability/README.md).
 - [ARCHITECTURE.md](ARCHITECTURE.md): the design contract.
 - [SCOPE.md](SCOPE.md): the bar a new mechanism has to clear. `.out-of-scope/` lists what was decided against, with reasons.
 

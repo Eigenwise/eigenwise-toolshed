@@ -1,77 +1,35 @@
 ---
-title: Codebase Mapper
-description: A map of your code as plain rules files. Claude Code loads the right card by itself when it works in that area.
+title: Keep your codebase map
+description: Codebase Mapper has retired. Keep the guides Claude Code can read and replace automatic upkeep with a small review step.
 ---
 
-import Terminal from '../../../components/Terminal.astro';
-import mapLine from '../../../mocks/map-line.txt?raw';
+**Your guides still work.** Codebase Mapper is no longer offered in the marketplace. The plugin wrote ordinary Markdown files in your project. Claude Code already knows how to load them.
 
-<p class="lead">A short description of your codebase, split into one card per area. The right card shows up when Claude touches that area.</p>
+## What stays
 
-## The problem
+- `.claude/rules/codebase-map.md` is the short index. Without a `paths` entry it loads every session.
+- `.claude/rules/map/` contains area guides. Claude Code reads a matching guide when it works with a file in that area.
+- `CLAUDE.md` holds the few instructions that matter across the project. Avoid copying all the area guides into it.
 
-Every new session starts knowing nothing about your code. So Claude explores: it lists folders, opens files, guesses at the layout. That costs time and tokens every single time, and it still misses things only your team knows.
+## What changes
 
-Writing it all into one big instruction file does not work either. The whole file loads every session, whether the task needs it or not.
+Mapper generated and refreshed guides and checked their age. Claude Code does not take over that maintenance. If your project runs a scheduled Mapper refresh, retire that job. In the Claude Code plugin manager, disable any remaining Mapper install at its original scope. Coordinate a shared settings change with your team.
 
-## What you get
+When a change moves or renames something a guide describes, update the guide in that pull request. A `verified-at` entry records the last review. Change it only after checking the whole guide.
 
-```text
-.claude/rules/codebase-map.md     the index: what the system is, the areas, the key flows
-.claude/rules/map/<area>.md       one card per area
-.claude/rules/guides/<name>.md    guidance a person wrote that the code cannot tell you, never touched by refresh
+## Try one guide
+
+Suppose uploaded photos now live in `src/photos/`. In `.claude/rules/map/photos.md`, write the one fact a developer might miss.
+
+```markdown
+---
+paths:
+  - "src/photos/**/*.ts"
+---
+
+When an image rotates, check the thumbnail as well as the original.
 ```
 
-- **The index** is always loaded. It stays under 40 lines, and its last line says how to edit a card by hand.
-- **A card** covers one area. It lists the file patterns of its area, so Claude Code loads it the first time a file there is touched. Cards stay under 2.5 KB.
-- **These are plain rules files.** Claude Code loads them by itself. A teammate who never installed this plugin still gets the map.
+Start a fresh session. Ask Claude to read a real TypeScript file under `src/photos/` and identify the applicable instruction. Check the rule in `/memory`. In a separate session, read an unrelated file and check that this rule stays out.
 
-Two skills do the work.
-
-| Skill | What it does |
-| --- | --- |
-| `/codebase-mapper:map` | Creates the map. It investigates first, proposes the areas in one message, and writes only after you confirm. |
-| `/codebase-mapper:refresh` | The full pass, when you ask. It compares every changed card with the diff since its last check, edits the lines that no longer hold and moves their stamp, records the cards that still hold, and shows you the diff. A card it cannot check that way is rewritten from the source. |
-
-## Changed since the last check
-
-A card is **changed since its last check** when code in its area changed after the card was last checked. That does not make it wrong, only unchecked. Each card records the commit it was checked against, so this is a count of commits, per card. A commit that only bumps dependencies, touches lockfiles or changes tests in the area does not count.
-
-## The map keeps itself current
-
-You are not asked and not warned about changed areas. When a session starts and areas changed, Claude reads one line beside the first prompt you type, naming those areas. Before it relies on one of those cards or works in that area, it checks the card against the diff by itself:
-
-- **Every claim still holds.** It changes nothing and records the check on your machine, in `.claude/codebase-mapper/checked.json`, a folder that keeps itself out of git. The count starts again from that commit. Nothing to commit, nothing asked, and never a commit just to move a `verified-at`.
-- **A claim no longer holds.** It corrects that line and moves the card's `verified-at`, and says so in one line. When its own change made the card untrue, the corrected card goes in the same commit as the change.
-
-After a commit of its own that leaves another area changed, Claude is told once, on your next prompt, to do the same for that area. Areas nobody works in stay unchecked and cost nothing. In the default permission mode Claude Code asks before it edits a file under `.claude/`, so you see a question when a card is corrected. That is why a card is corrected only when a claim on it no longer holds.
-
-One line can still appear under the message box, for what no session can put right by itself: the status check could not run, or a card cannot be checked at all because it has no usable `verified-at` or paths.
-
-<Terminal title="Under the message box" text={mapLine} caption="A text drawing of the one kind of line the map still shows you: a card that cannot be checked." />
-
-It is worked out at session start, at the end of the turns after a refresh until the scouts it sent have reported, and at the end of a turn when a commit or a branch switch moved the checkout, read from the files under `.git`, with no process when nothing moved. A fresh map shows nothing. Neither does a project with no map.
-
-A stamp is never moved on a card nobody checked.
-
-## What it never does
-
-<div class="never">
-
-- It never touches `CLAUDE.md`.
-- It never injects the map with a hook. The files load the way any rule loads. The hooks add at most one line, beside the first prompt you type after the check finished.
-- It never runs a full refresh by itself. A card changes when a session finds a claim on it that no longer holds, or when you run refresh.
-- It never commits. Both skills leave the files in your working tree.
-- It never holds up a commit or a turn over a changed card, and never warns you about one.
-
-</div>
-
-## One real example
-
-Your project has three areas: upload, thumbnails and import. Someone changes the upload code twice and the thumbnail code once, and does not touch the cards.
-
-The next session shows you nothing. You ask Claude to fix a bug in the upload code. Before it relies on the upload card it reads the diff under it, finds the card still true and records that on your machine. The thumbnail card is left alone until someone works there. The import card is left alone too, because nothing under it changed.
-
-## In a team
-
-The map is committed like code, and a committed map moves for the whole team or not at all. Read [Working in a team](/guides/teams/#the-codebase-map) before you change one.
+[Live Rules](/why/live-rules/) can check paths and file sizes. A person still needs to check whether the advice is true. [How Claude Code loads project rules](https://code.claude.com/docs/en/memory#path-specific-rules).
