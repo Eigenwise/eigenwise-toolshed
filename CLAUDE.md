@@ -1,6 +1,6 @@
 # Toolshed: project rules
 
-Read `SCOPE.md` (the admission bar) before changing anything. `ARCHITECTURE.md` is the contract but it is huge: read "The five rules" and "How a plugin is built" near the top, then only the contracts section of the plugin you change ("Sidequest contracts", "Quartermaster contracts", "Codebase-mapper contracts", "Live-rules contracts", "Observability contracts", "Cross-plugin contracts"). Find each by searching for its heading, never read the whole file.
+Read `SCOPE.md` (the admission bar) before changing anything. `ARCHITECTURE.md` is the contract but it is huge: read "The five rules" and "How a plugin is built" near the top, then only the contracts section of the plugin you change ("Sidequest contracts", "Quartermaster contracts", "Live-rules contracts", "Observability contracts", "Cross-plugin contracts"). Find each by searching for its heading, never read the whole file.
 
 ## Hard rules
 
@@ -14,7 +14,7 @@ Read `SCOPE.md` (the admission bar) before changing anything. `ARCHITECTURE.md` 
 
 ## What Quartermaster is for
 
-Quartermaster owns setup and improvement only, in every project. It assesses needs, selects or reuses tools, installs and configures them, verifies the setup and records outcomes. Ongoing conditional rules belong to Live Rules or an equivalent. Project knowledge and maps belong to Codebase Mapper. Scoring and quality gates belong to a separate quality tool or plugin, or to CI. Orchestration belongs to Sidequest or an equivalent, and telemetry to its own owner. If no suitable capability exists, make a separate package, not another Quartermaster subsystem. The user's and the project's standards still apply, but Quartermaster does not enforce them itself. Bounded setup acceptance probes and consuming an owner's results are allowed. Mandatory recurring code audits and quality blocking before an edit are outside its role.
+Quartermaster owns setup and improvement only, in every project. It assesses needs, selects or reuses tools, installs and configures them, verifies the setup and records outcomes. Ongoing conditional rules belong to Live Rules or an equivalent. Project knowledge belongs in the project's own CLAUDE.md and path rules. Scoring and quality gates belong to a separate quality tool or plugin, or to CI. Orchestration belongs to Sidequest or an equivalent, and telemetry to its own owner. If no suitable capability exists, make a separate package, not another Quartermaster subsystem. The user's and the project's standards still apply, but Quartermaster does not enforce them itself. Bounded setup acceptance probes and consuming an owner's results are allowed. Mandatory recurring code audits and quality blocking before an edit are outside its role.
 
 ## Code
 

@@ -5,7 +5,6 @@
   "plugins": [
     { "name": "quartermaster", "source": "./plugins/quartermaster" },
     { "name": "sidequest", "source": "./plugins/sidequest" },
-    { "name": "codebase-mapper", "source": "./plugins/codebase-mapper" },
     { "name": "live-rules", "source": "./plugins/live-rules" },
     { "name": "observability", "source": "./plugins/observability" }
   ]

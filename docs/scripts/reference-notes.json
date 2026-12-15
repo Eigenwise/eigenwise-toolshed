@@ -113,32 +113,6 @@
         "proof": "/.gitignore"
       }
     ],
-    "codebase-mapper": [
-      {
-        "path": ".claude/rules/codebase-map.md",
-        "what": "The index: what the system is, the areas, the key flows. Always loaded. Stays under 40 lines.",
-        "shared": "Committed like code.",
-        "proof": "codebase-map.md"
-      },
-      {
-        "path": ".claude/rules/map/<area>.md",
-        "what": "One card per area, with `paths` globs and a `verified-at` commit.",
-        "shared": "Committed like code.",
-        "proof": ".claude/rules/map"
-      },
-      {
-        "path": ".claude/rules/guides/<name>.md",
-        "what": "Guidance a person wrote that the code cannot tell you, such as a style guide or a how-to, with `paths` frontmatter. Refresh never touches it.",
-        "shared": "Committed like code.",
-        "proof": ".claude/rules/guides/<name>.md"
-      },
-      {
-        "path": ".claude/codebase-mapper/checked.json",
-        "what": "Cards a session checked against their diff and found still true, with the commit each check went up to. The map counts changes from the later of a card's stamp and this record, so a check that changed nothing needs no commit.",
-        "shared": "Personal. The folder has its own `.gitignore`.",
-        "proof": "checked.json"
-      }
-    ],
     "live-rules": [
       {
         "path": ".claude/rules/<name>.md",
@@ -239,12 +213,6 @@
       {
         "file": "scripts/project-folder.mjs",
         "what": "What the root of a project folder holds, for `outfit`: whether it is empty or a git repository, its manifests and instruction files, a board, and what sits under `.claude/`. Bounded JSON, read-only."
-      }
-    ],
-    "codebase-mapper": [
-      {
-        "file": "scripts/map-status.mjs",
-        "what": "Says which map cards changed since their last check, counted from the later of the card's stamp and a check recorded on this machine, and the diff command to check each. `--line` prints a one-line summary, the default is JSON."
       }
     ],
     "live-rules": [

@@ -39,13 +39,13 @@ Two skills and a small hook. Claude Code does most of the loading. The hook fill
 
 ## What the hook keeps in
 
-Claude Code loads a scoped rule when it recognizes a matching file access. That includes reading one file with `cat`. Live Rules records the rule Claude Code attached to that conversation. Printing the same file name with `echo` does not load it. After compaction Claude Code sometimes restores a rule itself. The hook makes restoration certain for rules it recorded, and adds what Claude Code does not do on its own.
+Claude Code loads a scoped rule when it recognizes a matching file access. That includes reading one file with `cat`. Live Rules records the rule Claude Code attached to that conversation. Printing the same file name with `echo` does not load it. After compaction Claude Code sometimes restores a rule itself. Live Rules tries to restore recorded rules before the next matching file read.
 
 - **Right after a compaction**, every rule for some files and every prompt rule that was in front of Claude goes back at the next tool result or prompt, without waiting for a matching file. Each subagent gets the same for its own conversation.
 - **A prompt with a rule's word** brings that prompt rule in, once until the next compaction. `ship` does not fire on "relationship".
 - **A rule edited mid-session** is shown again, once, the next time Claude touches one of its files.
 
-The first touch of a matching file adds nothing, because Claude Code loads the rule then. Rules that always load are Claude Code's too. While nothing is owed, Claude reads nothing extra. After a compaction the hook leaves out a rule Claude Code itself put back once the compaction was done. A first shell read after a compaction can bring both the hook's copy and Claude Code's.
+The first touch of a matching file adds nothing, because Claude Code loads the rule then. Rules that always load are Claude Code's too. While nothing is owed, Claude reads nothing extra. After a compaction the hook leaves out a rule Claude Code itself put back once the compaction was done. Both copies can still reach the model. In a controlled test on Claude Code 2.1.340 with eight scoped rules, Claude Code restored five on its own. With the plugin all eight were present and five appeared twice. Claude Code also picked up a rule edit on the next prompt without the plugin.
 
 Prompt rules live in your project like any rule, but Claude Code does not read their folder, so they work only where this plugin is installed.
 
@@ -60,7 +60,7 @@ Prompt rules live in your project like any rule, but Claude Code does not read t
 
 ## One real example
 
-A project has three rules and a codebase map. Something feels off, so you type `/live-rules:audit-rules`. The skill runs the audit script and explains what it prints:
+A project has three rules. Something feels off, so you type `/live-rules:audit-rules`. The skill runs the audit script and explains what it prints:
 
 <Terminal text={auditTable} caption="A text drawing of what the audit script prints, for a made-up project." />
 
@@ -69,7 +69,7 @@ Three warnings, in two files, each with its fix:
 - `money.md` points at a folder that does not exist, so it never loads.
 - `old.md` uses two keys Claude Code does not read. It ignores them, so the rule loads in every session when it was meant for a few files.
 
-The map's own files are skipped. The map has its own check.
+Existing map cards are checked like other rules. Claude Code handles loading them.
 
 The last line is the one to watch. It is what every session in this project pays before any work starts.
 

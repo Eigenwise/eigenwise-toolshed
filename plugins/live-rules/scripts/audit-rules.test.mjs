@@ -214,17 +214,15 @@ test("an unknown flag exits 2 with usage", () => {
   assert.match(result.stderr, /usage/);
 });
 
-test("the codebase map's own files are skipped, and the table says so", () => {
+test("a stale map card is reported beside other native rules", () => {
   const project = makeProject({
     "src/a.ts": "x",
-    ".claude/rules/codebase-map.md": `# Map\n${"line about an area\n".repeat(80)}`,
-    ".claude/rules/map/area.md": `---\npaths:\n  - src/**\n---\n# Area\n${"x".repeat(2400)}`,
+    ".claude/rules/map/photos.md": '---\npaths: ["removed/**"]\n---\nCheck thumbnails.\n',
   });
   const report = audit(project);
-  assert.deepEqual(report.rules, []);
-  assert.equal(report.skippedCodebaseMapFiles, 2);
-  assert.equal(report.warningCount, 0);
-  assert.match(formatAuditTable(report), /Skipped 2 codebase map files/);
+  assert.deepEqual(findingCodes(report, "map/photos.md"), ["no-match"]);
+  assert.equal(report.skippedCodebaseMapFiles, 0);
+  assert.match(formatAuditTable(report), /map\/photos\.md/);
 });
 
 test("the codebase map index still counts in the always-loaded total", () => {
@@ -237,8 +235,7 @@ test("the codebase map index still counts in the always-loaded total", () => {
   const indexBytes = report.codebaseMapIndexBytes;
   assert.ok(indexBytes > 1500);
   assert.equal(report.alwaysLoadedRuleCount, 2);
-  assert.ok(report.alwaysLoadedBytes > indexBytes);
-  assert.match(formatAuditTable(report), new RegExp(`the index's ${indexBytes} bytes are in the always-loaded total`));
+  assert.equal(report.alwaysLoadedBytes, indexBytes + Buffer.byteLength("# Other\nBe kind."));
 });
 
 test("an ordinary rule over the limit still warns, even beside the codebase map", () => {
@@ -249,7 +246,7 @@ test("an ordinary rule over the limit still warns, even beside the codebase map"
   });
   const report = audit(project);
   assert.deepEqual(findingCodes(report, "guides/long.md"), ["over-budget"]);
-  assert.equal(report.skippedCodebaseMapFiles, 1);
+  assert.deepEqual(findingCodes(report, "map/area.md"), ["over-budget"]);
 });
 
 test("a prompt entry matches whole words in any case, phrases across whitespace, and /expressions/", () => {
@@ -311,7 +308,7 @@ test("a rule file whose name says nothing is flagged, in both folders, and a rea
   });
   const report = audit(root);
   const unclear = [...report.rules, ...report.promptRules].filter((rule) => rule.findings.some((finding) => finding.code === "unclear-name")).map((rule) => rule.file);
-  assert.deepEqual(unclear.sort(), ["001.md", "Note_3.md", "guides/rule2.md", "untitled.md"]);
+  assert.deepEqual(unclear.sort(), ["001.md", "Note_3.md", "guides/rule2.md", "map/007.md", "untitled.md"]);
   const finding = report.rules.find((rule) => rule.file === "001.md").findings[0];
   assert.equal(finding.severity, "warning");
   assert.match(finding.message, /the name "001" says nothing about the rule/);

@@ -29,7 +29,7 @@ The script reads files only. It exits 0 unless a file cannot be parsed, so a cle
 | `unclear-name` | The file name says nothing about the rule (`001.md`, `rule2.md`, `notes.md`, `untitled.md`). | Rename it to what the rule says, for example its heading in a few words. |
 | `no-prompt-entry` | A prompt rule has no usable `prompt` entry: none, an empty list, or only `/expressions/` that do not compile. No prompt ever brings it in. | Add the words or phrases the user says, or fix the expression. |
 
-The audit skips the codebase map (`codebase-map.md` and `map/`), which has its own limits and status check, and says so in one line. Files under `guides/` are audited like any rule.
+Audit `codebase-map.md`, `map/` and `guides/` as ordinary rules. Check the text against the code separately.
 
 The last line of the table is the total always-loaded bytes. Every byte there is paid for in every session. If the number is large, point at the biggest always-loaded rules and ask whether each really applies everywhere.
 
