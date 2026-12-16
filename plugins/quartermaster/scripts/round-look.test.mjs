@@ -54,6 +54,47 @@ function countingScan() {
   return counted;
 }
 
+function readFile(id, offset = 1) {
+  const input = { file_path: '/src/report/private-filename.txt', offset, limit: 50 };
+  return { type: 'assistant', uuid: id, message: { content: [{ type: 'tool_use', id, name: 'Read', input }] } };
+}
+
+function result(id, failed = false) {
+  const block = { type: 'tool_result', tool_use_id: id, is_error: failed, content: 'private returned bytes' };
+  return { type: 'user', uuid: id + '-result', message: { content: [block] } };
+}
+
+test('a round counts adjacent reads after success once across resumed copies, keeping only counts', async (context) => {
+  const { projectPath, projectsRoot, slug, environment } = fixture(context);
+  const repeated = readFile('b');
+  const block = repeated.message.content[0];
+  block.input = { limit: 50, offset: 1, file_path: block.input.file_path };
+  const records = [prompt('build report', projectPath), readFile('a'), result('a'), repeated, result('b')];
+  writeTranscript(path.join(projectsRoot, slug), 'start', records);
+  writeTranscript(path.join(projectsRoot, slug), 'resume', [...records, prompt('check report', projectPath)], NOW - 1000);
+  const look = await roundLook(projectPath, environment, NOW);
+  assert.equal(look.sessions.length, 1);
+  assert.equal(look.sessions[0].readRequests, 2);
+  assert.equal(look.sessions[0].repeatReads, 1);
+  assert.doesNotMatch(readFileSync(path.join(projectPath, SNAPSHOT_FILE), 'utf8'), /private-filename|private returned bytes/);
+  assert.deepEqual((await roundLook(projectPath, environment, NOW)).sessions, look.sessions);
+});
+
+test('a retry, parallel read, different range, intervening tool or new request does not count as a repeat', async (context) => {
+  const { projectPath, projectsRoot, slug, environment } = fixture(context);
+  const records = [
+    prompt('build report', projectPath), readFile('a'), result('a', true),
+    readFile('b'), readFile('c'), result('b'), result('c'),
+    readFile('d', 51), result('d'), toolUse('write', 'npm run build'), readFile('e', 51), result('e'),
+    prompt('verify', projectPath), readFile('f', 51), { ...result('f'), toolDenialKind: 'permission-rule' },
+    readFile('g', 51),
+  ];
+  writeTranscript(path.join(projectsRoot, slug), 'work', records);
+  const look = await roundLook(projectPath, environment, NOW);
+  assert.equal(look.sessions[0].readRequests, 7);
+  assert.equal(look.sessions[0].repeatReads, 0);
+});
+
 test('a round reads the sessions once: the aggregate it prints and the summary the pane draws come from one scan', async (context) => {
   const { projectPath, projectsRoot, slug, environment } = fixture(context);
   writeTranscript(path.join(projectsRoot, slug), 'one', session('fix the login bug', projectPath));

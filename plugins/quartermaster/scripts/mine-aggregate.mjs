@@ -49,6 +49,7 @@ function sessionSummary(tally) {
     minutes: minutesOf(tally),
     prompts: tally.humanPrompts,
     toolCalls: tally.toolCalls,
+    ...(tally.readRequests ? { readRequests: tally.readRequests, repeatReads: tally.repeatReads } : {}),
     toolErrors: sumOf(tally.toolFailures),
     denials: sumOf(tally.denialsByTool),
     interrupts: tally.interrupts,

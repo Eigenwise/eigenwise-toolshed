@@ -109,6 +109,8 @@ A resupply round is one round of improvement, start to finish: `/quartermaster:r
 
 ### The mining pass
 
+Each round looks for repeated work even when the task succeeded. It counts consecutive identical file reads after a successful read. A file might have changed, so the count alone never justifies removing a check. For a proposed saving, review compares like tasks before and after, including retries, verification and the work left to you. Existing usage reports can supply tokens and cost. When the evidence is incomplete, savings stay unknown.
+
 The mod only sees forward from the day it's installed, and counters say what happened, not what the work was for. So every improvement round (`resupply`) starts with a script that reads the transcripts you already have, and `outfit` runs it across all your projects:
 
 From a checkout of this repository (an installed copy has the same script in its install folder, and the skills run it for you):

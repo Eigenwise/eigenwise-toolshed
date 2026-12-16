@@ -9,7 +9,7 @@ import { readDecisions } from './mine-decisions.mjs';
 import { PRIVATE_FOLDER, keepPrivateFolderOutOfGit, keepRecordsOutOfGit, writeInto } from './records-folder.mjs';
 
 export const SNAPSHOT_FILE = `${PRIVATE_FOLDER}/evidence-snapshot.json`;
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
 
 // What the mining keeps of a session changes between releases, so a snapshot an older build made is never reused.
 function pluginVersion() {
