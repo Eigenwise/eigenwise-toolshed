@@ -9,7 +9,7 @@ For each applied change, separate what worked when it was applied, what was obse
 
 This skill judges earlier changes only. A whole round (`/quartermaster:resupply`) does these same steps as its second step, so never run both for one question.
 
-Quartermaster offers a change for review after three worked sessions if its proposal still has no verdict. Claude hears the offer beside a first prompt, and `/quartermaster` shows a Review button. When someone answers for one change and leaves another open, the unanswered one stays eligible for the next offer. A person can also ask for a review at any time. When the person says no to the offer, record it with the proposal tool's `round-later`.
+After three worked sessions without a verdict, Claude offers review on a first prompt and `/quartermaster` shows Review. Unanswered changes stay eligible. Anyone can request review earlier. Record a declined offer with the proposal tool's `round-later`.
 
 ## 1. Gather
 
@@ -28,7 +28,7 @@ Without the tools, read the same files directly and run `node "${CLAUDE_PLUGIN_R
 - **applied**: the files still hold the change. If someone edited or reverted them since, say so and stop there for that change.
 - **loaded**: the skill, rule, plugin or setting is visible in this session.
 - **exercised**: used after the change landed. A skill was invoked. A rule's `paths:` were worked in. A permission's command ran without a prompt. A script was run.
-- **useful**: the `expect` count moved the right way from its `baseline`, per session or per day.
+- **useful**: the `expect` measure improved against its `baseline` on comparable work. Only for efficiency claims, follow `${CLAUDE_PLUGIN_ROOT}/skills/resupply/references/efficiency.md` before recommending keep. Other improvements need no usage figures.
 
 Move each proposal up to `exercised` as evidence allows with `operation: update` and `status`, one rung at a time. Record `useful` when the expected count improved and the person accepts a keep.
 
@@ -40,7 +40,7 @@ If the person explicitly says to keep the change or roll it back in this session
 
 ## 3. Ask only where there is evidence
 
-- **Exercised, check moved the right way**: recommend keep.
+- **Exercised, check moved the right way**: recommend keep only with the required outcome preserved. A regression warrants improvement or rollback. Leave uncertain benefit open.
 - **Exercised, check flat or worse**: recommend improve, with one line on what to change, or roll back.
 - **Enough worked sessions and a reliable measure that covered all opportunities showed zero uses**: report the unused trial and offer rollback. With incomplete coverage, leave it open unless the person decides.
 

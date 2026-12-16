@@ -3,7 +3,7 @@
 import { CORRECTION_SAMPLE_LIMIT } from './mine-aggregate.mjs';
 import { COUNTED_LISTS } from './mine-session.mjs';
 
-const SUMMED_COUNTS = ['humanPrompts', 'toolCalls', 'interrupts', 'corrections', 'webSearches'];
+const SUMMED_COUNTS = ['humanPrompts', 'toolCalls', 'readRequests', 'repeatReads', 'interrupts', 'corrections', 'webSearches'];
 
 function sessionOf(tally, joinedTo) {
   let session = tally;

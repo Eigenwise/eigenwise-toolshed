@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   AFTER_LIMIT,
   GOAL_LIMIT,
@@ -155,6 +156,9 @@ export function createSessionTally(sessionId = null, excludedRoots = [], onlyUnd
     openingAskMs: null,
     humanPrompts: 0,
     toolCalls: 0,
+    readRequests: 0,
+    repeatReads: 0,
+    lastRead: null,
     interrupts: 0,
     corrections: 0,
     webSearches: 0,
@@ -256,16 +260,24 @@ function readDenial(tally, tool, kind) {
   bump(tally.denialsByKind, plainName(kind));
 }
 
+function noteReadResult(lastRead, kind, block) {
+  if (lastRead && lastRead.id === block.tool_use_id) lastRead.succeeded = !kind && !block.is_error;
+}
+
 function readToolResult(tally, record, block) {
   const tool = tally.pendingTools.get(block.tool_use_id) ?? 'unknown';
   tally.pendingTools.delete(block.tool_use_id);
   const kind = denialKind(record, block);
+  noteReadResult(tally.lastRead, kind, block);
   if (kind) return readDenial(tally, tool, kind);
   if (block.is_error === true) bump(tally.toolFailures, tool);
 }
 
 function readUserRecord(tally, record) {
-  if (isPersonsOwnPrompt(record)) return readHumanPrompt(tally, record);
+  if (isPersonsOwnPrompt(record)) {
+    tally.lastRead = null;
+    return readHumanPrompt(tally, record);
+  }
   for (const block of contentBlocks(record.message?.content)) {
     if (block?.type === 'tool_result') readToolResult(tally, record, block);
   }
@@ -287,7 +299,24 @@ function noteWebUse(tally, tool, input) {
   if (tool === 'WebFetch') bump(tally.hostnames, hostnameOf(input?.url));
 }
 
+// Compare just the preceding request in this transcript. A repeat can be deliberate verification.
+function readRequest(block) {
+  if (block.name !== 'Read' || !block.id || !block.input?.file_path) return null;
+  return block.input;
+}
+
+function noteRead(tally, block) {
+  const previous = tally.lastRead;
+  tally.lastRead = null;
+  const request = readRequest(block);
+  if (!request) return;
+  tally.readRequests += 1;
+  if (previous?.succeeded && isDeepStrictEqual(previous.request, request)) tally.repeatReads += 1;
+  tally.lastRead = { id: block.id, request, succeeded: false };
+}
+
 function readToolUse(tally, record, block) {
+  noteRead(tally, block);
   const tool = plainName(block.name) ?? 'unknown';
   tally.pendingTools.set(block.id, tool);
   tally.toolCalls += 1;

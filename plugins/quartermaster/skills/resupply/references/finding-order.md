@@ -52,6 +52,8 @@ The same command sequence typed in session after session, a script rewritten mor
 
 ## 3. A capability that underperforms
 
+Even a successful task can involve avoidable work. Treat repeated reads (`repeatReads`), retries or polling as leads alongside other findings. Volume gives them no priority. For a potential saving use `efficiency.md`. Leave necessary verification alone.
+
 A skill with corrections or interrupts clustered around its use. An installed skill missing from `attribution` though sessions did what its description covers, which points at an under-triggering description. An instrument whose numbers were doubted or worked out again by hand. A rule that keeps being broken (the corrections' themes show it). Improve it before proposing a parallel one.
 
 ## 4. Knowledge worked out again and again
