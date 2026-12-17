@@ -11,7 +11,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 **Category, tier, model.**
 
-- A **category** is a kind of work: `explore`, `build`, `review`.
+- A **category** is a kind of work: `read-code`, `implement`, `review`.
 - A **tier** is a model plus an effort level: `light`, `standard`, `deep`, `top`.
 - Each category points at one tier.
 - The **route** is the result: the model and effort one piece of work runs on.
@@ -20,16 +20,19 @@ To change which model does all the cheap work, you change one tier. To move one 
 
 ## The default table
 
-| Category | Who does it | Tier | Model and effort |
-| --- | --- | --- | --- |
-| `explore` | a scout, read-only | light | sonnet, low |
-| `research` | a scout, read-only | deep | opus, high |
-| `quick` | a worker | light | sonnet, low |
-| `build` | a worker | standard | sonnet, medium |
-| `hard` | a worker | deep | opus, high |
-| `debug` | a worker | deep | opus, high |
-| `review` | a scout, read-only | deep | opus, high |
-| `outside-code` | a reviewer with no shell | deep | opus, high |
+| Category | For | Who does it | Tier | Model and effort |
+| --- | --- | --- | --- | --- |
+| `read-code` | Look up existing code | a scout, read-only | light | sonnet, low |
+| `small-edit` | A few lines, one spot | a worker | light | sonnet, low |
+| `implement` | A feature or known fix. The default | a worker | standard | sonnet, medium |
+| `architecture` | Approach open, or risky | a worker | deep | opus, high |
+| `debug` | Bug, cause not known | a worker | deep | opus, high |
+| `investigate` | Real digging, no edits | a scout, read-only | deep | opus, high |
+| `review` | Check finished work | a scout, read-only | deep | opus, high |
+| `ui` | Interface look and feel | a worker | deep | opus, high |
+| `untrusted-code` | Check before it runs | a reviewer with no shell | deep | opus, high |
+
+Earlier names still route: `explore` as `read-code`, `research` as `investigate`, `quick` as `small-edit`, `build` as `implement`, `hard` as `architecture`, `outside-code` as `untrusted-code`. A ticket, a tag or a `board.json` that uses one keeps working, and nothing is rewritten.
 
 The `top` tier (fable, high) has no category by default. It is there for a category you point at it.
 
@@ -48,7 +51,7 @@ Checked in this order. The first match wins.
 | names a model | that model. Naming a model always wins. |
 | has a prompt that carries a route tag | the category in the tag, also when a ticket id comes first |
 | has a prompt that starts with a ticket id | the category of that ticket |
-| has none of these | the unrouted category, `build` by default |
+| has none of these | the unrouted category, `implement` by default |
 
 **A ticket id at the start of the prompt** routes on that ticket's category:
 
@@ -59,12 +62,12 @@ PL-12 Retry a failed upload once before giving up ...
 **A route tag** routes without any ticket:
 
 ```text
-[route:explore] Find where failed uploads are retried and what decides the delay.
+[route:read-code] Find where failed uploads are retried and what decides the delay.
 ```
 
 A ticket id followed by a tag, like `PL-12 [route:review]`, runs on the tag's category and still logs the run on the ticket.
 
-**Neither** runs on the `build` category, so plain fan-out does not land on your expensive session model.
+**Neither** runs on the `implement` category, so plain fan-out does not land on your expensive session model.
 
 Each routed start shows in the chat as plain rows. The board's start reads `board PL-12 started: worker agent on sonnet, medium effort`, and the agent call under it reads `<description>: worker on sonnet, medium effort`.
 
@@ -90,37 +93,51 @@ Pick a mid-size model or better for it. On the smallest model, about 2 in 7 feat
 /sidequest:setup
 ```
 
-It explores the project, then offers a preset.
+It explores the project, shows the routing table in force, and asks whether to keep it or change it for this project.
 
-| Preset | What it does |
+| Choice | What it does |
 | --- | --- |
-| **Balanced** | The default table above. |
+| **Keep Sidequest's table** | Nothing is written. The project follows the default table above. |
 | **Thrifty** | Light work on haiku. Deep and top on opus. |
 | **Max quality** | Standard work on opus. Deep and top on fable. |
+| **Your own change** | A tier's model or effort, a kind's tier, or a kind of your own. |
 
-It writes `.sidequest/board.json`. You can also edit that file by hand: move a category, change a tier, or add a category of your own with a name, a tier, a role and one line of description. Deleting the file brings the default routing back. The board writes the file again, with the id counters and the prefix taken from the tickets on disk, and says so. Any settings it held are at their defaults.
+Any change writes the whole table into the board file. Once a kind, or the tier a kind runs on, differs from Sidequest's table, the table is the project's own, and the pane and the `routing` view say so. A project with its own table can go back to Sidequest's.
+
+What it writes goes into `.sidequest/board.json`. You can also edit that file by hand: move a category, change a tier, or add a category of your own with a name, a tier, a role and one line of description. Deleting the file brings the default routing back. The board writes the file again, with the id counters and the prefix taken from the tickets on disk, and says so. Any settings it held are at their defaults.
 
 Only you start setup. Claude never starts it by itself.
 
 ## Seeing what is in force
 
-The board pane shows it under **Routing**, near the bottom: each model and effort with the kinds of work it runs, and the line `Change it in the chat or with /sidequest:setup`. The lines go from light work to heavy: by model, haiku to fable, then by effort.
+The board pane shows it under **Routing**, near the bottom. A line under the label says whose table it is: `Sidequest's defaults` while the project follows Sidequest's table, or `This project's own table` once its board.json changes or adds a kind. Then each model and effort on a line of its own, and under it each kind of work it runs with the first sentence of its description. The rest of a description is for the agent that picks a kind. The lines go from light work to heavy: by model, haiku to fable, then by effort. Last comes the line `Change it in the chat or with /sidequest:setup`.
 
 ```text
-sonnet, low     explore, quick
-sonnet, medium  build
-opus, high      research, hard, debug,
-                review, outside-code
+Sidequest's defaults
+sonnet, low
+  read-code       Look up existing code.
+  small-edit      A few lines, one spot.
+sonnet, medium
+  implement       A feature or known fix.
+opus, high
+  architecture    Approach open, or risky.
+  debug           Bug, cause not known.
+  investigate     Real digging, no edits.
+  review          Check finished work.
+  ui              Interface look and feel.
+  untrusted-code  Check before it runs.
 ```
 
-A ticket nobody has worked on yet says its kind of work and the model it is routed to, like `build work routed to sonnet at medium effort`. Once an agent of its own ran it, the view says the model that agent ran on and the effort it asked for, like `hard work ran on opus, high effort asked`: `CLAUDE_CODE_EFFORT_LEVEL` can override the effort without a trace. A ticket the session built inline, started by hand, or that only had a review agent names no model.
+In a narrow pane a line that does not fit cuts its words, never the name.
+
+A ticket nobody has worked on yet says its kind of work and the model it is routed to, like `implement work routed to sonnet at medium effort`. Once an agent of its own ran it, the view says the model that agent ran on and the effort it asked for, like `architecture work ran on opus, high effort asked`: `CLAUDE_CODE_EFFORT_LEVEL` can override the effort without a trace. A ticket the session built inline, started by hand, or that only had a review agent names no model.
 
 You can also ask Claude to show the routing. It reads the board's `routing` view, which prints one line per category:
 
 ```text
-explore: scout, tier light, sonnet/low. Find and explain how existing code works.
-build: worker, tier standard, sonnet/medium. Ordinary feature or fix. The default.
-review: scout, tier deep, opus/high. Independent review of finished work.
+read-code: scout, tier light, sonnet/low. Look up existing code. Find where something lives or how it works and report it; changes nothing. A reproduction, a measurement or the web is investigate.
+implement: worker, tier standard, sonnet/medium. A feature or known fix. The approach is clear; its tests and docs are part of it. The default. An open approach, several areas or anything costly to undo is architecture.
+review: scout, tier deep, opus/high. Check finished work. An independent read against its ticket before it lands.
 ```
 
 ## When routing seems ignored

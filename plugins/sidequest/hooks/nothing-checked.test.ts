@@ -21,11 +21,11 @@ const contractAnswer = ({ checked, uncertain }: ReturnedWords): string =>
   ['- `result`: Built.', `- \`checked\`: ${checked}`, `- \`uncertain\`: ${uncertain}`, '- `needs`: nothing'].join('\n')
 
 const returnedLines = (agentId: string, words: ReturnedWords): string[] =>
-  returnLogLines({ category: 'build', ending: 'answer', durationMs: 240_000, answer: contractAnswer(words), agentId }).map(line => `${STAMP} ${line}`)
+  returnLogLines({ category: 'implement', ending: 'answer', durationMs: 240_000, answer: contractAnswer(words), agentId }).map(line => `${STAMP} ${line}`)
 
 const startedTicket = (id: string, title: string, returned: ReturnedWords): Ticket => ({
   ...newTicket(id, { title, status: 'doing', what: 'Retry them.' }, STAMP),
-  log: [`${STAMP} started worker sonnet/medium`, `${STAMP} agent ${id}-a build requested sonnet/medium resolved sonnet`, ...returnedLines(`${id}-a`, returned)],
+  log: [`${STAMP} started worker sonnet/medium`, `${STAMP} agent ${id}-a implement requested sonnet/medium resolved sonnet`, ...returnedLines(`${id}-a`, returned)],
 })
 
 const filesFor = (tickets: Ticket[]) => ({ config: DEFAULT_BOARD_CONFIG, configText: undefined, tickets, stories: [], checkedOutBranch: 'main' })
@@ -90,7 +90,7 @@ test('a finish with no check at all reads unverified with the words the board wr
 // The same agent resumed after a failed review: the board writes its new return over its first one.
 const resumedLater = (first: Ticket, words: ReturnedWords): Ticket => {
   const backInDoing = { ...first, status: 'doing', log: [...first.log, `${STAMP} note review fail: the retry never stops`, `${STAMP} moved review to doing`] }
-  const answer = { category: 'build', ending: 'answer' as const, durationMs: 60_000, answer: contractAnswer(words), agentId: `${first.id}-a` }
+  const answer = { category: 'implement', ending: 'answer' as const, durationMs: 60_000, answer: contractAnswer(words), agentId: `${first.id}-a` }
 
   return finished(withReturnRecord(backInDoing, STAMP, answer))
 }

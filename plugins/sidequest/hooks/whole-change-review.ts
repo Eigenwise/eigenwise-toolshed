@@ -10,7 +10,7 @@ export const WHOLE_CHANGE_REVIEW_NOTE = 'whole-change review:'
 // board writes this on the ticket whose finish made the review due, so it is said once per story.
 export const WHOLE_CHANGE_REVIEW_DUE = 'whole-change review due'
 
-// What follows `review skipped:` on a ticket the board left to its story's review, so the board can tell that skip from a quick ticket's.
+// What follows `review skipped:` on a ticket the board left to its story's review, so the board can tell that skip from a small-edit ticket's.
 export const REVIEWED_WITH_ITS_STORY_FINDING = 'reviewed with its story, not on its own'
 
 export const REVIEWED_WITH_THE_STORY_NOTE = `review skipped: ${REVIEWED_WITH_ITS_STORY_FINDING}`
@@ -36,16 +36,16 @@ const hadWholeChangeReviewLine = (ticket: Ticket): boolean => ticket.log.some(li
 
 const isOutsideCode = (ticket: Ticket, config: BoardConfig): boolean => config.categories[ticket.category]?.role === 'outside-code-reviewer'
 
-// An outside-code ticket is its own review, so it neither counts as a piece of the story nor costs the change its review.
+// An untrusted-code ticket is its own review, so it neither counts as a piece of the story nor costs the change its review.
 const buildTicketsOfStory = (story: string, tickets: readonly Ticket[], config: BoardConfig): Ticket[] =>
   tickets.filter(ticket => ticket.story === story && ticket.status !== 'dropped' && isBuildTicket(ticket, config) && !isOutsideCode(ticket, config))
 
 const areDueWholeChangeReview = (buildTickets: readonly Ticket[]): boolean =>
   buildTickets.length > 1 && buildTickets.every(isBackAndReviewed) && !buildTickets.some(hadWholeChangeReviewLine)
 
-// A quick ticket is skipped by its own note and an outside-code ticket is its own review.
+// A small-edit ticket is skipped by its own note and an untrusted-code ticket is its own review.
 const hasItsOwnReviewRule = (ticket: Ticket, config: BoardConfig): boolean =>
-  ticket.category === 'quick' || isOutsideCode(ticket, config) || !isBuildTicket(ticket, config)
+  ticket.category === 'small-edit' || isOutsideCode(ticket, config) || !isBuildTicket(ticket, config)
 
 const hasWholeChangeReviewNote = (ticket: Ticket): boolean => ticket.log.some(line => WHOLE_CHANGE_REVIEW_DONE_NOTE.test(line))
 

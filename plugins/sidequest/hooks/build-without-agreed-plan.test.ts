@@ -52,7 +52,7 @@ test('the yes is kept in the story file, and a stop or a new playback takes it a
 })
 
 test('research, a ready ticket and a later move to doing never carry the line', () => {
-  const research = replyTo([{ op: 'create', title: 'Measure the fold', status: 'doing', kind: 'research', category: 'research' }])
+  const research = replyTo([{ op: 'create', title: 'Measure the fold', status: 'doing', kind: 'research', category: 'investigate' }])
   const ready = replyTo([{ op: 'create', title: 'Fold the three release skills into one' }])
   const created = newTicket('SQ-1', { title: 'Fold the three release skills into one', status: 'doing' }, STAMP)
   const later = replyTo([{ op: 'note', id: 'SQ-1', text: 'read the three skills' }, { op: 'move', id: 'SQ-1', status: 'doing' }], filesOf([created]))

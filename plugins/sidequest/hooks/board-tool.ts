@@ -1,5 +1,5 @@
 import { finishNowLines, notReadYetLines, wholeReportLines } from './agent-returns'
-import { boardConfigProblems } from './board-config'
+import { boardConfigProblems, whoseRoutingTable } from './board-config'
 import { unusableFileLines, unusableFileProblem } from './board-folder'
 import type { BoardFolder } from './board-folder'
 import { closingReportText, NO_SESSION_CHANGES } from './closing-report'
@@ -277,7 +277,7 @@ const routingText = (files: BoardFiles): string => {
     return `${name}: ${category.role}, tier ${category.tier}, ${route}. ${category.description}`
   })
 
-  return withProblems(files, [...lines, `settings: ${JSON.stringify(plainSettings)}`, whereBuildsRunLine(boardForWhereBuildsRun(files)), `checks: ${checks === undefined ? 'not written down' : oneLine(checks)}`, ...beforeBuildingLines(beforeBuilding), pullRequestDiagramLine(pullRequestDiagram), planPlaceLine(files), ...sharedLines(shared)].join('\n'))
+  return withProblems(files, [`routing table: ${whoseRoutingTable(files.config)}`, ...lines, `settings: ${JSON.stringify(plainSettings)}`, whereBuildsRunLine(boardForWhereBuildsRun(files)), `checks: ${checks === undefined ? 'not written down' : oneLine(checks)}`, ...beforeBuildingLines(beforeBuilding), pullRequestDiagramLine(pullRequestDiagram), planPlaceLine(files), ...sharedLines(shared)].join('\n'))
 }
 
 const textOfAnswer = (answer: ToolAnswer): string => ('text' in answer ? answer.text : answer.refusal)

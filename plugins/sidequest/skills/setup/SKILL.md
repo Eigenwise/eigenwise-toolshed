@@ -1,12 +1,12 @@
 ---
 name: setup
-description: Set up Sidequest routing for this project. Explores first, offers a preset for which model runs each category of work, then writes .sidequest/board.json.
+description: Set up Sidequest routing for this project. Explores first, shows the routing table and asks whether to keep it or make it the project's own, then writes .sidequest/board.json.
 disable-model-invocation: true
 ---
 
 # Setup
 
-Write `.sidequest/board.json` for this project. Built-in defaults already route; this only changes them. Ask only what exploration cannot settle.
+Write `.sidequest/board.json` for this project. A project follows Sidequest's routing table unless its board file changes a kind or the tier a kind runs on, or adds a kind. Keeping the table changes nothing. Ask only what exploration cannot settle.
 
 ## 1. Explore
 
@@ -23,14 +23,14 @@ Find out, without asking:
 
 ## 2. Show what you found
 
-State every settled fact in a few lines: verify command (or none found), remote, current board file. Then the routing table from `references/routing-presets.md`. Show a committed table beside it.
+State every settled fact in a few lines: verify command (or none found), remote, current board file. Then the routing table in force, one line per kind: its name, model, effort and the first sentence of its description (the board's `routing` view lists the kinds). Say whose it is, as the first line of that view says: `Sidequest's defaults`, or `This project's own table`. A board file that only repeats Sidequest's table still follows it. Defaults and presets are in `references/routing-presets.md`. Show a committed table beside it.
 
 ## 3. Ask, in one question round
 
 Use the question tool once, with every option recommended first:
 
-1. **Routing preset.**
-   The three presets are in `references/routing-presets.md`. With a committed table read, add "Copy the repository's recommended table": first and recommended when the board file has no tiers or categories or only default models, efforts and tiers, last and not recommended when its own differ. When the board already holds exactly what the table names, say that it matches and offer nothing.
+1. **Routing.**
+   On a project that follows Sidequest's table: `Keep Sidequest's table (Recommended)` first, then the presets that change it (Thrifty, Max quality, in `references/routing-presets.md`) and changing it yourself: a tier's model or effort, a kind's tier, or a kind added with a name, a tier, scout or worker and one line whose first sentence is what the pane shows. On a project with its own table: `Keep this project's table (Recommended)` first, then the same changes, then `Go back to Sidequest's table`. A kind is a kind of work that needs another model, effort or agent role; a part of the codebase (a package, a service, the plugins) is never a kind, that work is `implement`. With a committed table read, add "Copy the repository's recommended table": first and recommended when the board file has no tiers or categories or only default models, efforts and tiers, last and not recommended when its own differ. When the board already holds exactly what the table names, say that it matches and offer nothing.
 2. **Verify command**, only when exploration found none. Offer the closest candidate, or "none for now".
 3. **Where builds run**, only when the `routing` view's `worktrees` line says not asked yet: that question in its words, A first.
 4. **Worktree settings**, only when builds run in worktrees, as a change to `.claude/settings.local.json` (unpushed commits belong to one person; the committed `.claude/settings.json` only if the team adopts it):
@@ -39,22 +39,22 @@ Use the question tool once, with every option recommended first:
 
 5. **Shared things**, only when exploration found a hint or the person brought it up. A project with no hint is not asked. Ask once: is there anything only one piece of work can use at a time, such as the running app, a database, a port or a paid service? For each, one plain line: what it is and how it picks up new code (by itself, this restart command, or I restart it).
 
-Tell the human "Other" changes a tier, moves a category or adds one (name, tier, scout or worker, one line).
+Tell the human "Other" changes a tier, moves a kind or adds one (name, tier, scout or worker, one line).
 
 ## 4. Write
 
-Write `.sidequest/board.json` in the full shape from `references/routing-presets.md`, with the chosen tiers and any edits.
+Keeping a table writes no `tiers` and no `categories`, and leaves any already in the file alone. Any change, a preset and a yes to the committed table included, writes the whole table, both keys in full in the shape from `references/routing-presets.md`, with only the tiers and kinds the change names replaced, and says in one line whose table it now is, as the first line of the `routing` view says. Going back to Sidequest's table removes those two keys from `.sidequest/board.json` and says so. Keep every other key.
 
-- On a yes to the committed table, replace each tier and category it names, whole, over the preset and the full shape too, and keep every other key, tier and category. Copy nothing else. A tier without a string `model` and `effort`, or a category without a `role`, is not copied: name it. Say what was replaced. From then on the table is theirs, with no override. Never write, commit or suggest such a file.
+- On a yes to the committed table, replace each tier and category it names, whole, in the full table, and keep every other key, tier and category. Copy nothing else. A tier without a string `model` and `effort`, or a kind without a `role`, is not copied: name it. Say what was replaced. From then on the table is theirs, with no override. Never write, commit or suggest such a file.
 - Add `.sidequest/` to `.git/info/exclude` if it is not there yet and git does not track it. The board is personal; a team shares work through its tracker.
 - On a yes to question 5, add `settings.shared`: an object of name to `{ "what": "one plain line", "refresh": "auto" | "ask" | "<restart command>" }`, for example `"app": { "what": "the running app on port 3000", "refresh": "ask" }`. Several commands: one line joined with `&&`; name in `what` everything the thing is made of (a dev server, a worker, a generated file); a start can then say what is down. No yes, no `shared` key.
 - Keep `planReviewPasses` at 1. Write the answer to question 3 as `worktrees`: false for A, true for B; with no answer, none.
 - `settings.checks` is a few lines of free text: what the checks need (an ignored file, a shared database), where they can run (the main checkout only, or a worktree too) and the command that works. Write it when the person says it or exploration shows it; no extra question. Every brief carries it.
 - `settings.beforeBuilding` names a step the project does between agreeing work and building it: `{ "label": "<the team's word for it>", "how": "<a skill of the project, or a line of instruction>", "readBack": "<optional: how to read the result back>" }`. Only when the person says the project has such a step; never a question.
-- `unrouted` is the category an untagged workflow, `general-purpose` or Sidequest agent runs on. Keep `build`. `inherit` lets those agents run on the session model.
+- `unrouted` is the category an untagged workflow, `general-purpose` or Sidequest agent runs on. Keep `implement` (a board that says `build` means the same). `inherit` lets those agents run on the session model.
 
 Worktree settings go in the chosen settings file only after a yes, merged into what is there. To undo, put back what was there, which may be a value.
 
 ## 5. Confirm
 
-One short block: the file written, the preset, any edits, where the board lives. Mention `/board` and that rerunning `/sidequest:setup` changes it. Deleting `.sidequest/board.json` undoes the routing. Never say a worktree has its dependency folders unless the symlink test worked and the setting was written.
+One short block: the file written (or that no routing was written), whether routing follows Sidequest's table or is the project's own, any edits, where the board lives. Mention `/board` and that rerunning `/sidequest:setup` changes it. Deleting `tiers` and `categories` from `.sidequest/board.json` goes back to Sidequest's table. Never say a worktree has its dependency folders unless the symlink test worked and the setting was written.

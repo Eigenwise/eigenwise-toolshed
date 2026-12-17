@@ -4,7 +4,7 @@ Read this only when the `outside-code-reviewer` came back with `pass`. On `hold`
 
 A pass means the code may run in a throwaway container with no network, no credentials and a copy of the code, removed afterwards. Never on the host, never in the person's checkout, never with their environment. The same goes for every later check of that code: a review's, a worker's, and land's verify of a branch that carries it.
 
-A change by the person, or by a colleague with earlier commits in the repository, goes to the reviewer only for the part that touches dependencies, a lockfile, build, install or test-runner machinery, CI, or a file a tool runs by itself. That part is its own `outside-code` ticket, or one reviewer call with no ticket; the change's own ticket keeps its category and its normal review. When the part passed, the change goes on as usual, its install included.
+A change by the person, or by a colleague with earlier commits in the repository, goes to the reviewer only for the part that touches dependencies, a lockfile, build, install or test-runner machinery, CI, or a file a tool runs by itself. That part is its own `untrusted-code` ticket, or one reviewer call with no ticket; the change's own ticket keeps its category and its normal review. When the part passed, the change goes on as usual, its install included.
 
 ## Steps
 

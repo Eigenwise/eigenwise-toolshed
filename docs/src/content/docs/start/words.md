@@ -37,7 +37,7 @@ Every page explains a word the first time it uses it. This page has them all in 
 | **Analysis** | The long form of what Claude found: code excerpts, a small diagram of the path the change takes, and each option. It is in the board pane under The plan. |
 | **Routing** | Picking the model for a piece of work from its category. |
 | **Route** | The model and effort one piece of work runs on. |
-| **Category** | A kind of work, like `explore`, `build` or `review`. |
+| **Category** | A kind of work, like `read-code`, `implement` or `review`. |
 | **Tier** | A model plus an effort level. Each category points at one tier. |
 | **Scout** | An agent that only reads. |
 | **Worker** | An agent that changes files and commits on its own branch. |

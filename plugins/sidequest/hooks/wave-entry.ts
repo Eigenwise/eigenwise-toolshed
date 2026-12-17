@@ -30,7 +30,7 @@ export const waveEntryFor = (ticket: EntryTicket, route: Route, call: RoutedAgen
   ...(call.model === undefined ? {} : { model: call.model }),
   ...(call.effort === undefined ? {} : { effort: call.effort }),
   worktree: call.isolation === 'worktree',
-  review: ticket.category !== 'quick' && !isOutsideCode(route) && !isReviewedWithItsStory,
+  review: ticket.category !== 'small-edit' && !isOutsideCode(route) && !isReviewedWithItsStory,
 })
 
 export const reviewRouteOf = (route: Route | undefined): ReviewRoute => ({

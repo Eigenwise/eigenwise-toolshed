@@ -98,7 +98,7 @@ const textOf = (answer: ToolCallResult): string => (typeof answer.result === 'st
 const createTicket = ($: Engine, fields: Record<string, unknown>) => $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'create', ...fields }] })
 
 const startResearchAndSpawn = async ($: Engine) => {
-  await createTicket($, { title: 'Find why uploads stall', kind: 'research', category: 'research', what: 'Why an upload on a slow link never retries.' })
+  await createTicket($, { title: 'Find why uploads stall', kind: 'research', category: 'investigate', what: 'Why an upload on a slow link never retries.' })
   await $.tool.call({ tool: 'mcp__sidequest__start', id: 'REPO-1' })
   await $.agent.spawn(spawnInput('Ticket REPO-1: Find why uploads stall'))
 }
@@ -160,7 +160,7 @@ test('the return line names the file, and says when the return is longer than th
 
   await agentReturns($, LONG_REPORT)
 
-  expect(ticketText(files)).toContain(`returned research run after 4m, longer than the log holds, the whole return is in ${RETURN_FILE}, agent agent-1`)
+  expect(ticketText(files)).toContain(`returned investigate run after 4m, longer than the log holds, the whole return is in ${RETURN_FILE}, agent agent-1`)
 })
 
 test('a short return in the contract shape is kept too, and its line does not call it longer than the log', async ($, on) => {
@@ -171,7 +171,7 @@ test('a short return in the contract shape is kept too, and its line does not ca
 
   await agentReturns($, SHORT_REPORT)
 
-  expect(ticketText(files)).toContain(`returned research run after 4m, the whole return is in ${RETURN_FILE}, agent agent-1`)
+  expect(ticketText(files)).toContain(`returned investigate run after 4m, the whole return is in ${RETURN_FILE}, agent agent-1`)
   expect(files.get(RETURN_FILE)).toBe(SHORT_REPORT)
 })
 
@@ -183,7 +183,7 @@ test('a return file that cannot be written leaves the record as it was, with no 
 
   await agentReturns($, LONG_REPORT)
 
-  expect(ticketText(files)).toContain('returned research run after 4m, agent agent-1')
+  expect(ticketText(files)).toContain('returned investigate run after 4m, agent agent-1')
   expect(ticketText(files)).toContain('needs nothing')
   expect(ticketText(files)).not.toContain('the whole return is in')
   expect(files.has(RETURN_FILE)).toBe(false)
@@ -362,12 +362,12 @@ test('only the branch\'s own work takes the tracker key from the branch name; th
   standInForEngine(on, files)
   await startSession($)
 
-  await createTicket($, { title: 'Order the open tickets', kind: 'research', category: 'research' })
-  await createTicket($, { title: 'Look at the retry code', category: 'explore' })
+  await createTicket($, { title: 'Order the open tickets', kind: 'research', category: 'investigate' })
+  await createTicket($, { title: 'Look at the retry code', category: 'read-code' })
   await createTicket($, { title: 'Retry failed uploads' })
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'PAY-41 Retry failed uploads' }] })
-  await createTicket($, { title: 'Measure the retries', kind: 'research', category: 'research', story: 'REPO-S1' })
-  await createTicket($, { title: 'OPS-7 Check the alerting', kind: 'decision', category: 'research' })
+  await createTicket($, { title: 'Measure the retries', kind: 'research', category: 'investigate', story: 'REPO-S1' })
+  await createTicket($, { title: 'OPS-7 Check the alerting', kind: 'decision', category: 'investigate' })
 
   expect(issueOf(files, 'REPO-1')).toBeUndefined()
   expect(issueOf(files, 'REPO-2')).toBeUndefined()
@@ -396,10 +396,10 @@ test('a later stop of the same agent that is not an answer never writes over its
 const STAMP = '2026-11-16T10:02Z'
 
 const boardRecordedTicket = (status: string, laterLines: string[] = []): Ticket => ({
-  ...newTicket('SQ-1', { title: 'Find why uploads stall', kind: 'research', category: 'research', status }, STAMP),
+  ...newTicket('SQ-1', { title: 'Find why uploads stall', kind: 'research', category: 'investigate', status }, STAMP),
   log: [
     `${STAMP} started scout opus/high`,
-    `${STAMP} returned research run after 4m, agent a1`,
+    `${STAMP} returned investigate run after 4m, agent a1`,
     `${STAMP} result The timer resets.`,
     `${STAMP} finished done, recorded by the board because finish was not called; returned, not read yet`,
     ...laterLines.map(line => `${STAMP} ${line}`),
@@ -453,10 +453,10 @@ test('plain all-clear words leave nothing open, and real doubts do', () => {
 
 const ticketNamingAReport = (id: string, path: string): string =>
   serializeTicket({
-    ...newTicket(id, { title: 'Find why uploads stall', kind: 'research', category: 'research', status: 'review', what: 'Why it stalls.' }, STAMP),
+    ...newTicket(id, { title: 'Find why uploads stall', kind: 'research', category: 'investigate', status: 'review', what: 'Why it stalls.' }, STAMP),
     log: [
       `${STAMP} started scout opus/high`,
-      `${STAMP} returned research run after 4m, longer than the log holds, the whole return is in ${path}, agent agent-1`,
+      `${STAMP} returned investigate run after 4m, longer than the log holds, the whole return is in ${path}, agent agent-1`,
       `${STAMP} result The timer resets.`,
     ],
   })
@@ -496,9 +496,9 @@ test('a story that names PROJ-12 does not give PROJ-1, and a research ticket pat
   await startSession($)
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'PROJ-12 Rework the timer' }] })
 
-  await createTicket($, { title: 'Measure the timer', kind: 'research', category: 'research', story: 'REPO-S1' })
-  await createTicket($, { title: 'Read the retry code', kind: 'research', category: 'research' })
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'REPO-2', kind: 'build', category: 'build' }] })
+  await createTicket($, { title: 'Measure the timer', kind: 'research', category: 'investigate', story: 'REPO-S1' })
+  await createTicket($, { title: 'Read the retry code', kind: 'research', category: 'investigate' })
+  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'REPO-2', kind: 'build', category: 'implement' }] })
 
   expect(issueOf(files, 'REPO-1')).toBeUndefined()
   expect(issueOf(files, 'REPO-2')).toBe('PROJ-1')
@@ -506,10 +506,10 @@ test('a story that names PROJ-12 does not give PROJ-1, and a research ticket pat
 
 const doneTicketNamingAReport = (id: string, finishedAt: string): string =>
   serializeTicket({
-    ...newTicket(id, { title: 'Find why uploads stall', kind: 'research', category: 'research', status: 'done', what: 'Why it stalls.' }, finishedAt),
+    ...newTicket(id, { title: 'Find why uploads stall', kind: 'research', category: 'investigate', status: 'done', what: 'Why it stalls.' }, finishedAt),
     log: [
       `${finishedAt} started scout opus/high`,
-      `${finishedAt} returned research run after 4m, longer than the log holds, the whole return is in ${RETURNS}/${id}-agent-1.md, agent agent-1`,
+      `${finishedAt} returned investigate run after 4m, longer than the log holds, the whole return is in ${RETURNS}/${id}-agent-1.md, agent agent-1`,
       `${finishedAt} result The timer resets.`,
       `${finishedAt} moved review to done`,
     ],

@@ -283,11 +283,11 @@ describe("the second reader of work the session built", () => {
   const frontDoorDirectory = join(repositoryRoot, "plugins", "sidequest", "skills", "sidequest");
 
   // tools.test.ts pins that this exact spawn runs on the mid tier and stays off the ticket.
-  it("is spawned as a scout with the build route and no ticket id first, in the front door and its routing reference", () => {
+  it("is spawned as a scout with the implement route and no ticket id first, in the front door and its routing reference", () => {
     const frontDoor = readFileSync(join(frontDoorDirectory, "SKILL.md"), "utf8");
     const routingReference = readFileSync(join(frontDoorDirectory, "references", "routing.md"), "utf8");
-    assert.match(frontDoor, /`sidequest:scout` tries to break it, its prompt starting `\[route:build\]`/);
-    assert.match(routingReference, /subagent_type: "sidequest:scout"[\s\S]*?prompt: "\[route:build\] /);
+    assert.match(frontDoor, /`sidequest:scout` tries to break it, its prompt starting `\[route:implement\]`/);
+    assert.match(routingReference, /subagent_type: "sidequest:scout"[\s\S]*?prompt: "\[route:implement\] /);
   });
 });
 

@@ -7,7 +7,7 @@ import type { BoardConfig } from './board-config'
 import { ticketsThatCameDue } from './human-answers'
 import { wasCutOffHere } from './interrupted-work'
 import { isKnownNotThePersonsTurn, missingBeforeBuilding, notStartedWords, stillWaitsOnThePersonWords, storyOf, waitsOnThePersonUnanswered } from './engineering-evidence'
-import { effortLevelOf, fallbackCategoryOf, isClaudeAlias, resolveRoute } from './routing'
+import { effortLevelOf, fallbackCategoryOf, isClaudeAlias, resolveRoute, steppedUpLogPart, steppedUpRouteOf, tierWords } from './routing'
 import type { ClaudeAlias, EffortLevel, Providers, Route } from './routing'
 import { failedWorktreeNote, fellBackLogPart, hasFailed, isMade, madeWorktreeLogPart, madeWorktreeNotice } from './linked-worktree-root'
 import type { OwnWorktree } from './linked-worktree-root'
@@ -69,7 +69,7 @@ export type AgentCall = {
   isolation?: 'worktree'
 }
 
-const START_FIELDS = ['id', 'delivery', 'alongside', 'forWave', 'nobodyHere']
+const START_FIELDS = ['id', 'delivery', 'alongside', 'forWave', 'nobodyHere', 'stepUp']
 
 const FINISH_FIELDS = ['id', 'outcome', 'result', 'checked', 'uncertain', 'needs', 'branch', 'commits', 'changedFiles'] as const
 
@@ -123,7 +123,7 @@ export const agentCallFor = (ticket: Ticket, route: Route, config: BoardConfig, 
   }
 }
 
-type StartRoute = { route: Route; categoryReason?: string }
+type StartRoute = { route: Route; categoryReason?: string; isSteppedUp?: true }
 
 const startRouteFor = (ticket: Ticket, config: BoardConfig, providers: Providers): StartRoute | undefined => {
   const own = resolveRoute(ticket.category, config, providers)
@@ -133,6 +133,29 @@ const startRouteFor = (ticket: Ticket, config: BoardConfig, providers: Providers
 
   return route && { route, categoryReason: `category "${ticket.category}" has no route on this board, so it runs as ${route.category}` }
 }
+
+const isStepUpIn = (input: JsonRecord): boolean => input.stepUp === true || input.stepUp === 'true'
+
+const heaviestTierRefusal = (ticket: Ticket, route: Route): string =>
+  `${ticket.id} was not started: no tier on this board is heavier than the one it runs on, ${tierWords(route)}, so there is nothing to step up to.`
+
+// The ticket keeps its category; only this one start runs on the next heavier tier.
+const steppedUpStart = (start: StartRoute, config: BoardConfig, providers: Providers): StartRoute | undefined => {
+  const route = steppedUpRouteOf(start.route, config, providers)
+
+  return route && { ...start, route, isSteppedUp: true }
+}
+
+const startRouteAsAsked = (ticket: Ticket, input: JsonRecord, config: BoardConfig, providers: Providers): { start: StartRoute } | { refusal: string } => {
+  const start = startRouteFor(ticket, config, providers)
+  if (!start) return { refusal: `No category on this board has a route, so ${ticket.id} has nothing to run on. Fix the tiers in .sidequest/board.json.` }
+  if (!isStepUpIn(input)) return { start }
+  const steppedUp = steppedUpStart(start, config, providers)
+
+  return steppedUp ? { start: steppedUp } : { refusal: heaviestTierRefusal(ticket, start.route) }
+}
+
+const stepUpLogPart = (start: StartRoute): string | undefined => (start.isSteppedUp ? steppedUpLogPart(start.route) : undefined)
 
 const heldWords = (held: readonly HeldThing[]): string =>
   held.map(({ thing, holder }) => `the ${thing} was held by ${holder.id}`).join(', ')
@@ -205,7 +228,17 @@ const reviewedWithItsStoryLogPart = (request: StartRequest): string | undefined 
 
 const startLogLine = (request: StartRequest, held: readonly HeldThing[]): string => {
   const { route, categoryReason } = request.start
-  const parts = [`started ${route.role} ${route.model}/${route.effort}`, route.reason, categoryReason, repeatLogPart(request.repeat), whereTheRunWorksLogPart(request.ownWorktree, request.isInItsOwnWorktree), nobodyAskedLogPart(request), reviewedWithItsStoryLogPart(request), ...alongsidePart(held)]
+  const parts = [
+    `started ${route.role} ${route.model}/${route.effort}`,
+    stepUpLogPart(request.start),
+    route.reason,
+    categoryReason,
+    repeatLogPart(request.repeat),
+    whereTheRunWorksLogPart(request.ownWorktree, request.isInItsOwnWorktree),
+    nobodyAskedLogPart(request),
+    reviewedWithItsStoryLogPart(request),
+    ...alongsidePart(held),
+  ]
   const routed = parts.filter(part => part !== undefined).join('. ')
 
   return request.delivery ? `${routed}. delivery ${JSON.stringify(oneLine(request.delivery))}` : routed
@@ -247,9 +280,12 @@ const repeatStartNote = (ticket: Ticket, repeat: RepeatStart): string => {
 const lastAgentNote = (request: StartRequest): string =>
   request.lastAgentNotBack === undefined ? '' : `Its last agent, ${request.lastAgentNotBack}, has not returned: it may be running in another session. `
 
+const stepUpNote = (ticket: Ticket, start: StartRoute): string =>
+  start.isSteppedUp ? ` This start runs one tier up, on ${tierWords(start.route)}; the ticket stays ${ticket.category}.` : ''
+
 const leadOf = (ticket: Ticket, request: StartRequest): string => {
   const categoryNote = request.start.categoryReason ? ` Its ${request.start.categoryReason}.` : ''
-  const lead = `${lastAgentNote(request)}${ticket.id} is now doing.${categoryNote}${request.ignoredNote} ${RETURN_IS_LOGGED}`
+  const lead = `${lastAgentNote(request)}${ticket.id} is now doing.${categoryNote}${stepUpNote(ticket, request.start)}${request.ignoredNote} ${RETURN_IS_LOGGED}`
 
   return request.repeat === undefined ? lead : `${repeatStartNote(ticket, request.repeat)} ${lead}`
 }
@@ -466,11 +502,11 @@ export const startTicket = (
   if (!ticket) return notOnBoard(input)
   const refusal = refusalOnTheTicket(ticket, files, facts)
   if (refusal !== undefined) return refused(refusal)
-  const start = startRouteFor(ticket, files.config, providers)
-  if (!start) return refused(`No category on this board has a route, so ${ticket.id} has nothing to run on. Fix the tiers in .sidequest/board.json.`)
+  const asked = startRouteAsAsked(ticket, input, files.config, providers)
+  if ('refusal' in asked) return refused(asked.refusal)
   const asRead = worktreesReadAt(files, facts)
 
-  return startOrAnswerHeld(ticket, asRead, stamp, startRequestOf(input, start, facts, reviewRouteOf(resolveRoute('review', files.config, providers)), ticket, files))
+  return startOrAnswerHeld(ticket, asRead, stamp, startRequestOf(input, asked.start, facts, reviewRouteOf(resolveRoute('review', files.config, providers)), ticket, files))
 }
 
 // Pure, so a start can ask before it makes anything: would this start, as the board stands, ask the host for a worktree?

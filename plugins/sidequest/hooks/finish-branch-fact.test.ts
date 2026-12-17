@@ -81,6 +81,6 @@ const startOf = (fields: Partial<Ticket>) => startTicket({ id: 'SQ-2' }, filesFo
 
 test('a refused start and a scout start do not ask for a worktree, a worker start does', () => {
   expect(startOf({ mode: 'hitl' }).madeWorktree).toBeUndefined()
-  expect(startOf({ kind: 'research', category: 'explore' }).madeWorktree).toBeUndefined()
+  expect(startOf({ kind: 'research', category: 'read-code' }).madeWorktree).toBeUndefined()
   expect(startOf({ kind: 'build' }).madeWorktree).toBe(true)
 })

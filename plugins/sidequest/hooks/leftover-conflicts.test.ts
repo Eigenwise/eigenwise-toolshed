@@ -63,7 +63,7 @@ const textOf = (answer: ToolCallResult): string => (typeof answer.result === 'st
 
 const startSession = ($: Engine) => $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
 
-const ranBy = (agentId: string): string[] => [`${STAMP} started worker sonnet/medium`, `${STAMP} agent ${agentId} build requested sonnet/medium resolved sonnet`]
+const ranBy = (agentId: string): string[] => [`${STAMP} started worker sonnet/medium`, `${STAMP} agent ${agentId} implement requested sonnet/medium resolved sonnet`]
 
 const boardOf = (tickets: readonly Ticket[]): Map<string, string> =>
   new Map([[`${ROOT}/.git/HEAD`, 'ref: refs/heads/main\n'], [`${ROOT}/.git/info/exclude`, '.claude/worktrees/\n'], [`${ROOT}/.sidequest/board.json`, JSON.stringify({ settings: { worktrees: true } })], ...tickets.map((ticket): [string, string] => [`${TICKETS}/${ticket.id}.md`, serializeTicket(ticket)])])
@@ -98,7 +98,7 @@ test('finish names an open ticket whose unmerged branch changed the same file, o
 
 test('a lockfile or an ignored file in common adds nothing, and the files are read from the return record when finish names none', async ($, on) => {
   const files = boardOf([
-    ticketOf('SQ-71', { title: 'Bump the client', status: 'doing' }, [...ranBy('a71'), `${STAMP} returned build run after 4m`, `${STAMP} changed package-lock.json, dist/client.js`]),
+    ticketOf('SQ-71', { title: 'Bump the client', status: 'doing' }, [...ranBy('a71'), `${STAMP} returned implement run after 4m`, `${STAMP} changed package-lock.json, dist/client.js`]),
     ticketOf('SQ-72', { title: 'Add a client option', status: 'doing' }, ranBy('a72')),
   ])
   const gitCalls = standInForEngine(on, files, {

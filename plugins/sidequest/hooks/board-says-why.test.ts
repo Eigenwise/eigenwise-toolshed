@@ -37,7 +37,7 @@ const ticketFrontmatter = (id: string, title: string, fields: TicketFields): str
     `status: ${fields.status ?? 'ready'}`,
     'kind: build',
     `mode: ${fields.mode ?? 'afk'}`,
-    'category: build',
+    'category: implement',
     `blockedBy: [${(fields.blockedBy ?? []).join(', ')}]`,
     `created: ${dayAgo(daysOld)}`,
     `updated: ${dayAgo(daysOld)}`,
@@ -269,7 +269,7 @@ test('on a big board the list leaves settled work out and counts it, the summary
   const summary = await view($, 'summary')
 
   expect(list).toHaveLength(25)
-  expect(list[0]).toBe('SQ-10 ready build Work item 10')
+  expect(list[0]).toBe('SQ-10 ready implement Work item 10')
   expect(list.at(-1)).toBe('and 206 done, 10 parked: list with a status to see them')
   expect(summary).toContain('Ready to start: SQ-10, SQ-20, SQ-30, SQ-40, SQ-50, SQ-60, SQ-70, SQ-80, SQ-90, SQ-100, and 14 more.')
 
@@ -283,7 +283,7 @@ test('a board of a handful of tickets lists every ticket, settled ones included'
   standInForEngine(on, boardOf([['SQ-1', 'One', { status: 'done' }], ['SQ-2', 'Two', { status: 'parked' }], ['SQ-3', 'Three']]))
   await startSession($)
 
-  expect(await view($, 'list')).toBe(['SQ-1 done build One', 'SQ-2 parked build Two', 'SQ-3 ready build Three'].join('\n'))
+  expect(await view($, 'list')).toBe(['SQ-1 done implement One', 'SQ-2 parked implement Two', 'SQ-3 ready implement Three'].join('\n'))
 })
 
 test('a stop in a session that remembers creating nothing says so and names the ready and inbox tickets created in the last day', async ($, on) => {

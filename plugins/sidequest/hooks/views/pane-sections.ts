@@ -13,8 +13,8 @@ import type { RunningAgentRow } from './running-agents'
 import { pathRows } from './path-rows'
 import { builtWords, storiesBeingBuilt } from './build-progress'
 import type { StoryBuildProgress } from './build-progress'
-import { effortAfterModel, HOW_TO_CHANGE_ROUTING, modelAndEffort, modelsAndTheirWork, ROUTING_LABEL } from './routing-section'
-import type { ModelAndItsWork } from './routing-section'
+import { effortAfterModel, HOW_TO_CHANGE_ROUTING, meaningInShort, modelsAndTheirWork, ROUTING_LABEL, whoseTable } from './routing-section'
+import type { KindShown, ModelAndItsWork } from './routing-section'
 
 // What the pane says, top to bottom, one entry per row on screen, so the drawing and the scroll cue agree on the
 // height. The order is what a person wants to know at a glance: what waits on them, what runs, what is next, what got
@@ -52,9 +52,10 @@ export type PaneLine =
   | { kind: 'older'; text: string }
   | { kind: 'older-ticket'; id: string; text: string; aside: string }
   | { kind: 'scroll-cue'; text: string }
-  // One row of the routing section: a model and effort in a column `modelWidth` wide, and work it runs. A model's
-  // work that runs past the row goes on under it, with no model.
-  | { kind: 'route'; model: string; modelWidth: number; categories: string }
+  // The routing section: a model and its effort on a line of their own, then one line under it per kind of work it
+  // runs, the name in a column `nameWidth` wide and a few words on what the kind is for, already cut to the pane.
+  | { kind: 'route-model'; text: string }
+  | { kind: 'routed-kind'; name: string; nameWidth: number; meaning: string }
   // How far a plan in flight is built: its title and `words` on one row, the bar on the row under it.
   | { kind: 'progress'; storyId: string; label: string; built: number; total: number; words: string }
 
@@ -470,45 +471,56 @@ const leftoverWorktreeBlock = (content: PaneContent): PaneLine[] =>
 
 export const RAIL = '┃ '
 
-// `widestModel` caps the model column; a model past it gets a line of its own, cut to `rowWidth`.
-type RouteColumns = { modelWidth: number; workWidth: number; widestModel: number; rowWidth: number }
+// A kind's line under its model: the rail, then this indent before its name.
+export const KIND_INDENT = '  '
 
-const routeColumnsOf = (models: readonly ModelAndItsWork[], columns: number): RouteColumns => {
-  const widestModel = Math.floor(columns / 2)
-  const fittingWidths = models.map(model => modelAndEffort(model).length + ASIDE_GAP.length).filter(width => width <= widestModel)
-  const modelWidth = Math.max(ASIDE_GAP.length, ...fittingWidths)
-  const rowWidth = columns - RAIL.length
+// The width of a kind's line before its words: the rail, the indent, the name column and the gap after it.
+const meaningStartsAt = (nameWidth: number): number => RAIL.length + KIND_INDENT.length + nameWidth + ASIDE_GAP.length
 
-  return { modelWidth, workWidth: Math.max(SHORTEST_TEXT, rowWidth - modelWidth), widestModel, rowWidth }
+const ELLIPSIS_WIDTH = 3
+
+// The words are cut before the name is, and with no room for more than the ellipsis they are left out.
+const fittedMeaning = (meaning: string, room: number): string => (room > ELLIPSIS_WIDTH ? cutToColumns(meaning, room) : '')
+
+// A name longer than the column, as one with what it runs as, widens its own line only, and is cut where the pane ends.
+const kindLine = (kind: KindShown, nameWidth: number, columns: number): PaneLine => {
+  const name = cutToColumns(kind.name, columns - RAIL.length - KIND_INDENT.length)
+  const ownWidth = Math.max(nameWidth, name.length)
+
+  return { kind: 'routed-kind', name, nameWidth: ownWidth, meaning: fittedMeaning(meaningInShort(kind.description), columns - meaningStartsAt(ownWidth)) }
 }
 
-type RouteLine = Extract<PaneLine, { kind: 'route' }>
-
-const workLines = (model: ModelAndItsWork, { modelWidth, workWidth }: RouteColumns): RouteLine[] =>
-  wrappedWords(model.categories.join(', '), workWidth).map((categories): RouteLine => ({ kind: 'route', model: '', modelWidth, categories }))
-
-// A long provider model id beside its work would push every route line past a narrow pane, so it sits above its work.
-// Only the model name is cut, so the effort always shows.
-const longModelLines = (model: ModelAndItsWork, columns: RouteColumns): PaneLine[] => {
+// A long provider model id would run past a narrow pane, so only the model name is cut and the effort always shows.
+const modelLine = (model: ModelAndItsWork, columns: number): PaneLine => {
   const effort = effortAfterModel(model.effort)
-  const shown = `${cutToColumns(model.model, columns.rowWidth - effort.length)}${effort}`
 
-  return [{ kind: 'route', model: shown, modelWidth: shown.length, categories: '' }, ...workLines(model, columns)]
+  return { kind: 'route-model', text: `${cutToColumns(model.model, columns - RAIL.length - effort.length)}${effort}` }
 }
 
-const routeLines = (model: ModelAndItsWork, columns: RouteColumns): PaneLine[] => {
-  if (modelAndEffort(model).length + ASIDE_GAP.length > columns.widestModel) return longModelLines(model, columns)
-  const [first, ...rest] = workLines(model, columns)
+const routeLines = (model: ModelAndItsWork, nameWidth: number, columns: number): PaneLine[] => [
+  modelLine(model, columns),
+  ...model.kinds.map(kind => kindLine(kind, nameWidth, columns)),
+]
 
-  return first === undefined ? [] : [{ ...first, model: modelAndEffort(model) }, ...rest]
-}
+// A kind with no route, which only a ticket names, is shown with what it runs as and is left out of the width, so one
+// such kind does not push every name's words over.
+const hasItsOwnRoute = (kind: KindShown): boolean => kind.name === kind.category
+
+const nameWidthOf = (models: readonly ModelAndItsWork[]): number =>
+  Math.max(0, ...models.flatMap(model => model.kinds.filter(hasItsOwnRoute).map(kind => kind.category.length)))
 
 const routingBlock = (content: PaneContent): PaneLine[] => {
-  const models = modelsAndTheirWork(content.routing ?? [])
+  const routing = content.routing ?? []
+  const models = modelsAndTheirWork(routing)
   if (models.length === 0) return []
-  const routeColumns = routeColumnsOf(models, content.columns)
+  const nameWidth = nameWidthOf(models)
 
-  return [label(ROUTING_LABEL, 'dim'), ...models.flatMap(model => routeLines(model, routeColumns)), ...sentenceLines(HOW_TO_CHANGE_ROUTING, content.columns, true)]
+  return [
+    label(ROUTING_LABEL, 'dim'),
+    ...sentenceLines(whoseTable(routing), content.columns, true),
+    ...models.flatMap(model => routeLines(model, nameWidth, content.columns)),
+    ...sentenceLines(HOW_TO_CHANGE_ROUTING, content.columns, true),
+  ]
 }
 
 const introBlock = (content: PaneContent): PaneLine[] =>
@@ -832,13 +844,18 @@ export const fittedRow = (row: SectionRow, room: number): { text: string; aside:
   return { text: shownText, aside: fittedAside(row.aside, room - shownText.length - ASIDE_GAP.length) }
 }
 
-type WordsLine = Exclude<PaneLine, { kind: 'gap' | 'route' | 'progress' }>
+type WordsLine = Exclude<PaneLine, { kind: 'gap' | 'route-model' | 'routed-kind' | 'progress' }>
 
 const wordsLineText = (line: WordsLine): string => (line.kind === 'row' || line.kind === 'older-ticket' ? `  ${line.text}  ${line.aside}`.trimEnd() : line.text)
 
+type RoutingLine = Extract<PaneLine, { kind: 'route-model' | 'routed-kind' }>
+
+const routingLineText = (line: RoutingLine): string =>
+  line.kind === 'route-model' ? `  ${line.text}` : `  ${KIND_INDENT}${line.name.padEnd(line.nameWidth)}${ASIDE_GAP}${line.meaning}`.trimEnd()
+
 const lineText = (line: PaneLine): string => {
   if (line.kind === 'gap') return ''
-  if (line.kind === 'route') return `  ${line.model.padEnd(line.modelWidth)}${line.categories}`
+  if (line.kind === 'route-model' || line.kind === 'routed-kind') return routingLineText(line)
   if (line.kind === 'progress') return `  ${line.label}: ${line.words}`
 
   return wordsLineText(line)

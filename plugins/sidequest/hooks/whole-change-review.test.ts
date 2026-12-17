@@ -45,7 +45,7 @@ test('the review pass of the last of two build tickets says the whole-change rev
 
 test('a review skipped by the ticket counts as its review', () => {
   const first = passed('PL-1', { story: 'PL-S1' })
-  const quick = ticketOf('PL-2', { story: 'PL-S1', status: 'review', category: 'quick' })
+  const quick = ticketOf('PL-2', { story: 'PL-S1', status: 'review', category: 'small-edit' })
 
   expect(noteOn('PL-2', 'review skipped: quick', [first, quick]).text).toContain(DUE_LINE)
 })
@@ -84,7 +84,7 @@ test('a story still building, a story of one build ticket and a ticket with no s
 
 test('lookups and dropped work do not count as build tickets of the story', () => {
   const noted = passed('PL-1', { story: 'PL-S1' })
-  const lookup = passed('PL-2', { story: 'PL-S1', category: 'explore' })
+  const lookup = passed('PL-2', { story: 'PL-S1', category: 'read-code' })
   const research = passed('PL-3', { story: 'PL-S1', kind: 'research' })
   const dropped = ticketOf('PL-4', { story: 'PL-S1', status: 'dropped' })
 
@@ -134,7 +134,7 @@ test('the last piece of such a story finishing says the one whole-change review 
 test('a ticket with no story, the only build ticket of its story and a quick ticket keep the review they had', () => {
   const loose = ticketOf('PL-3', { status: 'doing' })
   const alone = ticketOf('PL-4', { story: 'PL-S2', status: 'doing' })
-  const quick = ticketOf('PL-5', { story: 'PL-S1', status: 'doing', category: 'quick' })
+  const quick = ticketOf('PL-5', { story: 'PL-S1', status: 'doing', category: 'small-edit' })
   const other = ticketOf('PL-6', { story: 'PL-S1', status: 'doing' })
 
   expect(reviewStandingOf(finishedTicket('PL-3', [loose])).kind).toBe('none')
@@ -214,7 +214,7 @@ test('a wave entry that said no review, for a ticket whose sibling was dropped, 
 
 test('an outside-code ticket does not count as a build ticket of the story it sits in', () => {
   const change = ticketOf('PL-1', { story: 'PL-S1', status: 'doing' })
-  const outside = ticketOf('PL-2', { story: 'PL-S1', status: 'ready', category: 'outside-code' })
+  const outside = ticketOf('PL-2', { story: 'PL-S1', status: 'ready', category: 'untrusted-code' })
   const finished = finishedAnswerAndTicket('PL-1', [change, outside])
 
   expect(isReviewedWithItsStory(change, [change, outside], DEFAULT_BOARD_CONFIG)).toBe(false)

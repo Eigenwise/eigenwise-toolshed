@@ -1,5 +1,6 @@
 import type { RoutedKind } from '../../types'
-import { CLAUDE_ALIASES, EFFORT_LEVELS, effortLevelOf, lastOwnRunOf, shortModelName } from '../routing'
+import { PROJECTS_OWN_TABLE, SIDEQUESTS_TABLE } from '../board-config'
+import { effortLevelOf, lastOwnRunOf, lightestFirst, shortModelName } from '../routing'
 import type { RunOnTicket } from '../routing'
 import { lastStartStamp } from '../tickets'
 import type { Ticket } from '../tickets'
@@ -11,33 +12,39 @@ export const ROUTING_LABEL = 'Routing'
 // Fits one line of a 46-column pane.
 export const HOW_TO_CHANGE_ROUTING = 'Change it in the chat or with /sidequest:setup'
 
-export type ModelAndItsWork = { model: string; effort: string; categories: readonly string[] }
+export { PROJECTS_OWN_TABLE, SIDEQUESTS_TABLE }
+
+// A ticket that names a kind the board lacks changes nothing about whose table it is: such a kind is never marked.
+export const whoseTable = (routing: readonly RoutedKind[]): string =>
+  routing.some(kind => kind.changedByProject) ? PROJECTS_OWN_TABLE : SIDEQUESTS_TABLE
+
+// `name` carries what a kind with no route runs as, after the category.
+export type KindShown = { category: string; name: string; description: string }
+
+export type ModelAndItsWork = { model: string; effort: string; kinds: readonly KindShown[] }
 
 export const effortAfterModel = (effort: string): string => `, ${effort}`
 
 export const modelAndEffort = (kind: Pick<RoutedKind, 'model' | 'effort'>): string => `${kind.model}${effortAfterModel(kind.effort)}`
 
-// The pane wraps the work at spaces, and a category must not be split from what it runs as.
-const KEPT_TOGETHER = ' '
+const nameAsShown = (kind: RoutedKind): string => (kind.runsAs === undefined ? kind.category : `${kind.category} (runs as ${kind.runsAs})`)
 
-const categoryAsShown = (kind: RoutedKind): string =>
-  kind.runsAs === undefined ? kind.category : [kind.category, '(runs', 'as', `${kind.runsAs})`].join(KEPT_TOGETHER)
+const SENTENCE_END = /\.(?=\s|$)|:/
 
-const rankOf = (ranked: readonly string[], word: string): number => {
-  const rank = ranked.indexOf(word)
+// The pane shows a description up to and including its first full stop, or up to its first colon. The rest is for
+// the agent that picks a kind.
+export const meaningInShort = (description: string): string => {
+  const end = SENTENCE_END.exec(description)
+  if (end === null) return description.trim()
 
-  return rank === -1 ? ranked.length : rank
+  return description.slice(0, end.index + (end[0] === '.' ? 1 : 0)).trim()
 }
 
-// From light work to heavy: by model, haiku to fable, then by effort, low to max. A model no alias names comes last.
-const lightestFirst = (left: RoutedKind, right: RoutedKind): number =>
-  rankOf(CLAUDE_ALIASES, left.model) - rankOf(CLAUDE_ALIASES, right.model) || rankOf(EFFORT_LEVELS, left.effort) - rankOf(EFFORT_LEVELS, right.effort)
-
-// Eight categories on three models read in four lines at 46 columns, where one line each would take eight.
+// The sort is stable, so the kinds under one model keep the board's order.
 const withCategory = (kind: RoutedKind, earlier: ModelAndItsWork | undefined): ModelAndItsWork => ({
   model: kind.model,
   effort: kind.effort,
-  categories: [...(earlier?.categories ?? []), categoryAsShown(kind)],
+  kinds: [...(earlier?.kinds ?? []), { category: kind.category, name: nameAsShown(kind), description: kind.description }],
 })
 
 export const modelsAndTheirWork = (routing: readonly RoutedKind[]): ModelAndItsWork[] => {

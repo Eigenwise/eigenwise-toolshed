@@ -13,7 +13,7 @@ import { bandCounts, bandLine, boardCards, ticketDetail } from './board-view'
 import { clockTime } from '../session-activity'
 import { NOTHING_IS_RUNNING, YES_ON_THE_PLAN, boardPaneLines, fittedRow, moreFinishedLines, paneLinesAsText, withScrollCue } from './pane-sections'
 import type { PaneContent, PaneLine } from './pane-sections'
-import { HOW_TO_CHANGE_ROUTING } from './routing-section'
+import { HOW_TO_CHANGE_ROUTING, PROJECTS_OWN_TABLE, SIDEQUESTS_TABLE } from './routing-section'
 
 const ROOT = '/repo'
 const TICKETS = `${ROOT}/.sidequest/tickets`
@@ -76,7 +76,7 @@ const ticketFile = (id: string, title: string, status: string, log: string[] = [
     `status: ${status}`,
     'kind: build',
     'mode: afk',
-    'category: build',
+    'category: implement',
     'created: 2026-11-15',
     'updated: 2026-11-15',
     '---',
@@ -374,7 +374,7 @@ test('the band only calls a doing ticket running while an agent is alive', async
   const oneDoing = { needsYou: 0, ready: 0, doing: 1, review: 0 }
 
   const opusAgent = { model: 'claude-opus-5-5', description: 'look' }
-  const run = { category: 'build', model: 'claude-opus-5-5', effort: 'high', requestedModel: 'opus' }
+  const run = { category: 'implement', model: 'claude-opus-5-5', effort: 'high', requestedModel: 'opus' }
   const activity = { agents: {}, runs: {}, doingTickets: ['SQ-2'], returnedTickets: [], waits: {} }
   const unrelatedAgentAlive = { ...activity, agents: { 'agent-1': opusAgent }, runs: { 'agent-1': run } }
   const ownAgentAlive = { ...unrelatedAgentAlive, runs: { 'agent-1': { ...run, ticket: 'SQ-2' } } }
@@ -501,7 +501,7 @@ const storyFile = (id: string, title: string, analysis: string): string =>
   ].join('\n')
 
 const ticketOfStory = (id: string, title: string, storyId: string): string =>
-  ticketFile(id, title, 'ready').replace('category: build', `category: build\nstory: ${storyId}`)
+  ticketFile(id, title, 'ready').replace('category: implement', `category: implement\nstory: ${storyId}`)
 
 test('a story with an analysis and no ticket heads the pane, opens on its destination and analysis, and Back returns', async ($, on) => {
   const files = seededBoard()
@@ -1684,9 +1684,19 @@ test('where no pane can be drawn /board answers with the board as text', async (
       '  SQ-1 Retry failed uploads',
       '',
       'Routing',
-      '  sonnet, low     explore, quick',
-      '  sonnet, medium  build',
-      '  opus, high      research, hard, debug, review, outside-code',
+      SIDEQUESTS_TABLE,
+      '  sonnet, low',
+      '    read-code       Look up existing code.',
+      '    small-edit      A few lines, one spot.',
+      '  sonnet, medium',
+      '    implement       A feature or known fix.',
+      '  opus, high',
+      '    architecture    Approach open, or risky.',
+      '    debug           Bug, cause not known.',
+      '    investigate     Real digging, no edits.',
+      '    review          Check finished work.',
+      '    ui              Interface look and feel.',
+      '    untrusted-code  Check before it runs.',
       HOW_TO_CHANGE_ROUTING,
     ].join('\n'),
   )
@@ -1697,7 +1707,7 @@ const cardWith = (number: number, status: string, updated = '2026-11-16'): Board
   title: `Ticket ${number}`,
   status,
   kind: 'build',
-  category: 'build',
+  category: 'implement',
   updated,
 })
 
@@ -1832,28 +1842,29 @@ test('the pane shows the routing in force and a ticket view the model its catego
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 46 } })
   const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
   expect(texts).toContain('ROUTING')
-  expect(texts.slice(texts.indexOf('fable, high'), texts.indexOf('fable, high') + 2)).toEqual(['fable, high', 'review'])
+  expect(texts).toContain(PROJECTS_OWN_TABLE)
+  expect(texts.slice(texts.indexOf('fable, high'), texts.indexOf('fable, high') + 4)).toEqual(['fable, high', '┃ ', '  review', 'Review.'])
   expect(texts).toContain(HOW_TO_CHANGE_ROUTING)
 
   await ui.press({ key: 'SQ-1' })
-  expect((await ui.find({ type: 'Text', text: /routed to/ }))?.text).toBe('SQ-1, ready to start, build work routed to sonnet at medium effort, updated 2026-11-15')
+  expect((await ui.find({ type: 'Text', text: /routed to/ }))?.text).toBe('SQ-1, ready to start, implement work routed to sonnet at medium effort, updated 2026-11-15')
   await ui.unmount()
 })
 
 test('the ticket view shows what, done when and the decisions it rests on, and never the log, kind or mode', () => {
-  const fields = { title: 'Retry failed uploads', status: 'doing', kind: 'build', mode: 'afk', category: 'hard', branch: 'main', story: 'ST-1' }
+  const fields = { title: 'Retry failed uploads', status: 'doing', kind: 'build', mode: 'afk', category: 'architecture', branch: 'main', story: 'ST-1' }
   const ticket = {
     ...newTicket('SQ-203', fields, '2026-11-24T09:00Z'),
     what: 'Retry an upload three times.',
     doneWhen: '- [ ] A failed upload is retried.',
     decisions: ['D-2'],
-    log: ['2026-11-24T09:05Z started worker opus/high. delivery none', '2026-11-24T09:06Z agent ac2296 hard requested opus/high resolved claude-opus-5-5'],
+    log: ['2026-11-24T09:05Z started worker opus/high. delivery none', '2026-11-24T09:06Z agent ac2296 architecture requested opus/high resolved claude-opus-5-5'],
   }
   const story = { ...newStory('ST-1', 'Uploads', '2026-11-24T09:00Z'), decisions: '- D-1 Which queue? A: the old one.\n- D-2 How many tries? A: three.' }
 
   const detail = ticketDetail(ticket, story)
 
-  expect(detail.facts).toBe('SQ-203 on branch main, in progress, hard work started on opus, high effort asked, story ST-1, updated 2026-11-24')
+  expect(detail.facts).toBe('SQ-203 on branch main, in progress, architecture work started on opus, high effort asked, story ST-1, updated 2026-11-24')
   expect(detail.body).toBe(
     '## What\nRetry an upload three times.\n\n## Done when\n- [ ] A failed upload is retried.\n\n## Already decided\n- D-2 How many tries? A: three.',
   )
@@ -2133,7 +2144,7 @@ test('a scout started with only a route tag is listed in the pane with what it d
   await $.agent.spawn(
     spawnInput({
       subagentType: 'sidequest:scout',
-      prompt: '[route:explore] Find where uploads are retried.',
+      prompt: '[route:read-code] Find where uploads are retried.',
       description: 'Find the retry code',
     }),
   )
@@ -2214,7 +2225,7 @@ test('start, finish, a board read and a routed spawn each draw as one row', asyn
   await startSession($)
   const started = await $.tool.call({ tool: 'mcp__sidequest__start', id: 'SQ-1' })
   const finished = await $.tool.call({ tool: 'mcp__sidequest__finish', id: 'SQ-2', outcome: 'done', result: 'Traced it.' })
-  const routed = { subagent_type: 'sidequest:scout', description: 'Find the retry code', prompt: '[route:explore] Find it.' }
+  const routed = { subagent_type: 'sidequest:scout', description: 'Find the retry code', prompt: '[route:read-code] Find it.' }
   await $.agent.spawn(spawnInput({ subagentType: 'sidequest:scout', prompt: routed.prompt, description: routed.description }))
   const finishedAsBlocks = [{ type: 'text', text: finished.result }]
 
@@ -2388,7 +2399,7 @@ test('Now shows the session working on its own, a running agent, and an agent th
   expect((await textsFromNow($)).filter(text => text.startsWith('Just finished'))).toEqual([])
 })
 
-const LOOKUP_PROMPT = '[route:explore] Find where uploads are retried. Say which file holds the backoff. Then list every caller.'
+const LOOKUP_PROMPT = '[route:read-code] Find where uploads are retried. Say which file holds the backoff. Then list every caller.'
 const LOOKUP_REPORT = ['The retry lives in `upload.ts`.', '', '| file | line |', '| --- | --- |', '| upload.ts | 40 |'].join('\n')
 
 const passMainTurns = async ($: Engine, count: number): Promise<void> => {
@@ -2495,7 +2506,7 @@ test('a running row is plain words on every surface, with no progress element to
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'agent-6' }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   await startSession($)
-  await $.agent.spawn(spawnInput({ subagentType: 'Explore', prompt: '[route:explore] Look.', description: 'Look around' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'Explore', prompt: '[route:read-code] Look.', description: 'Look around' }))
 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -2715,10 +2726,10 @@ test('a ticket whose plan waits for its yes is refused by start with the reason,
   expect(await boardView($, 'now')).not.toMatch(/SQ-[45]/)
   const planning = await boardView($, 'planning')
   expect(planning.slice(planning.indexOf('open tickets:'), planning.indexOf('Proposed'))).not.toMatch(/SQ-[45]/)
-  expect(await boardView($, 'list')).toContain('SQ-4 ready build Retry in the upload (proposed, waiting for the yes on its plan)')
+  expect(await boardView($, 'list')).toContain('SQ-4 ready implement Retry in the upload (proposed, waiting for the yes on its plan)')
 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', awaitsYes: false }] })
-  expect(await boardView($, 'frontier')).toMatch(/SQ-4 ready build Retry in the upload\nSQ-5 /)
+  expect(await boardView($, 'frontier')).toMatch(/SQ-4 ready implement Retry in the upload\nSQ-5 /)
   expect(replyText(await $.tool.call({ tool: 'mcp__sidequest__start', id: 'SQ-4' }))).not.toContain('its plan still waits')
 })
 
@@ -2778,7 +2789,7 @@ test('the plan view shows the proposed tickets as blocks with Yes, build it and 
   expect(files.get(`${STORIES}/ST-1.md`)).toContain('yes, build it, said by human in the board')
 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', awaitsYes: false }] })
-  expect(await boardView($, 'frontier')).toContain('SQ-4 ready build Retry in the upload')
+  expect(await boardView($, 'frontier')).toContain('SQ-4 ready implement Retry in the upload')
   expect(await ui.find({ type: 'Text', text: 'Proposed tickets' })).toBeUndefined()
   await ui.unmount()
 })
@@ -3085,7 +3096,7 @@ test('the one call that publishes can drop a proposed ticket and correct another
   )
 
   expect(reply).not.toContain('waits for')
-  expect(await boardView($, 'frontier')).toContain('SQ-4 ready build Retry in the upload')
+  expect(await boardView($, 'frontier')).toContain('SQ-4 ready implement Retry in the upload')
   expect(files.get(`${TICKETS}/SQ-5.md`)).toContain('status: dropped')
   expect(files.get(`${TICKETS}/SQ-5.md`)).toContain('dropped on the yes: SQ-5')
   expect(files.get(`${TICKETS}/SQ-4.md`)).toContain('retried three times')

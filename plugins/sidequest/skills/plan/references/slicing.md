@@ -15,7 +15,7 @@ For every ticket:
 - `blockedBy`: only the tickets that truly gate it.
 - `kind`: `build`, `decision`, `research` or `review`.
 - `mode`: `afk` when an agent can finish it alone, `hitl` when it needs the human (a judgement, an account, a look and feel).
-- `category`: the routing category, `build` unless there is a reason.
+- `category`: the routing category, `implement` unless there is a reason. The routing view says what each kind is for; pick by the kind of work, never by the part of the code.
 - `decisions`: the `D-n` ids it implements.
 - `Done when`: a check that fails today and passes when the ticket is done, worded so a person can judge it: what the thing does for which input. A line the person worded starts `In the person's words:` and is never loosened.
 

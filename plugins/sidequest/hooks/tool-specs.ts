@@ -238,7 +238,7 @@ export const TICKET_TOOL: ToolSpec = {
             },
             category: {
               type: 'string',
-              description: 'Ticket: the category of work, which picks the model: a name from board.json categories, by default explore, research, quick, build (the default), hard, debug, review or outside-code.',
+              description: 'Ticket: the kind of work, which picks the model: a name from the routing view, by default read-code, small-edit, implement (the default), architecture, debug, investigate, review, ui or untrusted-code. The routing view says when to pick each. An earlier name (explore, research, quick, build, hard, outside-code) is stored as its current one.',
             },
             story: {
               type: 'string',
@@ -345,6 +345,11 @@ export const START_TOOL: ToolSpec = {
       forWave: {
         type: 'boolean',
         description: 'Optional. true in a wave: the answer is the wave entry and the review route as JSON lines to pass on as they are.',
+      },
+      stepUp: {
+        type: 'boolean',
+        description:
+          'Optional, a last resort. true runs this one start on the next heavier tier than its route (light, standard, deep, top): a better model or more effort, the ticket keeping its kind. Only after a run came back unfinished, or a first review, verify or ci fail, whose findings say the work was beyond its tier. With no heavier tier to step to it is not started.',
       },
     },
     required: ['id'],

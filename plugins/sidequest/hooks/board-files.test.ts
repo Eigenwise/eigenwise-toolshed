@@ -196,7 +196,7 @@ test('a copy in the tickets folder is never read as the ticket: listed once, nam
   const list = await readView($, 'list')
   const noted = await writeTickets($, [{ op: 'note', id: 'SA-5', text: 'checked' }])
 
-  expect(list.split('\n').filter(line => line.startsWith('SA-5 '))).toEqual(['SA-5 ready build Five'])
+  expect(list.split('\n').filter(line => line.startsWith('SA-5 '))).toEqual(['SA-5 ready implement Five'])
   expect(list).toContain(
     'Stray files, never read as a ticket or story and never written: .sidequest/tickets/SA-5 (1).md claims SA-5, .sidequest/tickets/SA-5.sync-conflict-20261120-101010-ABCDEFG.md claims SA-5, .sidequest/tickets/SA-5 - Copy.md claims SA-5.',
   )

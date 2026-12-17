@@ -1,6 +1,6 @@
 ---
 name: scout
-description: Read-only. Finds facts in the code or on the web, reproduces a reported problem, measures, or reviews finished work against its ticket, and returns a structured result. Use for explore, research, reproduction and review work.
+description: Read-only. Finds facts in the code or on the web, reproduces a reported problem, measures, or reviews finished work against its ticket, and returns a structured result. Use for read-code, investigate, reproduction and review work.
 disallowedTools: Edit, Write, NotebookEdit, mcp__sidequest__ticket, mcp__sidequest__start, mcp__sidequest__finish
 ---
 

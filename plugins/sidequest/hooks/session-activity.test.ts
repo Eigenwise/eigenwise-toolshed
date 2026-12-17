@@ -8,7 +8,7 @@ test('what the session is doing is said in plain words, never as a tool name', (
   expect(activityOf('Edit', { file_path: '/repo/src/http/server.mjs' })).toBe('editing server.mjs')
   expect(activityOf('Grep', { pattern: 'listActive' })).toBe('searching the code')
   expect(activityOf('Skill', { skill: 'sidequest:plan' })).toBe('loading the sidequest:plan skill')
-  expect(activityOf('Agent', { description: 'How retries work today', prompt: '[route:explore] ...' })).toBe('how retries work today')
+  expect(activityOf('Agent', { description: 'How retries work today', prompt: '[route:read-code] ...' })).toBe('how retries work today')
   expect(activityOf('mcp__issue_tracker__get_issue', { key: 'PAY-41' })).toBe('issue tracker: get issue')
   expect(activityOf('SomethingNew', {})).toBe('working')
 })

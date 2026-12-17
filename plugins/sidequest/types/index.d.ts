@@ -19,8 +19,10 @@ export type SidequestRun = {
 export type LiveAgent = { model: string; description: string; permissionMode?: string; asked?: string }
 
 // A category of work with the short name of the model it runs on now (the fallback when the tier's own cannot run)
-// and the effort its tier sets. `runsAs` names the category it runs as when its own has no route.
-export type RoutedKind = { category: string; model: string; effort: string; runsAs?: string }
+// and the effort its tier sets. `runsAs` names the category it runs as when its own has no route. `description` is
+// the board's, empty for a kind only a ticket names. `changedByProject` is true for a kind the board adds, or one of
+// Sidequest's whose model, effort, role or description the board changed.
+export type RoutedKind = { category: string; model: string; effort: string; runsAs?: string; description: string; changedByProject: boolean }
 
 // Every spawn still running, routed or not, by agent id.
 export type LiveAgents = Record<string, LiveAgent>

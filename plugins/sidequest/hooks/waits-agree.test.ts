@@ -291,7 +291,7 @@ test('a ticket with the person in progress is not counted as running work, so a 
   const cards = boardCards(tickets, DEFAULT_BOARD_CONFIG)
   const summary = summarize(tickets, new Set(['SQ-1', 'SQ-2']), NOW)
   const agentOnTheHitlTicket = { model: 'claude-opus-5-5', description: 'SQ-1 Look at SQ-1' }
-  const itsRun = { ticket: 'SQ-1', category: 'build', model: 'claude-opus-5-5', effort: 'high', requestedModel: 'opus' }
+  const itsRun = { ticket: 'SQ-1', category: 'implement', model: 'claude-opus-5-5', effort: 'high', requestedModel: 'opus' }
   const oneAgentOnTheHitlTicket = { ...noActivity, agents: { 'agent-1': agentOnTheHitlTicket }, runs: { 'agent-1': itsRun }, doingTickets: doingTicketsIn(cards) }
 
   expect(doingTicketsIn(cards)).toEqual(['SQ-2'])

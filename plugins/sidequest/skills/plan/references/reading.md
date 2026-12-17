@@ -4,7 +4,7 @@ Read in waves, each one message in the foreground: first the board, the issue wi
 
 ## Explorers are offered
 
-Larger than one ticket is work that clearly takes more than one: more than one behaviour, or more than one area of code. For that, two or three `[route:explore]` scouts are on offer for the second wave, and you decide whether to start them.
+Larger than one ticket is work that clearly takes more than one: more than one behaviour, or more than one area of code. For that, two or three `[route:read-code]` scouts are on offer for the second wave, and you decide whether to start them.
 
 They pay off when the area is large or you do not know it: each reads one side in depth (what already does something like this; the structure and the flow around it; the tests and the places meant to be extended) while you read the rest, and you start from files someone has already ranked. They do not pay off when you can read the whole area in a call or two, because then they only add a return to read.
 
