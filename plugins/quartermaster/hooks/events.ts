@@ -47,7 +47,7 @@ export type SensedEvent =
   | CorrectionEvent
   | InterruptEvent
 
-const SHELL_SEPARATOR = /&&|\|\||[|;&\n]/
+const SHELL_SEPARATOR = /(&&|\|\||[|;&\n])/
 const ENVIRONMENT_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_:-]*$/
 const LONGEST_PLAIN_WORD = 24
@@ -62,10 +62,25 @@ const QUOTED_STRING = /(["'`])(?:\\.|(?!\1).)*\1?/g
 
 export const withoutQuotedStrings = (command: string): string => command.replace(QUOTED_STRING, ' ')
 
-const firstCommandOf = (command: string): string => withoutQuotedStrings(command).split(SHELL_SEPARATOR)[0] ?? ''
+// One repeat over two alternatives that cannot start alike, so a long run of blank lines is read once: this runs inside the tool-call hook.
+const SPACE_AFTER_A_JOIN = /(&&|;|\n)(?:\s|\\\r?\n)+/g
+
+// A backslash that ends the line joins the next line to the folder change itself, so that line is no command of its own.
+const startsWithFolderChange = (command = '', separator = ''): boolean =>
+  /^\s*cd(?:\s|$)/.test(command) && !/\\\r?$/.test(command) && /^(?:&&|;|\n)$/.test(separator)
+
+// A refusal applies to the whole call. Group by the intended command, even when the call never ran.
+const firstCommandOf = (command: string): string => {
+  const parts = withoutQuotedStrings(command).replace(SPACE_AFTER_A_JOIN, '$1').split(SHELL_SEPARATOR)
+  let index = 0
+  while (startsWithFolderChange(parts[index], parts[index + 1]) && parts[index + 2]?.trim()) {
+    index += 2
+  }
+  return parts[index] ?? ''
+}
 
 /**
- * The first two plain words of the first command in a shell line. Paths, flags,
+ * The first two plain words of the first command after any leading folder changes. Paths, flags,
  * quoted strings, variable assignments and anything that looks like a token
  * are dropped, so an argument or a secret never reaches a denial, a failure, or the counts a model reads.
  */
