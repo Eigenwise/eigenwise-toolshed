@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { commandPrefix, eventLines, failureSignature, parseEventLines, projectSlug } from './events'
+import { commandPrefix, eventLines, failureSignature, parseEventLines, projectSlug, typedPrefixOf } from './events'
 import { denialEvent, toolCallEvents, typedBashCommand, typedShellEvents } from './sensing'
 
 test('a command prefix keeps the first two plain words', async () => {
@@ -103,6 +103,52 @@ test('a denial of Bash names the prefix, other tools name themselves', async () 
     target: 'git push',
   })
   expect(denialEvent('WebFetch', { url: 'https://example.com' }, 'now').target).toBe('WebFetch')
+})
+
+test('a denied cd-and-command call names the command after the cd, never the cd', async () => {
+  const targetOf = (command: string) => denialEvent('Bash', { command }, 'now').target
+
+  expect(targetOf('cd "C:/work/my repo" && git push origin main')).toBe('git push')
+  expect(targetOf("cd '/work/my repo'; npm run build")).toBe('npm run')
+  expect(targetOf('cd /work/repo && cd packages/app && node build.mjs')).toBe('node')
+  expect(targetOf('cd /work/repo\nnpm test')).toBe('npm test')
+  expect(targetOf('cd /work/repo')).toBe('cd')
+  expect(targetOf('cd /work/repo;')).toBe('cd')
+  expect(targetOf('cd /work/repo || exit 1')).toBe('cd')
+  expect(targetOf('cd-tool sync && git push')).toBe('cd-tool sync')
+  expect(targetOf('cd "a;b" && git status && npm test')).toBe('git status')
+  expect(targetOf('cd /work | cat')).toBe('cd')
+  expect(targetOf('cd /work && curl "private value"')).toBe('curl')
+})
+
+test('a denied call whose command starts on the line after the cd names that command', async () => {
+  const targetOf = (command: string) => denialEvent('Bash', { command }, 'now').target
+
+  expect(targetOf('cd /work/repo &&\n  npm test')).toBe('npm test')
+  expect(targetOf('cd /work/repo && \\\n  npm test')).toBe('npm test')
+  expect(targetOf('cd /work/repo && \\\r\n  npm test')).toBe('npm test')
+  expect(targetOf('cd /work/repo;\nnpm test')).toBe('npm test')
+  expect(targetOf('cd /work/repo\n\nnpm test')).toBe('npm test')
+  expect(targetOf('cd&&npm test')).toBe('npm test')
+  expect(targetOf('cd\nnpm test')).toBe('npm test')
+  expect(targetOf('cd /work/repo;\n')).toBe('cd')
+  expect(targetOf('cdk deploy && git push')).toBe('cdk deploy')
+  expect(targetOf('cd /work/repo \\\n  packages/app')).toBe('cd')
+  expect(targetOf('cd /work/repo \\\r\n  packages/app')).toBe('cd')
+})
+
+test('a command behind a cd gets the name it has without the cd, also when that is no name at all', async () => {
+  const targetOf = (command: string) => denialEvent('Bash', { command }, 'now').target
+
+  expect(targetOf('cd /work/repo && ./run.sh')).toBe(targetOf('./run.sh'))
+  expect(targetOf('cd /work/repo && ./run.sh')).toBe('')
+  expect(targetOf('cd /work/repo && sudo -u operator rm')).toBe(targetOf('sudo -u operator rm'))
+})
+
+test('a line typed by hand that opens with a cd is counted under the command after it', async () => {
+  const [typed] = typedShellEvents('cd packages/app && npm run build', 'now', 's1')
+
+  expect(typed === undefined ? undefined : typedPrefixOf(typed)).toBe('npm run')
 })
 
 const withNobodyToAsk = (tool: string, command: string | undefined, errorText: string) =>
