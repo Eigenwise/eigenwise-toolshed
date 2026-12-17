@@ -110,7 +110,7 @@ test('a clear ticket with its acceptance check starts at once: no question, noth
 test('a fix nobody saw fail is not dispatched, while the reproducer and unrelated work are', () => {
   const filed = writeOn(emptyBoard(), [
     FIX,
-    { op: 'create', title: 'Make the large upload fail', kind: 'research', category: 'research', what: 'Add a 12 MB photo and count.' },
+    { op: 'create', title: 'Make the large upload fail', kind: 'research', category: 'investigate', what: 'Add a 12 MB photo and count.' },
     CLEAR_FEATURE,
   ])
   const fix = startOn(filed.board, 'SQ-1')
@@ -197,7 +197,7 @@ const planWithOneOpenQuestion = (): Board => {
 
   return writeOn(story.board, [
     { ...CLEAR_FEATURE, story: 'ST-1' },
-    { op: 'create', title: 'Read how tags are stored', kind: 'research', category: 'explore', story: 'ST-1', what: 'Where tags are written and read.' },
+    { op: 'create', title: 'Read how tags are stored', kind: 'research', category: 'read-code', story: 'ST-1', what: 'Where tags are written and read.' },
     { op: 'create', title: 'Fix the footer typo', what: 'The footer says Copyright.', doneWhen: '- [ ] the footer reads Copyright' },
   ]).board
 }
@@ -260,7 +260,7 @@ test('the person can always move a ticket themselves: a press on the board is ne
 test('a ticket the person does themselves and a pass over outside code are never held: nothing is built on them', () => {
   const filed = writeOn(emptyBoard(WITH_ONE_DATABASE), [
     { op: 'create', title: 'I am running a migration by hand', mode: 'hitl', status: 'doing', uses: ['database'] },
-    { op: 'create', title: 'Read the pull request from the fork', category: 'outside-code', what: 'The diff is in fork.diff.' },
+    { op: 'create', title: 'Read the pull request from the fork', category: 'untrusted-code', what: 'The diff is in fork.diff.' },
   ])
   const freed = writeOn(filed.board, [{ op: 'move', id: 'SQ-1', status: 'done' }])
 
@@ -342,7 +342,7 @@ test('eight requests on one board: prepared work starts untouched, and only the 
     CLEAR_FEATURE,
     { ...FIX, reproduction: SEEN_FAILING },
     { ...CLEAR_FEATURE, title: 'Print tags sorted' },
-    { op: 'create', title: 'Make the duplicate fail', kind: 'research', category: 'research', what: 'Sync twice and count.' },
+    { op: 'create', title: 'Make the duplicate fail', kind: 'research', category: 'investigate', what: 'Sync twice and count.' },
     { ...CLEAR_FEATURE, title: 'Match tags', story: 'ST-1' },
     { ...FIX, title: 'A photo shows twice after a sync', reproduction: NOT_REPRODUCED },
     { ...FIX, title: 'Tags vanish after a rename' },

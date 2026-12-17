@@ -4,7 +4,7 @@ Once the rounds settle what they rest on, work out the approaches that would wor
 
 ## Designers are offered
 
-For work larger than one ticket, designers are on offer: two or three scouts started in one foreground message, each prompt starting `[route:build]`, each handed what was found, the answers so far and one aim: the smallest change that reuses the most; the cleanest structure; the pragmatic middle. Each returns one approach in the shape above and writes nothing. You decide whether to start them.
+For work larger than one ticket, designers are on offer: two or three scouts started in one foreground message, each prompt starting `[route:implement]`, each handed what was found, the answers so far and one aim: the smallest change that reuses the most; the cleanest structure; the pragmatic middle. Each returns one approach in the shape above and writes nothing. You decide whether to start them.
 
 They pay off when the approaches really differ (another place in the code, another shape, another cost), because each aim is argued fully by something that is not also weighing the others. They do not pay off when one approach is plainly right and the others would be the same with other names: work it out yourself and say why there is no choice.
 

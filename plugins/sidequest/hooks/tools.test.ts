@@ -118,7 +118,7 @@ test('the first ticket creates the board and excludes it from git', async ($, on
 
   const answer = await createTickets($, [
     { op: 'create', title: 'Retry failed uploads', what: 'Uploads retry.', doneWhen: '- [ ] retry test passes' },
-    { op: 'create', title: 'Show retry count', blockedBy: ['REPO-1'], category: 'quick' },
+    { op: 'create', title: 'Show retry count', blockedBy: ['REPO-1'], category: 'small-edit' },
     { op: 'story', title: 'Uploads', destination: 'Uploads survive.', decisions: [{ question: 'Retries?', answer: 'Three' }] },
   ])
 
@@ -319,7 +319,7 @@ test('a category with no route is written and the reply names the category it wi
 
   const answer = await createTickets($, [{ op: 'create', title: 'Odd', category: 'misc' }])
 
-  expect(textOf(answer)).toBe(`created REPO-1. ${PREFIX_NOTE} REPO-1 has category "misc", which has no route on this board, so start runs it as build.\n${EXCLUDE_NOTICE}`)
+  expect(textOf(answer)).toBe(`created REPO-1. ${PREFIX_NOTE} REPO-1 has category "misc", which has no route on this board, so start runs it as implement.\n${EXCLUDE_NOTICE}`)
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('category: misc')
 })
 
@@ -338,11 +338,11 @@ test('the board tool answers each view', async ($, on) => {
   expect(await view({ view: 'summary' })).toBe(
     '1 waiting on you, 2 ready to start, 0 in progress, 0 being checked. Ready to start: REPO-1. The waiting view writes what waits on the person in repo, ready to pass on, to answer in this chat.',
   )
-  expect(await view({ view: 'frontier' })).toBe('REPO-1 ready build First')
-  expect(await view({ view: 'list', status: 'ready' })).toBe('REPO-1 ready build First\nREPO-2 ready build Second')
+  expect(await view({ view: 'frontier' })).toBe('REPO-1 ready implement First')
+  expect(await view({ view: 'list', status: 'ready' })).toBe('REPO-1 ready implement First\nREPO-2 ready implement Second')
   expect(await view({ view: 'ticket', id: 'REPO-1' })).toContain('- 2026-11-16T10:02Z note looked at the upload code')
   expect(await view({ view: 'list', status: 'started' })).toBe(
-    'REPO-1 ready build First\nREPO-2 ready build Second\nREPO-3 needs-you build Third\nstatus "started" is not one of inbox, ready, doing, review, needs-you, done, parked, dropped, so this is every ticket.',
+    'REPO-1 ready implement First\nREPO-2 ready implement Second\nREPO-3 needs-you implement Third\nstatus "started" is not one of inbox, ready, doing, review, needs-you, done, parked, dropped, so this is every ticket.',
   )
   expect(await view({ view: 'everything', filter: 'all' })).toBe(
     '1 waiting on you, 2 ready to start, 0 in progress, 0 being checked. Ready to start: REPO-1. The waiting view writes what waits on the person in repo, ready to pass on, to answer in this chat.\nview "everything" is not one of summary, waiting, now, closing, frontier, list, ticket, routing, planning, diagram, so this is the summary.\nIgnored "filter": this tool takes view, status, id, of.',
@@ -350,10 +350,11 @@ test('the board tool answers each view', async ($, on) => {
   expect(await view({})).toContain('No view was given, so this is the summary.')
   expect(await view({ view: 'ticket', id: 'REPO-9' })).toContain('deny: No ticket or story REPO-9 on this board.')
   expect(await view({ view: 'ticket' })).toBe(
-    'REPO-1 ready build First\nREPO-2 ready build Second\nREPO-3 needs-you build Third\nNo id was given, so this is the ticket list.',
+    'REPO-1 ready implement First\nREPO-2 ready implement Second\nREPO-3 needs-you implement Third\nNo id was given, so this is the ticket list.',
   )
   expect(await view({ view: 'routing' })).toContain('review: scout, tier deep, opus/high.')
-  expect(await view({ view: 'routing' })).toContain('"unrouted":"build"')
+  expect((await view({ view: 'routing' })).split('\n')[0]).toBe("routing table: Sidequest's defaults")
+  expect(await view({ view: 'routing' })).toContain('"unrouted":"implement"')
 })
 
 test('start marks a ticket doing and returns the routed Agent call', async ($, on) => {
@@ -362,7 +363,7 @@ test('start marks a ticket doing and returns the routed Agent call', async ($, o
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'create', title: 'Retry failed uploads', what: 'Uploads retry.', doneWhen: '- [ ] retry test passes' },
-    { op: 'create', title: 'Trace upload flow', category: 'explore', kind: 'research' },
+    { op: 'create', title: 'Trace upload flow', category: 'read-code', kind: 'research' },
     { op: 'create', title: 'Pick a backoff', mode: 'hitl' },
   ])
 
@@ -387,14 +388,14 @@ test('start marks a ticket doing and returns the routed Agent call', async ($, o
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('- 2026-11-16T10:02Z started worker sonnet/medium')
 })
 
-const OWN_CODE_CATEGORIES = ['explore', 'research', 'quick', 'build', 'hard', 'debug', 'review']
+const OWN_CODE_CATEGORIES = ['read-code', 'investigate', 'small-edit', 'implement', 'architecture', 'debug', 'review', 'ui']
 
 test('a ticket about outside code starts the reviewer with no shell, and every other category keeps its brief word for word', async ($, on) => {
   const files = boardThatAnsweredWorktrees()
   standInForEngine(on, files)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
-    { op: 'create', title: 'Pull request 41 from a contributor', category: 'outside-code', kind: 'review', what: 'The diff is in pr-41.diff.' },
+    { op: 'create', title: 'Pull request 41 from a contributor', category: 'untrusted-code', kind: 'review', what: 'The diff is in pr-41.diff.' },
     ...OWN_CODE_CATEGORIES.map(category => ({ op: 'create', title: `Upload retry as ${category}`, category, what: 'Uploads retry.', doneWhen: '- [ ] retry test passes' })),
   ])
   const callFor = async (id: string) => {
@@ -410,7 +411,7 @@ test('a ticket about outside code starts the reviewer with no shell, and every o
   expect(reviewer.model).toBe('opus')
   expect(reviewer.effort).toBe('high')
   expect(reviewer.isolation).toBe(undefined)
-  expect(routing).toContain('outside-code: outside-code-reviewer, tier deep, opus/high.')
+  expect(routing).toContain('untrusted-code: outside-code-reviewer, tier deep, opus/high.')
   for (const [index, category] of OWN_CODE_CATEGORIES.entries()) {
     const id = `REPO-${index + 2}`
     const call = await callFor(id)
@@ -593,12 +594,12 @@ test('the provider file is read from the folder the writer uses: the config fold
   recordingSpawns(on, seen)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
 
-  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:hard] first', description: 'first' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:architecture] first', description: 'first' }))
   environment.CLAUDE_CONFIG_DIR = '/configured'
-  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:hard] second', description: 'second' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:architecture] second', description: 'second' }))
 
   files.delete('/configured/toolshed/providers/p.json')
-  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:hard] third', description: 'third' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:architecture] third', description: 'third' }))
 
   expect(seen).toEqual(['other-model-1', 'sonnet', 'other-model-1'])
 })
@@ -671,7 +672,7 @@ test('finish logs the result and moves the ticket by outcome and kind', async ($
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'create', title: 'Build it' },
-    { op: 'create', title: 'Research it', kind: 'research', category: 'research' },
+    { op: 'create', title: 'Research it', kind: 'research', category: 'investigate' },
     { op: 'create', title: 'Try it' },
   ])
 
@@ -765,18 +766,18 @@ test('start on a ticket whose category has no route returns an Agent call on the
   const call = JSON.parse(started.slice(started.indexOf('{'), started.lastIndexOf('}') + 1))
   await $.agent.spawn(spawnInput({ subagentType: call.subagent_type, prompt: call.prompt, description: call.description, model: call.model }))
 
-  expect(started).toContain('REPO-1 is now doing. Its category "misc" has no route on this board, so it runs as build.')
-  expect(started).toContain('Ignored "priority": this tool takes id, delivery, alongside, forWave, nobodyHere.')
+  expect(started).toContain('REPO-1 is now doing. Its category "misc" has no route on this board, so it runs as implement.')
+  expect(started).toContain('Ignored "priority": this tool takes id, delivery, alongside, forWave, nobodyHere, stepUp.')
   expect(started).toContain('The board logs what the agent returns on the ticket by itself; call finish when it returns to add what you checked')
   expect(call.subagent_type).toBe('sidequest:worker')
   expect(call.model).toBe('sonnet')
   expect(call.effort).toBe('medium')
-  expect(call.prompt.startsWith('REPO-1 [route:build] Ticket REPO-1: Tidy the docs')).toBe(true)
+  expect(call.prompt.startsWith('REPO-1 [route:implement] Ticket REPO-1: Tidy the docs')).toBe(true)
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain(
-    '- 2026-11-16T10:02Z started worker sonnet/medium. category "misc" has no route on this board, so it runs as build',
+    '- 2026-11-16T10:02Z started worker sonnet/medium. category "misc" has no route on this board, so it runs as implement',
   )
   expect(stateWrites.get('sidequest.runs')).toEqual({
-    'agent-1': { ticket: 'REPO-1', category: 'build', requestedModel: 'sonnet', model: 'sonnet', effort: 'medium', toolUseId: 'toolu_1' },
+    'agent-1': { ticket: 'REPO-1', category: 'implement', requestedModel: 'sonnet', model: 'sonnet', effort: 'medium', toolUseId: 'toolu_1' },
   })
 })
 
@@ -823,7 +824,7 @@ test('a routed agent that returns gets its result, checked and uncertain on the 
 
   expect(afterReturn).toContain(
     [
-      '- 2026-11-16T10:02Z returned build run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1',
+      '- 2026-11-16T10:02Z returned implement run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1',
       '- 2026-11-16T10:02Z result Uploads retry three times.',
       '- 2026-11-16T10:02Z checked `npm test` exit 0',
       '- 2026-11-16T10:02Z uncertain did not try a real flaky network',
@@ -839,7 +840,7 @@ test('a routed agent that returns gets its result, checked and uncertain on the 
   expect(afterFinish).toContain('status: review')
 })
 
-const returnBlocksIn = (ticketFile: string | undefined): number => (ticketFile ?? '').split(' returned build run').length - 1
+const returnBlocksIn = (ticketFile: string | undefined): number => (ticketFile ?? '').split(' returned implement run').length - 1
 
 test('an agent that stops once to wait and then returns its result has one block on the log, holding the result', async ($, on) => {
   const files = new Map<string, string>()
@@ -884,8 +885,8 @@ test('two agents of one category on one ticket each keep their own block, whoeve
   expect(returnBlocksIn(firstThenSecond)).toBe(2)
   expect(firstThenSecond).toContain('result Uploads retry three times.')
   expect(firstThenSecond).toContain('result Uploads back off.')
-  expect(firstThenSecond).toContain('returned build run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1')
-  expect(firstThenSecond).toContain('returned build run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-2.md, agent agent-2')
+  expect(firstThenSecond).toContain('returned implement run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1')
+  expect(firstThenSecond).toContain('returned implement run after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-2.md, agent agent-2')
 })
 
 test('two agents of one category keep their own block when the later spawned one returns first', async ($, on) => {
@@ -926,7 +927,7 @@ test('a return block written before blocks named their agent is never replaced, 
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await startAndSpawn($)
   const ticketPath = `${TICKETS}/REPO-1.md`
-  const unnamed = ['returned build run after 4m', 'result Old.', 'checked not recorded', 'uncertain not recorded', 'needs not recorded', 'branch not recorded', 'commits not recorded', 'changed not recorded']
+  const unnamed = ['returned implement run after 4m', 'result Old.', 'checked not recorded', 'uncertain not recorded', 'needs not recorded', 'branch not recorded', 'commits not recorded', 'changed not recorded']
   const oldBlock = unnamed.map(line => `- 2026-11-16T10:01Z ${line}`).join('\n')
   files.set(ticketPath, `${(files.get(ticketPath) ?? '').trimEnd()}\n${oldBlock}\n`)
 
@@ -969,7 +970,7 @@ test('an answer with none of the fields is kept as the result, and an interrupte
   const ticket = files.get(`${TICKETS}/REPO-1.md`) ?? ''
 
   expect(ticket).toContain(
-    '- 2026-11-16T10:02Z returned build run, interrupted after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1\n- 2026-11-16T10:02Z result I got halfway through the retry code.\n- 2026-11-16T10:02Z checked not recorded',
+    '- 2026-11-16T10:02Z returned implement run, interrupted after 4m, the whole return is in /repo/.sidequest/returns/REPO-1-agent-1.md, agent agent-1\n- 2026-11-16T10:02Z result I got halfway through the retry code.\n- 2026-11-16T10:02Z checked not recorded',
   )
   expect(ticket).toContain('status: doing')
   expect(ticket).not.toContain('finished')
@@ -1068,11 +1069,11 @@ test('the now view tells the session to end its turn while an agent runs, and to
 
 test('a return an earlier session left unrecorded is moved at session start, and a hand move to done is left alone', async ($, on) => {
   const ticketFile = (id: string, status: string, log: string[]) =>
-    ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: build', '---', '', '## Log', ...log, ''].join('\n')
-  const asked = ['- 2026-11-15T09:00Z started worker sonnet/medium', '- 2026-11-15T09:20Z returned build run after 20m', '- 2026-11-15T09:20Z needs Pick a backoff.']
+    ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: implement', '---', '', '## Log', ...log, ''].join('\n')
+  const asked = ['- 2026-11-15T09:00Z started worker sonnet/medium', '- 2026-11-15T09:20Z returned implement run after 20m', '- 2026-11-15T09:20Z needs Pick a backoff.']
   const files = new Map([
     [`${TICKETS}/REPO-1.md`, ticketFile('REPO-1', 'doing', asked)],
-    [`${TICKETS}/REPO-2.md`, ticketFile('REPO-2', 'done', ['- 2026-11-15T09:00Z started worker sonnet/medium', '- 2026-11-15T09:20Z returned build run after 20m'])],
+    [`${TICKETS}/REPO-2.md`, ticketFile('REPO-2', 'done', ['- 2026-11-15T09:00Z started worker sonnet/medium', '- 2026-11-15T09:20Z returned implement run after 20m'])],
     [`${TICKETS}/REPO-3.md`, ticketFile('REPO-3', 'doing', ['- 2026-11-15T09:00Z started worker sonnet/medium'])],
   ])
   const handMoved = files.get(`${TICKETS}/REPO-2.md`)
@@ -1096,17 +1097,17 @@ test('a spawn naming a ticket runs on the ticket category model and is recorded'
     return { model: 'claude-opus-resolved', agentId: 'agent-1' }
   })
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard', doneWhen: DONE_WHEN }])
+  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'architecture', doneWhen: DONE_WHEN }])
 
   const started = await $.agent.spawn(spawnInput({ subagentType: 'sidequest:worker', prompt: 'Ticket REPO-1: Untangle the parser', description: 'REPO-1 parser' }))
 
   expect(seenModel).toBe('opus')
   expect(started.model).toBe('claude-opus-resolved')
   expect(stateWrites.get('sidequest.runs')).toEqual({
-    'agent-1': { ticket: 'REPO-1', category: 'hard', requestedModel: 'opus', model: 'claude-opus-resolved', effort: 'high', toolUseId: 'toolu_1' },
+    'agent-1': { ticket: 'REPO-1', category: 'architecture', requestedModel: 'opus', model: 'claude-opus-resolved', effort: 'high', toolUseId: 'toolu_1' },
   })
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain(
-    '- 2026-11-16T10:02Z agent agent-1 hard requested opus/high resolved claude-opus-resolved',
+    '- 2026-11-16T10:02Z agent agent-1 architecture requested opus/high resolved claude-opus-resolved',
   )
 })
 
@@ -1126,7 +1127,7 @@ test('a route tag picks the category without a ticket', async ($, on) => {
 })
 
 // The front door spawns this reader exactly so. A board.json an older version wrote out in full keeps review on the
-// deep tier, so only the build route reaches the mid tier on every board with nothing for the person to set.
+// deep tier, so only the implement route reaches the mid tier on every board with nothing for the person to set.
 test('the second reader of work the session built runs on the mid tier and stays off its ticket', async ($, on) => {
   const files = new Map<string, string>()
   const stateWrites = standInForEngine(on, files)
@@ -1142,7 +1143,7 @@ test('the second reader of work the session built runs on the mid tier and stays
   await $.agent.spawn(
     spawnInput({
       subagentType: 'sidequest:scout',
-      prompt: '[route:build] Review the change for REPO-1, uncommitted in the main checkout (git diff). Run it and try to break it.',
+      prompt: '[route:implement] Review the change for REPO-1, uncommitted in the main checkout (git diff). Run it and try to break it.',
       description: 'Second look at REPO-1',
     }),
   )
@@ -1150,7 +1151,7 @@ test('the second reader of work the session built runs on the mid tier and stays
   expect(files.get(`${ROOT}/.sidequest/board.json`)).toContain('"review": {\n      "tier": "deep"')
   expect(seenModel).toBe('sonnet')
   expect(stateWrites.get('sidequest.runs')).toEqual({
-    'agent-1': { category: 'build', requestedModel: 'sonnet', model: 'sonnet', effort: 'medium', toolUseId: 'toolu_1' },
+    'agent-1': { category: 'implement', requestedModel: 'sonnet', model: 'sonnet', effort: 'medium', toolUseId: 'toolu_1' },
   })
   expect(files.get(`${TICKETS}/REPO-1.md`)).not.toContain('agent agent-1')
 })
@@ -1195,7 +1196,7 @@ test('a workflow agent is unrouted fan-out only when its type names no model of 
 
   await $.agent.spawn(spawnInput({ subagentType: 'workflow-subagent', prompt: 'read the parser', description: 'parser', workflow }))
   await $.agent.spawn(spawnInput({ subagentType: 'review-kit:auditor', prompt: 'audit the parser', description: 'audit', workflow }))
-  await $.agent.spawn(spawnInput({ subagentType: 'workflow-subagent', prompt: '[route:hard] redesign', description: 'x', workflow }))
+  await $.agent.spawn(spawnInput({ subagentType: 'workflow-subagent', prompt: '[route:architecture] redesign', description: 'x', workflow }))
   await endMainTurn($)
 
   expect(seen).toEqual(['sonnet', undefined, 'opus'])
@@ -1220,16 +1221,16 @@ test('a routed spawn that names a model keeps it and is still recorded, and a fo
   const seen: (string | undefined)[] = []
   recordingSpawns(on, seen)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard', doneWhen: DONE_WHEN }])
+  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'architecture', doneWhen: DONE_WHEN }])
 
-  await $.agent.spawn(spawnInput({ subagentType: 'sidequest:worker', prompt: 'REPO-1 [route:hard] fix it', description: 'fix', model: 'haiku' }))
-  await $.agent.spawn(spawnInput({ subagentType: 'fork', prompt: 'REPO-1 [route:hard] fork', description: 'fork', fork: true }))
+  await $.agent.spawn(spawnInput({ subagentType: 'sidequest:worker', prompt: 'REPO-1 [route:architecture] fix it', description: 'fix', model: 'haiku' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'fork', prompt: 'REPO-1 [route:architecture] fork', description: 'fork', fork: true }))
 
   expect(seen).toEqual(['haiku', undefined])
   expect(stateWrites.get('sidequest.runs')).toEqual({
-    'agent-1': { ticket: 'REPO-1', category: 'hard', requestedModel: 'haiku', model: 'haiku', effort: 'high', toolUseId: 'toolu_1' },
+    'agent-1': { ticket: 'REPO-1', category: 'architecture', requestedModel: 'haiku', model: 'haiku', effort: 'high', toolUseId: 'toolu_1' },
   })
-  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('agent agent-1 hard requested haiku/high resolved haiku')
+  expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('agent agent-1 architecture requested haiku/high resolved haiku')
 })
 
 test('an agent type that may name its own model keeps it, even with a ticket ref, and the run says so', async ($, on) => {
@@ -1239,20 +1240,20 @@ test('an agent type that may name its own model keeps it, even with a ticket ref
   const seen: (string | undefined)[] = []
   recordingSpawns(on, seen)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
-  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'hard', doneWhen: DONE_WHEN }])
+  await createTickets($, [{ op: 'create', title: 'Untangle the parser', category: 'architecture', doneWhen: DONE_WHEN }])
 
-  await $.agent.spawn(spawnInput({ subagentType: 'statusline-setup', prompt: 'REPO-1 [route:hard] fix it', description: 'fix' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'statusline-setup', prompt: 'REPO-1 [route:architecture] fix it', description: 'fix' }))
   await $.agent.spawn(spawnInput({ subagentType: 'review-kit:auditor', prompt: 'Ticket REPO-1: audit it', description: 'audit' }))
   await $.agent.spawn(spawnInput({ subagentType: 'review-kit:auditor', prompt: 'audit it', description: 'audit' }))
   await endMainTurn($)
 
   expect(seen).toEqual([undefined, undefined, undefined])
   expect(stateWrites.get('sidequest.runs')).toEqual({
-    'agent-1': { ticket: 'REPO-1', category: 'hard', requestedModel: 'none', model: 'fable', effort: 'own', toolUseId: 'toolu_1' },
-    'agent-2': { ticket: 'REPO-1', category: 'hard', requestedModel: 'none', model: 'fable', effort: 'own', toolUseId: 'toolu_1' },
+    'agent-1': { ticket: 'REPO-1', category: 'architecture', requestedModel: 'none', model: 'fable', effort: 'own', toolUseId: 'toolu_1' },
+    'agent-2': { ticket: 'REPO-1', category: 'architecture', requestedModel: 'none', model: 'fable', effort: 'own', toolUseId: 'toolu_1' },
   })
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain(
-    'agent agent-1 hard requested none/own resolved fable. agent type statusline-setup may name its own model, so routing left it alone',
+    'agent agent-1 architecture requested none/own resolved fable. agent type statusline-setup may name its own model, so routing left it alone',
   )
   expect(toasts).toEqual([])
 })
@@ -1264,8 +1265,8 @@ test('a user agent that reuses a built-in name keeps its own model', async ($, o
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   const userProvided = { plugin: 'user-agents', tier: 'user' as const }
 
-  await $.agent.spawn(spawnInput({ subagentType: 'Explore', prompt: '[route:explore] look', description: 'look', provider: userProvided }))
-  await $.agent.spawn(spawnInput({ subagentType: 'Explore', prompt: '[route:research] look', description: 'look' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'Explore', prompt: '[route:read-code] look', description: 'look', provider: userProvided }))
+  await $.agent.spawn(spawnInput({ subagentType: 'Explore', prompt: '[route:investigate] look', description: 'look' }))
 
   expect(seen).toEqual([undefined, 'opus'])
 })
@@ -1277,8 +1278,8 @@ test('a ticket ref in the middle of a prompt routes nothing and logs nothing', a
   recordingSpawns(on, seen)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
-    { op: 'create', title: 'Untangle the parser', category: 'hard' },
-    { op: 'create', title: 'Rename the lexer', category: 'quick' },
+    { op: 'create', title: 'Untangle the parser', category: 'architecture' },
+    { op: 'create', title: 'Rename the lexer', category: 'small-edit' },
   ])
 
   await $.agent.spawn(spawnInput({ subagentType: 'Explore', prompt: 'compare REPO-1 and REPO-2', description: 'compare REPO-1' }))
@@ -1298,7 +1299,7 @@ test('a tag-only spawn on a tier with an unknown model names the fallback in a t
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
 
   await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:debug] find why it hangs', description: 'hang' }))
-  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:hard] and why it leaks', description: 'leak' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:architecture] and why it leaks', description: 'leak' }))
   await endMainTurn($)
   await endMainTurn($)
 
@@ -1324,7 +1325,7 @@ test('a routed workflow agent runs every step at the tier effort until it ends',
     while (!(await stream.next()).done);
   }
 
-  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:hard] redesign', description: 'x', workflow }))
+  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:architecture] redesign', description: 'x', workflow }))
   await step('agent-1')
   await step('agent-9')
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', agentId: 'agent-1', reason: 'answer' })
@@ -1462,7 +1463,7 @@ test('a hand-written For you section survives a patch, and a forYou patch change
     'status: needs-you',
     'kind: decision',
     'mode: afk',
-    'category: build',
+    'category: implement',
     '---',
     '',
     '## What',
@@ -1591,9 +1592,9 @@ test('a ticket carries the branch it was created on and a tracker key, and the b
   expect(files.get(`${TICKETS}/REPO-4.md`)).not.toContain('branch:')
   expect(await view({ view: 'list', status: 'ready' })).toBe(
     [
-      'PAY-41 REPO-1 (branch bugfix/PAY-41-retry) ready build Retry failed payments',
-      'OPS-7 REPO-2 (branch bugfix/PAY-41-retry) ready build OPS-7 Rotate the keys',
-      'REPO-4 ready build Tidy the logs',
+      'PAY-41 REPO-1 (branch bugfix/PAY-41-retry) ready implement Retry failed payments',
+      'OPS-7 REPO-2 (branch bugfix/PAY-41-retry) ready implement OPS-7 Rotate the keys',
+      'REPO-4 ready implement Tidy the logs',
     ].join('\n'),
   )
   expect(await view({ view: 'waiting' })).toContain('   To answer in this chat: a letter, like A. Ticket PAY-41 REPO-3 (branch bugfix/PAY-41-retry).')
@@ -1631,7 +1632,7 @@ test('a ticket the session opened on its own says so in the ticket view and the 
   const list = textOf(await $.tool.call({ tool: 'mcp__sidequest__board', view: 'list' }))
 
   expect(ticketView.startsWith('REPO-1 (started by the session)\n---\n')).toBe(true)
-  expect(list).toBe('REPO-1 (started by the session) ready build Clean up the retry helper\nREPO-2 ready build Asked for')
+  expect(list).toBe('REPO-1 (started by the session) ready implement Clean up the retry helper\nREPO-2 ready implement Asked for')
   expect(textOf(notTaken)).toBe(
     'patched REPO-2. REPO-2: startedBy "someone" was not taken, so startedBy is left out. startedBy takes session, or leave it out when the person asked for the work.',
   )
@@ -1786,8 +1787,8 @@ test('a routed Agent call reaches the tool unchanged and its agent asks at the t
   recordingStepEfforts(on, efforts)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   const calls: AgentCallArgs[] = [
-    { prompt: '[route:hard] redesign it', description: 'redesign' },
-    { prompt: '[route:hard] redesign it', description: 'redesign', effort: 'low' },
+    { prompt: '[route:architecture] redesign it', description: 'redesign' },
+    { prompt: '[route:architecture] redesign it', description: 'redesign', effort: 'low' },
     { prompt: 'plain work', description: 'plain', subagent_type: 'Explore' },
     { prompt: 'plain work', description: 'plain' },
   ]
@@ -1808,10 +1809,10 @@ test('a routed Agent call keeps its loop effort while the environment pins one',
   recordingStepEfforts(on, efforts)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
 
-  await $.tool.call({ tool: 'Agent', prompt: '[route:hard] redesign it', description: 'redesign' })
+  await $.tool.call({ tool: 'Agent', prompt: '[route:architecture] redesign it', description: 'redesign' })
   await stepEachAgent($, { 'agent-1': 'low' })
 
-  expect(callsSeen).toEqual([{ prompt: '[route:hard] redesign it', description: 'redesign' }])
+  expect(callsSeen).toEqual([{ prompt: '[route:architecture] redesign it', description: 'redesign' }])
   expect(efforts).toEqual(['low'])
 })
 
@@ -1826,7 +1827,7 @@ test('a routed workflow agent keeps its loop effort while the environment pins o
   })
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
 
-  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:hard] redesign', description: 'x', workflow: { runId: 'wf_1', agentIndex: 1 } }))
+  await $.agent.spawn(spawnInput({ subagentType: 'general-purpose', prompt: '[route:architecture] redesign', description: 'x', workflow: { runId: 'wf_1', agentIndex: 1 } }))
   const stream = $.turn.step({ turnId: 't1', index: 0, model: 'opus', effort: 'low', messageCount: 1, agentId: 'agent-1' })
   while (!(await stream.next()).done);
 
@@ -1889,7 +1890,7 @@ test('after a compaction with a ticket in doing the next prompt carries the line
 })
 
 const lastWeeksTicket = (id: string, status: string): string =>
-  ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: build', '---', '', '## Done when', DONE_WHEN, ''].join('\n')
+  ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: implement', '---', '', '## Done when', DONE_WHEN, ''].join('\n')
 
 test('after a compaction the line counts only the tickets this session wrote or started, and never says to carry on', async ($, on) => {
   const files = new Map([
@@ -2028,7 +2029,7 @@ test('after untagged agents were rerouted the next prompt carries one line, and 
 
   expect(contexts.slice(1)).toEqual([
     [
-      "Sidequest: 1 untagged agent ran on sonnet, the build route. Start an agent's prompt with [route:<category>] to pick another.",
+      "Sidequest: 1 untagged agent ran on sonnet, the implement route. Start an agent's prompt with [route:<category>] to pick another.",
     ],
     undefined,
   ])
@@ -2242,7 +2243,7 @@ test('a ticket at needs-you with no answer of the person on it stays there on a 
 })
 
 test('a ticket moved out of needs-you after the person answered it on the board logs nothing more about whose words', async ($, on) => {
-  const answered = lastWeeksTicket('REPO-1', 'needs-you').replace('category: build\n', 'category: build\nanswerSent: A. Merge it\n')
+  const answered = lastWeeksTicket('REPO-1', 'needs-you').replace('category: implement\n', 'category: implement\nanswerSent: A. Merge it\n')
   const files = new Map([[`${TICKETS}/REPO-1.md`, answered]])
   standInForEngine(on, files)
   recordingPromptContexts(on)
@@ -2256,7 +2257,7 @@ test('a ticket moved out of needs-you after the person answered it on the board 
 })
 
 test('a ticket the person works with themselves, moved on after their answer, keeps it as taken up and is not asked again', async ($, on) => {
-  const answered = lastWeeksTicket('REPO-1', 'needs-you').replace('mode: afk\n', 'mode: hitl\n').replace('category: build\n', 'category: build\nanswerSent: A. Merge it\n')
+  const answered = lastWeeksTicket('REPO-1', 'needs-you').replace('mode: afk\n', 'mode: hitl\n').replace('category: implement\n', 'category: implement\nanswerSent: A. Merge it\n')
   const files = new Map([[`${TICKETS}/REPO-1.md`, answered]])
   standInForEngine(on, files)
   recordingPromptContexts(on)
@@ -2568,7 +2569,7 @@ test('a board with nothing shared and worktrees on gives the brief, frontier and
       `Make this Agent call as given:\n${JSON.stringify(call, null, 2)}\n` +
       `The brief is also kept in ${ROOT}/.sidequest/briefs/REPO-1.md: name that file to the reviewer and to whoever proves the story, so they read the same decisions and how checks run here.`,
   )
-  expect(frontier).toBe('REPO-2 ready build Show retry count')
+  expect(frontier).toBe('REPO-2 ready implement Show retry count')
   expect(second.startsWith('REPO-2 is now doing.')).toBe(true)
   expect(second).toContain('"isolation": "worktree"\n}\nThe brief is also kept in')
 })
@@ -2655,7 +2656,7 @@ test('a ticket that uses the stack another doing ticket holds waits behind it, a
   )
   expect(first).toContain('start only what they pick.')
   expect(frontier).toBe(
-    'REPO-2 ready build Fix the session timeout (waits for the stack, REPO-1 is using it)\nREPO-3 ready build Fix the footer typo\nREPO-4 ready build Seed the reports',
+    'REPO-2 ready implement Fix the session timeout (waits for the stack, REPO-1 is using it)\nREPO-3 ready implement Fix the footer typo\nREPO-4 ready implement Seed the reports',
   )
   expect(held.deny).toBe(
     'REPO-2 was not started: it uses the stack, and REPO-1 has it. Start it once that is done, or call start again with alongside: true to start it anyway; its log then says it started while the stack was held by REPO-1. Ready now without waiting: REPO-3, REPO-4.',
@@ -2672,8 +2673,8 @@ test('with worktrees off a second worker ticket waits for the checkout, and a sc
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await createTickets($, [
     { op: 'create', title: 'Retry failed uploads', doneWhen: DONE_WHEN },
-    { op: 'create', title: 'Show retry count', category: 'quick', doneWhen: DONE_WHEN },
-    { op: 'create', title: 'Trace upload flow', category: 'explore', kind: 'research' },
+    { op: 'create', title: 'Show retry count', category: 'small-edit', doneWhen: DONE_WHEN },
+    { op: 'create', title: 'Trace upload flow', category: 'read-code', kind: 'research' },
   ])
 
   const first = textOf(await startAnswer($, { id: 'REPO-1' }))
@@ -2682,7 +2683,7 @@ test('with worktrees off a second worker ticket waits for the checkout, and a sc
   const scout = textOf(await startAnswer($, { id: 'REPO-3' }))
 
   expect(first).toContain('REPO-1 holds the checkout for this run.')
-  expect(frontier).toBe('REPO-2 ready quick Show retry count (waits for the main project folder, REPO-1 is using it)\nREPO-3 ready explore Trace upload flow')
+  expect(frontier).toBe('REPO-2 ready small-edit Show retry count (waits for the main project folder, REPO-1 is using it)\nREPO-3 ready read-code Trace upload flow')
   expect(second.deny).toContain('REPO-2 was not started: it uses the checkout, and REPO-1 has it.')
   expect(scout.startsWith('REPO-3 is now doing.')).toBe(true)
   expect(scout).toContain('"subagent_type": "sidequest:scout"')
@@ -2830,11 +2831,11 @@ test('the brief says what leaves this machine: the tracker key when the ticket h
 
 test('a board.json from before the question stays byte for byte through reads, and the first start writes the answer its worktree builds gave', async ($, on) => {
   const ticketFile = (id: string, status: string, log: string[]) =>
-    ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: build', '---', '', '## Done when', DONE_WHEN, '', '## Log', ...log, ''].join('\n')
+    ['---', `id: ${id}`, `title: Ticket ${id}`, `status: ${status}`, 'kind: build', 'mode: afk', 'category: implement', '---', '', '## Done when', DONE_WHEN, '', '## Log', ...log, ''].join('\n')
   const fromBefore = '{\n  "prefix": "REPO",\n  "nextTicket": 3,\n  "settings": { "verify": "npm test", "unrouted": "build" },\n  "handWritten": 1\n}\n'
   const files = new Map([
     [`${ROOT}/.sidequest/board.json`, fromBefore],
-    [`${TICKETS}/REPO-1.md`, ticketFile('REPO-1', 'done', ['- 2026-11-15T09:00Z started worker sonnet/medium', '- 2026-11-15T09:20Z returned build run after 20m'])],
+    [`${TICKETS}/REPO-1.md`, ticketFile('REPO-1', 'done', ['- 2026-11-15T09:00Z started worker sonnet/medium', '- 2026-11-15T09:20Z returned implement run after 20m'])],
     [`${TICKETS}/REPO-2.md`, ticketFile('REPO-2', 'ready', [])],
   ])
   standInForEngine(on, files)
@@ -2862,7 +2863,7 @@ test('a worker named onto a ticket nobody prepared is not started, while a scout
   const workerOnIt = spawnInput({ subagentType: 'sidequest:worker', prompt: 'Ticket REPO-1: Large photos go missing', description: 'REPO-1 fix' })
 
   const unprepared = await $.agent.spawn(workerOnIt)
-  const reproducer = await $.agent.spawn(spawnInput({ subagentType: 'sidequest:scout', prompt: 'REPO-1 [route:research] Make the large upload fail and say what you saw.', description: 'REPO-1 reproduce' }))
+  const reproducer = await $.agent.spawn(spawnInput({ subagentType: 'sidequest:scout', prompt: 'REPO-1 [route:investigate] Make the large upload fail and say what you saw.', description: 'REPO-1 reproduce' }))
   await createTickets($, [{ op: 'patch', id: 'REPO-1', reproduction: 'npm test -- upload.large fails: expected 1, got 0' }])
   const prepared = await $.agent.spawn(workerOnIt)
 

@@ -111,8 +111,8 @@ test('a ticket carries its pull request through create and patch, and its handle
   expect(files.get(`${TICKETS}/REPO-2.md`)).toContain('\npullRequest: "#131"\n')
   expect(await view($, 'list')).toBe(
     [
-      'PAY-41 REPO-1 (branch main, pull request #130) ready build PAY-41 Retry failed uploads',
-      'REPO-2 (branch main, pull request #131) ready build Show the retry count',
+      'PAY-41 REPO-1 (branch main, pull request #130) ready implement PAY-41 Retry failed uploads',
+      'REPO-2 (branch main, pull request #131) ready implement Show the retry count',
     ].join('\n'),
   )
   expect((await view($, 'now')).split('\n')).toContain('- PAY-41 REPO-1 (branch main, pull request #130) PAY-41 Retry failed uploads')
@@ -241,7 +241,7 @@ test('lookups that cannot start or run out of time leave the waiting view and th
   expect(calls.some(call => call.command.startsWith('gh'))).toBe(true)
 })
 
-const LEFT_RUNNING = (agentId: string): string[] => [`${STAMP} started worker sonnet/medium`, `${STAMP} agent ${agentId} build requested sonnet/medium resolved sonnet`]
+const LEFT_RUNNING = (agentId: string): string[] => [`${STAMP} started worker sonnet/medium`, `${STAMP} agent ${agentId} implement requested sonnet/medium resolved sonnet`]
 
 test('a ticket with no tracker key and no pull request starts no process in start, finish or any view, even with a remote', async ($, on) => {
   const board = [

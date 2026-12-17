@@ -31,7 +31,7 @@ const ticketFile = (id: string, status: string, log: string[]): string =>
     `status: ${status}`,
     'kind: build',
     'mode: afk',
-    'category: build',
+    'category: implement',
     'blockedBy: []',
     'created: 2026-11-01',
     'updated: 2026-11-01',
@@ -50,7 +50,7 @@ const ticketFile = (id: string, status: string, log: string[]): string =>
 
 const ranBy = (agentId: string, branch = `worktree-agent-${agentId}`): string[] => [
   '2026-11-30T09:00Z started worker sonnet/medium',
-  `2026-11-30T09:00Z agent ${agentId} build requested sonnet/medium resolved sonnet`,
+  `2026-11-30T09:00Z agent ${agentId} implement requested sonnet/medium resolved sonnet`,
   `2026-11-30T09:20Z finished done branch ${branch} commits 1`,
 ]
 

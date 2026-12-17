@@ -70,7 +70,7 @@ test('a long log carries only the newest answers, each cut, and says what was le
 test('a route tag counts at the start, after a leading ticket ref and in the description, and not quoted in the body', () => {
   expect(routeRequestIn('[route:review] check it', '', EARLIER_BOARD_IDS)).toEqual({ category: 'review' })
   expect(routeRequestIn('SQ-12 [route:review] check it', '', EARLIER_BOARD_IDS)).toEqual({ ticket: 'SQ-12', category: 'review' })
-  expect(routeRequestIn('look around', 'a look [route:explore]', EARLIER_BOARD_IDS)).toEqual({ category: 'explore' })
+  expect(routeRequestIn('look around', 'a look [route:read-code]', EARLIER_BOARD_IDS)).toEqual({ category: 'read-code' })
   expect(routeRequestIn('Ticket SQ-12: Fix it\n\n## What\nThe tag [route:review] is read.', '', EARLIER_BOARD_IDS)).toEqual({ ticket: 'SQ-12' })
   expect(routeRequestIn('look at this [route:review]', '', EARLIER_BOARD_IDS)).toBe(undefined)
 })

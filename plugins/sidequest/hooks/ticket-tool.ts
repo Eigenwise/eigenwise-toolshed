@@ -1,4 +1,4 @@
-import { isRecord } from './board-config'
+import { currentCategoryName, isRecord } from './board-config'
 import type { BoardConfig } from './board-config'
 import { boardFilePath, unusableFileProblem } from './board-folder'
 import type { UnusableFile } from './board-folder'
@@ -148,6 +148,10 @@ const operationProblems = (operation: unknown, index: number, ids: IdsOnBoard): 
   ].map(problem => `${label} (${name}): ${problem}`)
 }
 
+// A category is stored under its current name, so a ticket filed under an earlier one is never read as unrouted.
+const withCurrentCategoryName = (patch: TicketPatch): TicketPatch =>
+  patch.category === undefined ? patch : { ...patch, category: currentCategoryName(patch.category) }
+
 export const ticketPatchFrom = (operation: JsonRecord): TicketPatch => {
   const patch: TicketPatch = {}
   for (const key of TICKET_TEXT_KEYS) {
@@ -159,7 +163,7 @@ export const ticketPatchFrom = (operation: JsonRecord): TicketPatch => {
     if (isTextList(value)) patch[key] = value
   }
 
-  return patch
+  return withCurrentCategoryName(patch)
 }
 
 const decisionFrom = (value: unknown): Decision => {

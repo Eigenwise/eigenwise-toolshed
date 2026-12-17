@@ -21,7 +21,7 @@ const ticketFile = (id: string, title: string, status: string, log: string[] = [
     `status: ${status}`,
     'kind: build',
     'mode: afk',
-    'category: build',
+    'category: implement',
     `blockedBy: [${blockedBy.join(', ')}]`,
     'created: 2026-11-01',
     'updated: 2026-11-01',
@@ -183,7 +183,7 @@ test('drop on a ticket with unmerged commits keeps the branch and names it, and 
     ].join('\n'),
   )
   expect(await view($, 'now')).not.toContain('SQ-1')
-  expect(await view($, 'list')).toBe(['SQ-1 dropped build Retry failed uploads', 'SQ-2 ready build Show retry count (blocked by dropped SQ-1)'].join('\n'))
+  expect(await view($, 'list')).toBe(['SQ-1 dropped implement Retry failed uploads', 'SQ-2 ready implement Show retry count (blocked by dropped SQ-1)'].join('\n'))
 })
 
 test('drop on a ticket that never ran starts no process and says it had nothing of its own, and a move brings it back', async ($, on) => {
@@ -195,7 +195,7 @@ test('drop on a ticket that never ran starts no process and says it had nothing 
   expect(textOf(await drop($, 'SQ-1'))).toBe('dropped SQ-1. SQ-1 had no branch or worktree of its own.')
   expect(standIn.scriptCalls).toEqual([])
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'move', id: 'SQ-1', status: 'ready' }] })
-  expect(await view($, 'frontier')).toBe('SQ-1 ready build Retry failed uploads')
+  expect(await view($, 'frontier')).toBe('SQ-1 ready implement Retry failed uploads')
 })
 
 test('setting aside an interrupted ticket says its branch and worktree are kept', async ($, on) => {
@@ -253,7 +253,7 @@ const cardTouched = (number: number, status: string, daysAgo: number): BoardCard
   title: `Ticket ${number}`,
   status,
   kind: 'build',
-  category: 'build',
+  category: 'implement',
   updated: '2026-11-01',
   lastTouched: new Date(NOW - daysAgo * DAY).toISOString().slice(0, 16).concat('Z'),
 })

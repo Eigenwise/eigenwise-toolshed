@@ -51,23 +51,83 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
     deep: { model: 'opus', effort: 'high' },
     top: { model: 'fable', effort: 'high' },
   },
+  // A description's first sentence stands alone, since the pane shows only that. The rest is for the agent that picks
+  // a kind: when to pick it, and where its edge is with the nearest kind.
   categories: {
-    explore: { tier: 'light', role: 'scout', description: 'Find and explain how existing code works.' },
-    research: { tier: 'deep', role: 'scout', description: 'Real digging: a reproduction, a measurement, or research outside the code.' },
-    quick: { tier: 'light', role: 'worker', description: 'Small change at a known location.' },
-    build: { tier: 'standard', role: 'worker', description: 'Ordinary feature or fix. The default.' },
-    hard: { tier: 'deep', role: 'worker', description: 'Design-heavy or cross-cutting change.' },
-    debug: { tier: 'deep', role: 'worker', description: 'Find the root cause of a failure, then fix it.' },
-    review: { tier: 'deep', role: 'scout', description: 'Independent review of finished work.' },
+    'read-code': {
+      tier: 'light',
+      role: 'scout',
+      description: 'Look up existing code. Find where something lives or how it works and report it; changes nothing. A reproduction, a measurement or the web is investigate.',
+    },
+    'small-edit': {
+      tier: 'light',
+      role: 'worker',
+      description: 'A few lines, one spot. The ticket names the place and nothing is left to decide. More than one place, or any choice, is implement.',
+    },
+    implement: {
+      tier: 'standard',
+      role: 'worker',
+      description: 'A feature or known fix. The approach is clear; its tests and docs are part of it. The default. An open approach, several areas or anything costly to undo is architecture.',
+    },
+    architecture: {
+      tier: 'deep',
+      role: 'worker',
+      description: 'Approach open, or risky. The approach is not settled, the change spans several areas or contracts, or it is costly to undo: stored data, deletes or migrations.',
+    },
+    debug: { tier: 'deep', role: 'worker', description: 'Bug, cause not known. Find the root cause, then fix it. A cause already seen is implement.' },
+    investigate: {
+      tier: 'deep',
+      role: 'scout',
+      description: 'Real digging, no edits. Reproduce a problem, measure, or research in the running thing or outside the code. A lookup in the code is read-code.',
+    },
+    review: { tier: 'deep', role: 'scout', description: 'Check finished work. An independent read against its ticket before it lands.' },
+    ui: {
+      tier: 'deep',
+      role: 'worker',
+      description: 'Interface look and feel. Screens, layout and wording on screen where design quality is the bar. Plain front-end logic is implement.',
+    },
     // Its own role, because only an agent type with no shell can be trusted not to run what it reads.
-    'outside-code': {
+    'untrusted-code': {
+      tier: 'deep',
+      role: 'outside-code-reviewer',
+      description: 'Check before it runs. A security pass on code from outside the team, or on a change to dependencies, build, install or CI.',
+    },
+  },
+  settings: { verify: '', planReviewPasses: 1, unrouted: 'implement' },
+}
+
+// Names kinds of work had before they were renamed. Ticket files, route tags and board files written then keep them,
+// so each is read in as its current name and no file is rewritten for the rename alone.
+const EARLIER_CATEGORY_NAMES: ReadonlyMap<string, string> = new Map<string, string>([
+  ['explore', 'read-code'],
+  ['research', 'investigate'],
+  ['quick', 'small-edit'],
+  ['build', 'implement'],
+  ['hard', 'architecture'],
+  ['outside-code', 'untrusted-code'],
+])
+
+export const currentCategoryName = (name: string): string => EARLIER_CATEGORY_NAMES.get(name) ?? name
+
+// The kinds as shipped before the rename. Most boards wrote them out, so an entry equal to one of these is read as
+// not written and the board follows the current table.
+const EARLIER_DEFAULT_CATEGORIES: ReadonlyMap<string, Category> = new Map<string, Category>([
+  ['explore', { tier: 'light', role: 'scout', description: 'Find and explain how existing code works.' }],
+  ['research', { tier: 'deep', role: 'scout', description: 'Real digging: a reproduction, a measurement, or research outside the code.' }],
+  ['quick', { tier: 'light', role: 'worker', description: 'Small change at a known location.' }],
+  ['build', { tier: 'standard', role: 'worker', description: 'Ordinary feature or fix. The default.' }],
+  ['hard', { tier: 'deep', role: 'worker', description: 'Design-heavy or cross-cutting change.' }],
+  ['debug', { tier: 'deep', role: 'worker', description: 'Find the root cause of a failure, then fix it.' }],
+  ['review', { tier: 'deep', role: 'scout', description: 'Independent review of finished work.' }],
+  [
+    'outside-code',
+    {
       tier: 'deep',
       role: 'outside-code-reviewer',
       description: 'Security pass before code runs that comes from outside the team, or touches dependencies, build, install or CI.',
     },
-  },
-  settings: { verify: '', planReviewPasses: 1, unrouted: 'build' },
-}
+  ],
+])
 
 export const TURNS_OFF_UNROUTED = 'inherit'
 
@@ -104,7 +164,7 @@ const categoryFrom = (value: unknown): Category | undefined => {
   return {
     tier: value.tier,
     role: isAgentRole(value.role) ? value.role : 'worker',
-    description: stringOr(value.description, ''),
+    description: stringOr(value.description, '').trim(),
   }
 }
 
@@ -117,6 +177,57 @@ const entriesFrom = <T>(value: unknown, read: (entry: unknown) => T | undefined)
 
   return entries
 }
+
+// A description a person left out is not a change to it. One padded with spaces is trimmed where it is read.
+const sameWords = (written: string, shipped: string): boolean => written === '' || written === shipped
+
+const isEarlierDefault = (name: string, category: Category): boolean => {
+  const earlier = EARLIER_DEFAULT_CATEGORIES.get(name)
+
+  return earlier !== undefined && earlier.tier === category.tier && earlier.role === category.role && sameWords(category.description, earlier.description)
+}
+
+// A kind Sidequest ships that a file moves to another tier without a description keeps Sidequest's words for it.
+const withSidequestsWords = ([name, category]: [string, Category]): [string, Category] => [
+  name,
+  category.description === '' ? { ...category, description: DEFAULT_BOARD_CONFIG.categories[name]?.description ?? '' } : category,
+]
+
+const isCurrentName = ([name]: [string, Category]): boolean => currentCategoryName(name) === name
+
+// A file that writes both an earlier and a current name keeps the current one, whichever comes first in it.
+const categoriesFrom = (value: unknown): Record<string, Category> => {
+  const written = Object.entries(entriesFrom(value, categoryFrom)).filter(([name, category]) => !isEarlierDefault(name, category))
+  const renamed = written.filter(entry => !isCurrentName(entry)).map(([name, category]): [string, Category] => [currentCategoryName(name), category])
+
+  return Object.fromEntries([...renamed, ...written.filter(isCurrentName)].map(withSidequestsWords))
+}
+
+const modelAndEffortOf = (config: BoardConfig, category: Category): string => {
+  const tier = config.tiers[category.tier]
+
+  return tier === undefined ? '' : `${tier.model}/${tier.effort}`
+}
+
+// The one rule for whose table a kind is on. It compares what the board file asks for, never the model a fallback
+// resolved, so a project that wrote a model nobody provides still reads as having its own table.
+export const kindFollowsSidequests = (name: string, config: BoardConfig): boolean => {
+  const sidequests = DEFAULT_BOARD_CONFIG.categories[name]
+  const onTheBoard = config.categories[name]
+  if (sidequests === undefined || onTheBoard === undefined) return false
+
+  return (
+    sidequests.role === onTheBoard.role &&
+    sidequests.description === onTheBoard.description &&
+    modelAndEffortOf(DEFAULT_BOARD_CONFIG, sidequests) === modelAndEffortOf(config, onTheBoard)
+  )
+}
+
+export const SIDEQUESTS_TABLE = "Sidequest's defaults"
+export const PROJECTS_OWN_TABLE = "This project's own table"
+
+export const whoseRoutingTable = (config: BoardConfig): string =>
+  Object.keys(config.categories).every(name => kindFollowsSidequests(name, config)) ? SIDEQUESTS_TABLE : PROJECTS_OWN_TABLE
 
 const REFRESH_BY_THE_PERSON = 'ask'
 
@@ -177,7 +288,7 @@ const settingsFrom = (value: unknown): BoardSettings => {
     verify: stringOr(settings.verify, defaults.verify),
     planReviewPasses: planReviewPassesFrom(settings, defaults.planReviewPasses),
     ...(typeof settings.worktrees === 'boolean' ? { worktrees: settings.worktrees } : {}),
-    unrouted: stringOr(settings.unrouted, defaults.unrouted),
+    unrouted: currentCategoryName(stringOr(settings.unrouted, defaults.unrouted)),
     ...sharedFrom(settings.shared),
     ...checksFrom(settings.checks),
     ...beforeBuildingSetting(settings.beforeBuilding),
@@ -197,7 +308,7 @@ export const mergeBoardConfig = (partial: unknown): BoardConfig => {
     nextTicket: counterOr(board.nextTicket, DEFAULT_BOARD_CONFIG.nextTicket),
     nextStory: counterOr(board.nextStory, DEFAULT_BOARD_CONFIG.nextStory),
     tiers: { ...DEFAULT_BOARD_CONFIG.tiers, ...entriesFrom(board.tiers, tierFrom) },
-    categories: { ...DEFAULT_BOARD_CONFIG.categories, ...entriesFrom(board.categories, categoryFrom) },
+    categories: { ...DEFAULT_BOARD_CONFIG.categories, ...categoriesFrom(board.categories) },
     settings: settingsFrom(board.settings),
   }
 }

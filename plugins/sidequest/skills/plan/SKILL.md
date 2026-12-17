@@ -11,7 +11,7 @@ Turn a request into a plan the human agreed to, then into tickets. It is a discu
 
 The board holds the conversation: from its first stop the plan is one story, and each stop is written there. The chat says only what the tool's reply hands you, which follows where the person reads plans (`references/where-plans-show.md`). A question lives in one place.
 
-You orchestrate; `sidequest:scout` agents do the legwork, one sharp brief each, the prompt starting with the route: `[route:explore]` reads the codebase, `[route:research]` anything outside it. Real digging (a reproduction, a measurement) goes on the board first as a `research` ticket. With no Agent tool, or a scout that fails or returns nothing, do its part yourself. Say in one line what is being looked at, in the project's own words, and show what it found before you use it. How you work stays out of what you say: no scout, no pass, no check of your own draft, no model name.
+You orchestrate; `sidequest:scout` agents do the legwork, one sharp brief each, the prompt starting with the route: `[route:read-code]` reads the codebase, `[route:investigate]` anything outside it. Real digging (a reproduction, a measurement) goes on the board first as a `research` ticket. With no Agent tool, or a scout that fails or returns nothing, do its part yourself. Say in one line what is being looked at, in the project's own words, and show what it found before you use it. How you work stays out of what you say: no scout, no pass, no check of your own draft, no model name.
 
 ## 0. Read first
 

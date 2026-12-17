@@ -15,7 +15,7 @@ test("work larger than one ticket may be read from several sides, offered with w
 
   assert.match(SKILL, /`references\/reading\.md`, before the first read/);
   assert.match(reading, /Larger than one ticket is work that clearly takes more than one: more than one behaviour, or more than one area of code\./);
-  assert.match(reading, /two or three `\[route:explore\]` scouts are on offer for the second wave, and you decide whether to start them/);
+  assert.match(reading, /two or three `\[route:read-code\]` scouts are on offer for the second wave, and you decide whether to start them/);
   assert.match(reading, /They pay off when the area is large or you do not know it/);
   assert.match(reading, /They do not pay off when you can read the whole area in a call or two/);
   assert.match(reading, /what already does something like this; the structure and the flow around it; the tests and the places meant to be extended/);
@@ -155,7 +155,7 @@ test("the approaches come after the rounds, patch the same story, recommended fi
 test("for work larger than one ticket the approaches come from separate designers with different aims, compared by the session", () => {
   const approaches = reference("approaches.md");
 
-  assert.match(approaches, /For work larger than one ticket, designers are on offer: two or three scouts started in one foreground message, each prompt starting `\[route:build\]`/);
+  assert.match(approaches, /For work larger than one ticket, designers are on offer: two or three scouts started in one foreground message, each prompt starting `\[route:implement\]`/);
   assert.match(approaches, /They pay off when the approaches really differ/);
   assert.match(approaches, /A mid-tier or smaller main session keeps using them for any work larger than one ticket/);
   assert.doesNotMatch(approaches, /however clear the approach already looks/);

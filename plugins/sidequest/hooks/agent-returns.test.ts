@@ -94,12 +94,12 @@ test('a finish with no outcome and no result is a run that returned nothing, so 
 test('a return is unrecorded only on a doing ticket with no finish after it, and a failed run lands in needs-you', () => {
   const doing = { ...newTicket('SQ-1', { title: 'Retry', kind: 'research' }, STAMP), status: 'doing' }
   const withLog = (log: string[]) => ({ ...doing, log: log.map(line => `${STAMP} ${line}`) })
-  const returned = withLog(['started scout opus/high', 'returned build run after 3m', 'needs nothing'])
-  const failed = withLog(['started scout opus/high', 'returned build run, on an error after 3m', 'needs nothing'])
+  const returned = withLog(['started scout opus/high', 'returned implement run after 3m', 'needs nothing'])
+  const failed = withLog(['started scout opus/high', 'returned implement run, on an error after 3m', 'needs nothing'])
 
   expect(isReturnedNotRecorded(returned)).toBe(true)
-  expect(isReturnedNotRecorded(withLog(['started scout opus/high', 'returned build run after 3m', 'finished done']))).toBe(false)
-  expect(isReturnedNotRecorded(withLog(['returned build run after 3m', 'started scout opus/high']))).toBe(false)
+  expect(isReturnedNotRecorded(withLog(['started scout opus/high', 'returned implement run after 3m', 'finished done']))).toBe(false)
+  expect(isReturnedNotRecorded(withLog(['returned implement run after 3m', 'started scout opus/high']))).toBe(false)
   expect(isReturnedNotRecorded({ ...returned, status: 'done' })).toBe(false)
   expect(recordedByBoard(returned, STAMP).ticket.status).toBe('done')
   expect(isReturnedNotRecorded(failed)).toBe(true)
@@ -110,15 +110,15 @@ test('a return is unrecorded only on a doing ticket with no finish after it, and
 
 test('an interrupted run is not a return to record: its ticket stays doing with the line that says it was cut off', () => {
   const doing = { ...newTicket('SQ-1', { title: 'Retry' }, STAMP), status: 'doing' }
-  const interrupted = { ...doing, log: ['started worker sonnet/medium', 'returned build run, interrupted after 3m', 'needs nothing'].map(line => `${STAMP} ${line}`) }
+  const interrupted = { ...doing, log: ['started worker sonnet/medium', 'returned implement run, interrupted after 3m', 'needs nothing'].map(line => `${STAMP} ${line}`) }
 
   expect(isReturnedNotRecorded(interrupted)).toBe(false)
-  expect(interrupted.log[1]).toBe(`${STAMP} returned build run, interrupted after 3m`)
+  expect(interrupted.log[1]).toBe(`${STAMP} returned implement run, interrupted after 3m`)
 })
 
 test('a needs the board could not find is read as none, and the line says so', () => {
   const doing = { ...newTicket('SQ-1', { title: 'Retry', kind: 'research' }, STAMP), status: 'doing' }
-  const proseOnly = { ...doing, log: ['started scout opus/high', 'returned build run after 3m', 'result It works.', 'needs not recorded'].map(line => `${STAMP} ${line}`) }
+  const proseOnly = { ...doing, log: ['started scout opus/high', 'returned implement run after 3m', 'result It works.', 'needs not recorded'].map(line => `${STAMP} ${line}`) }
 
   expect(recordedByBoard(proseOnly, STAMP).ticket.log.at(-1)).toBe(
     `${STAMP} finished done, recorded by the board because finish was not called; needs not recorded, read as none; returned, not read yet`,
@@ -128,12 +128,23 @@ test('a needs the board could not find is read as none, and the line says so', (
 test('the repair reads the return of the ticket own category of work, never a review run after it', () => {
   const doing = { ...newTicket('SQ-1', { title: 'Retry' }, STAMP), status: 'doing' }
   const withLog = (log: string[]) => ({ ...doing, log: log.map(line => `${STAMP} ${line}`) })
-  const worker = ['started worker sonnet/medium', 'returned build run after 9m', 'needs nothing']
+  const worker = ['started worker sonnet/medium', 'returned implement run after 9m', 'needs nothing']
   const reviewer = ['returned review run after 3m', 'needs Decide whether the retry cap is right.']
   const fallback = { ...doing, category: 'misc' }
-  const fallbackStart = 'started worker sonnet/medium. category "misc" has no route on this board, so it runs as build. delivery "main"'
+  const fallbackStart = 'started worker sonnet/medium. category "misc" has no route on this board, so it runs as implement. delivery "main"'
 
   expect(recordedByBoard(withLog([...worker, ...reviewer]), STAMP).ticket.status).toBe('review')
   expect(isReturnedNotRecorded(withLog(['started worker sonnet/medium', ...reviewer]))).toBe(false)
   expect(isReturnedNotRecorded({ ...fallback, log: [fallbackStart, ...worker.slice(1)].map(line => `${STAMP} ${line}`) })).toBe(true)
+})
+
+test('a return logged under an earlier category name is still read as the return of the ticket own work', () => {
+  const doing = { ...newTicket('SQ-1', { title: 'Retry' }, STAMP), status: 'doing' }
+  const withLog = (log: string[]) => ({ ...doing, log: log.map(line => `${STAMP} ${line}`) })
+  const loggedBeforeTheRename = withLog(['started worker sonnet/medium', 'returned build run after 9m', 'needs nothing'])
+  const fallbackStart = 'started worker sonnet/medium. category "misc" has no route on this board, so it runs as build. delivery "main"'
+
+  expect(isReturnedNotRecorded(loggedBeforeTheRename)).toBe(true)
+  expect(recordedByBoard(loggedBeforeTheRename, STAMP).ticket.status).toBe('review')
+  expect(isReturnedNotRecorded({ ...withLog([fallbackStart, 'returned build run after 9m', 'needs nothing']), category: 'misc' })).toBe(true)
 })

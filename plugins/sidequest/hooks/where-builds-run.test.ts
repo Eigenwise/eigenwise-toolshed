@@ -12,8 +12,8 @@ import { boardForWhereBuildsRun, WHERE_BUILDS_RUN_QUESTION, whereBuildsRunLine }
 
 const STAMP = '2026-12-02T10:00Z'
 
-const buildTicket = (): Ticket => newTicket('SQ-1', { title: 'Retry failed uploads', category: 'build', doneWhen: '- [ ] retry test passes' }, STAMP)
-const exploreTicket = (): Ticket => newTicket('SQ-2', { title: 'Find the upload code', category: 'explore' }, STAMP)
+const buildTicket = (): Ticket => newTicket('SQ-1', { title: 'Retry failed uploads', category: 'implement', doneWhen: '- [ ] retry test passes' }, STAMP)
+const exploreTicket = (): Ticket => newTicket('SQ-2', { title: 'Find the upload code', category: 'read-code' }, STAMP)
 
 const boardWith = (settings: Record<string, unknown> | undefined, tickets: Ticket[] = [buildTicket()]): BoardFiles => ({
   config: mergeBoardConfig(settings === undefined ? {} : { settings }),
@@ -92,7 +92,7 @@ const RAN_IN_A_WORKTREE_BEFORE = `${STAMP} started worker sonnet/medium`
 const RAN_HERE_UNASKED = `${STAMP} started worker sonnet/medium. in this checkout, where builds run not asked yet`
 
 const ticketThat = (id: string, status: string, log: string[], fields: Partial<Ticket> = {}): Ticket => ({
-  ...newTicket(id, { title: `Ticket ${id}`, category: 'build' }, STAMP),
+  ...newTicket(id, { title: `Ticket ${id}`, category: 'implement' }, STAMP),
   status,
   log,
   ...fields,

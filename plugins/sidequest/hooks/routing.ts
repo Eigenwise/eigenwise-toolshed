@@ -1,4 +1,4 @@
-import { isRecord, TURNS_OFF_UNROUTED } from './board-config'
+import { currentCategoryName, isRecord, kindFollowsSidequests, TURNS_OFF_UNROUTED } from './board-config'
 import type { BoardIds } from './board-ids'
 import type { RoutedKind, SidequestRun } from '../types'
 import type { AgentRole, BoardConfig, BoardSettings, Tier } from './board-config'
@@ -42,8 +42,9 @@ const TAG_AT_START = /^\s*\[route:([a-z][a-z0-9-]*)\]/
 // as when a ticket's What quotes `[route:review]`. The description is short and the caller's own, so a tag in it counts.
 export const routeTagIn = (prompt: string, description: string, ids: BoardIds): string | undefined => {
   const afterRef = prompt.replace(leadingTicketRefOn(ids), '')
+  const tag = TAG_AT_START.exec(prompt)?.[1] ?? TAG_AT_START.exec(afterRef)?.[1] ?? ROUTE_TAG.exec(description)?.[1]
 
-  return TAG_AT_START.exec(prompt)?.[1] ?? TAG_AT_START.exec(afterRef)?.[1] ?? ROUTE_TAG.exec(description)?.[1]
+  return tag === undefined ? undefined : currentCategoryName(tag)
 }
 
 export const routeRequestIn = (prompt: string, description: string, ids: BoardIds): RouteRequest | undefined => {
@@ -94,42 +95,147 @@ const modelForTier = (tierName: string, tier: Tier, providers: Providers): Pick<
   return { model: fallback.model, reason: unknownModelReason(tierName, tier, fallback) }
 }
 
+const routeOnTier = (category: string, role: AgentRole, tierName: string, tier: Tier, providers: Providers): Route => ({
+  category,
+  tier: tierName,
+  role,
+  requestedModel: tier.model,
+  effort: tier.effort,
+  ...modelForTier(tierName, tier, providers),
+})
+
 export const resolveRoute = (category: string, config: BoardConfig, providers: Providers): Route | undefined => {
   const definition = config.categories[category]
   const tier = definition ? config.tiers[definition.tier] : undefined
   if (!definition || !tier) return undefined
 
-  return {
-    category,
-    tier: definition.tier,
-    role: definition.role,
-    requestedModel: tier.model,
-    effort: tier.effort,
-    ...modelForTier(definition.tier, tier, providers),
-  }
+  return routeOnTier(category, definition.role, definition.tier, tier, providers)
 }
 
-const kindOfRoute = (category: string, route: Route): RoutedKind => ({ category, model: shortModelName(route.model), effort: route.effort })
+export type ModelAndEffort = { model: string; effort: string }
+
+const rankOf = (ranked: readonly string[], word: string): number => {
+  const rank = ranked.indexOf(word)
+
+  return rank === -1 ? ranked.length : rank
+}
+
+// From light work to heavy: by model, haiku to fable, then by effort, low to max. A model no alias names comes last.
+export const lightestFirst = (left: ModelAndEffort, right: ModelAndEffort): number =>
+  rankOf(CLAUDE_ALIASES, shortModelName(left.model)) - rankOf(CLAUDE_ALIASES, shortModelName(right.model)) ||
+  rankOf(EFFORT_LEVELS, left.effort) - rankOf(EFFORT_LEVELS, right.effort)
+
+export type NamedTier = { name: string; tier: Tier }
+
+const hasMoreEffort = (tier: Tier, than: Tier): boolean => {
+  const rank = EFFORT_LEVELS.findIndex(level => level === tier.effort)
+  const thanRank = EFFORT_LEVELS.findIndex(level => level === than.effort)
+
+  return thanRank !== -1 && rank > thanRank
+}
+
+const aliasRankOf = (model: string): number => CLAUDE_ALIASES.findIndex(alias => alias === model)
+
+// Only what can be compared counts: the same model with more effort, or a heavier Claude alias. A provider's model
+// says nothing about how it stands to another, so a tier on one is heavier only than its own model at less effort.
+export const isHeavierTier = (tier: Tier, than: Tier): boolean => {
+  if (tier.model === than.model) return hasMoreEffort(tier, than)
+  const rank = aliasRankOf(tier.model)
+  const thanRank = aliasRankOf(than.model)
+
+  return rank !== -1 && thanRank !== -1 && rank > thanRank
+}
+
+// Tiers are compared by the model they are configured with, before any fallback. The tiers heavier than the current
+// one all share its model or all name aliases, so lightestFirst orders them. The sort is stable, so of two tiers alike
+// the board's first is the one.
+export const nextHeavierTierOf = (tierName: string, config: BoardConfig): NamedTier | undefined => {
+  const current = config.tiers[tierName]
+  if (current === undefined) return undefined
+
+  return Object.entries(config.tiers)
+    .filter(([, tier]) => isHeavierTier(tier, current))
+    .sort(([, left], [, right]) => lightestFirst(left, right))
+    .map(([name, tier]) => ({ name, tier }))[0]
+}
+
+// The same kind of work, its role kept, on the next heavier tier. Undefined when none is heavier.
+export const steppedUpRouteOf = (route: Route, config: BoardConfig, providers: Providers): Route | undefined => {
+  const next = nextHeavierTierOf(route.tier, config)
+
+  return next === undefined ? undefined : routeOnTier(route.category, route.role, next.name, next.tier, providers)
+}
+
+const STEPPED_UP = 'one tier up:'
+
+export const tierWords = (route: Route): string => `${route.tier} (${route.model}, ${route.effort})`
+
+// The spawn hook reads the tier back from this part of the start line, so the two stay in one place.
+export const steppedUpLogPart = (route: Route): string => `${STEPPED_UP} ${tierWords(route)}`
+
+const START_LINE = /^\S+ started /
+const STEPPED_UP_START_LINE = new RegExp(`^\\S+ started \\S+ \\S+\\. ${STEPPED_UP} (\\S+) \\(`)
+
+// The tier a ticket's last start stepped up to. A later start that did not step up routes it as before.
+const steppedUpTierOn = (ticket: Ticket, config: BoardConfig): NamedTier | undefined => {
+  const name = STEPPED_UP_START_LINE.exec(ticket.log.filter(line => START_LINE.test(line)).at(-1) ?? '')?.[1]
+  const tier = name === undefined ? undefined : config.tiers[name]
+
+  return name === undefined || tier === undefined ? undefined : { name, tier }
+}
+
+// The category a start runs the ticket as: its own, or the fallback when its own has no route.
+const startCategoryOf = (ticket: Ticket, config: BoardConfig): string | undefined =>
+  hasRoute(ticket.category, config) ? ticket.category : fallbackCategoryOf(config)
+
+// Only the ticket's own run is stepped up. A check of its work, such as its review, keeps its own route.
+const steppedUpTierFor = (route: Route, ticket: Ticket | undefined, config: BoardConfig): NamedTier | undefined =>
+  ticket !== undefined && route.category === startCategoryOf(ticket, config) ? steppedUpTierOn(ticket, config) : undefined
+
+// The spawn of a ticket's run follows the tier its last start named, for an Agent call and a workflow's agent alike, so
+// both the model and the effort come from that tier whatever the call could name.
+const routeOfTicketRun = (route: Route, ticket: Ticket | undefined, config: BoardConfig, providers: Providers): Route => {
+  const stepped = steppedUpTierFor(route, ticket, config)
+
+  return stepped === undefined ? route : routeOnTier(route.category, route.role, stepped.name, stepped.tier, providers)
+}
+
+const kindOfRoute = (category: string, route: Route): Pick<RoutedKind, 'category' | 'model' | 'effort'> => ({
+  category,
+  model: shortModelName(route.model),
+  effort: route.effort,
+})
 
 // Start runs a ticket whose category has no route as the fallback category, so that is what it is shown running as.
+// A kind only a ticket names is not on the board, so it changes nothing about whose table it is. One the board file
+// names with a tier that does not exist runs as the fallback too, and that one is the project's.
+const isChangedByProject = (category: string, config: BoardConfig): boolean =>
+  config.categories[category] !== undefined && !kindFollowsSidequests(category, config)
+
 const runsAsFallback = (category: string, config: BoardConfig, providers: Providers): RoutedKind[] => {
   const fallback = fallbackCategoryOf(config)
   const route = fallback === undefined ? undefined : resolveRoute(fallback, config, providers)
 
-  return route === undefined ? [] : [{ ...kindOfRoute(category, route), runsAs: route.category }]
+  return route === undefined ? [] : [{ ...kindOfRoute(category, route), description: '', changedByProject: isChangedByProject(category, config), runsAs: route.category }]
 }
+
+const kindOnTheBoard = (category: string, route: Route, config: BoardConfig): RoutedKind => ({
+  ...kindOfRoute(category, route),
+  description: config.categories[category]?.description ?? '',
+  changedByProject: isChangedByProject(category, config),
+})
 
 const routedKindOf = (category: string, config: BoardConfig, providers: Providers): RoutedKind[] => {
   const route = resolveRoute(category, config, providers)
 
-  return route === undefined ? runsAsFallback(category, config, providers) : [kindOfRoute(category, route)]
+  return route === undefined ? runsAsFallback(category, config, providers) : [kindOnTheBoard(category, route, config)]
 }
 
 // The board's categories, then any a ticket names that the board does not have.
 export const routedKindsOf = (config: BoardConfig, providers: Providers, ticketCategories: readonly string[]): RoutedKind[] =>
   [...new Set([...Object.keys(config.categories), ...ticketCategories])].flatMap(category => routedKindOf(category, config, providers))
 
-export const DEFAULT_CATEGORY = 'build'
+export const DEFAULT_CATEGORY = 'implement'
 
 export const hasRoute = (category: string, config: BoardConfig): boolean => {
   const definition = config.categories[category]
@@ -137,7 +243,7 @@ export const hasRoute = (category: string, config: BoardConfig): boolean => {
   return definition !== undefined && config.tiers[definition.tier] !== undefined
 }
 
-// The category a ticket runs on when its own has no route: build, else the unrouted one, else any that routes.
+// The category a ticket runs on when its own has no route: implement, else the unrouted one, else any that routes.
 export const fallbackCategoryOf = (config: BoardConfig): string | undefined =>
   [DEFAULT_CATEGORY, config.settings.unrouted, ...Object.keys(config.categories)].find(category => hasRoute(category, config))
 
@@ -158,7 +264,7 @@ export const spawnRouteFor = (
   const route = category === undefined ? undefined : resolveRoute(category, config, providers)
   if (!route) return undefined
 
-  return { route, ...(ticket ? { ticket: ticket.id } : {}), ...spawnMarksOf(request) }
+  return { route: routeOfTicketRun(route, ticket, config, providers), ...(ticket ? { ticket: ticket.id } : {}), ...spawnMarksOf(request) }
 }
 
 // A workflow script that names an agent type gets that type's own model, so a workflow agent counts as fan-out only
@@ -231,7 +337,7 @@ const spawnsOnTicket = (ticket: Ticket, agentId: string): SpawnOnTicket[] =>
   ticket.log.flatMap(line => {
     const spawn = SPAWN_LINE_OF.exec(line)
 
-    return spawn?.[1] === agentId && spawn[2] !== undefined ? [{ ticketId: ticket.id, category: spawn[2] }] : []
+    return spawn?.[1] === agentId && spawn[2] !== undefined ? [{ ticketId: ticket.id, category: currentCategoryName(spawn[2]) }] : []
   })
 
 export const spawnOnTicketOf = (tickets: readonly Ticket[], agentId: string): SpawnOnTicket | undefined =>
@@ -248,12 +354,12 @@ const RUN_SPAWN_LINE = /^\S+ agent \S+ (\S+) requested \S+\/(\S+) resolved (\S+?
 const runOfSpawnLine = (line: string): RunOnTicket[] => {
   const [, category, effort, model] = RUN_SPAWN_LINE.exec(line) ?? []
 
-  return category === undefined || effort === undefined || model === undefined ? [] : [{ category, effort, model }]
+  return category === undefined || effort === undefined || model === undefined ? [] : [{ category: currentCategoryName(category), effort, model }]
 }
 
 // Spawns that check a ticket's work, logged on the same ticket, are not the run that did it. On a ticket that is
-// itself a review or an outside-code pass, that spawn is its own run.
-const CHECKS_OF_THE_WORK = ['review', 'outside-code']
+// itself a review or an untrusted-code pass, that spawn is its own run.
+const CHECKS_OF_THE_WORK = ['review', 'untrusted-code']
 
 const isOwnRunOf = (ticket: Ticket, run: RunOnTicket): boolean =>
   run.category === ticket.category || !CHECKS_OF_THE_WORK.includes(run.category)

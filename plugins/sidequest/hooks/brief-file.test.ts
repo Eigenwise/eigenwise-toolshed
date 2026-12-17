@@ -6,7 +6,7 @@ import { DEFAULT_BOARD_CONFIG } from './board-config'
 import { NO_PROVIDERS } from './routing'
 import { startTicket as startTicketOn } from './run-tools'
 import type { BoardFiles } from './store'
-import { newTicket } from './tickets'
+import { newTicket, parseTicket } from './tickets'
 import type { Ticket } from './tickets'
 import type { WaveEntry } from './wave-entry'
 
@@ -233,7 +233,7 @@ test('the answer carries the review route of the board, so a wave needs no routi
 })
 
 test('the entry parses back with every field, for a title with a double quote and a path with backslashes', () => {
-  const ticket = ticketReadyToStart('Fix the "retry" count', 'build')
+  const ticket = ticketReadyToStart('Fix the "retry" count', 'implement')
   const answer = waveAnswerFor(ticket)
 
   expect(entryIn(answer)).toEqual({
@@ -249,11 +249,23 @@ test('the entry parses back with every field, for a title with a double quote an
 })
 
 test('a quick ticket and an outside-code ticket are entered with review false', () => {
-  const quick = entryIn(waveAnswerFor(ticketReadyToStart('Typo', 'quick')))
-  const outside = entryIn(waveAnswerFor(ticketReadyToStart('Check a script', 'outside-code')))
+  const quick = entryIn(waveAnswerFor(ticketReadyToStart('Typo', 'small-edit')))
+  const outside = entryIn(waveAnswerFor(ticketReadyToStart('Check a script', 'untrusted-code')))
 
   expect([quick.review, outside.review]).toEqual([false, false])
   expect(outside.agentType).toBe('sidequest:outside-code-reviewer')
+})
+
+// Filed before the rename: the file is read under the current name, so the rule that names small-edit still holds.
+const QUICK_TICKET_FILE = ['---', 'id: PL-9', 'title: Typo', 'status: ready', 'kind: build', 'mode: afk', 'category: quick', '---', '', '## Done when', '- [ ] the typo is gone', ''].join('\n')
+
+test('a ticket file that says quick still skips its review', () => {
+  const ticket = parseTicket(QUICK_TICKET_FILE)
+  const entry = entryIn(waveAnswerFor(ticket))
+
+  expect(ticket.category).toBe('small-edit')
+  expect(entry.review).toBe(false)
+  expect([entry.model, entry.effort]).toEqual(['sonnet', 'low'])
 })
 
 // The routing hook sets the same model and effort from a route tag that the workflow names explicitly, so the tag only changes the log's category: the entry carries none.

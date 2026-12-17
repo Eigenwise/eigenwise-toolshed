@@ -16,7 +16,7 @@ const ticketFile = (id: string): string =>
     'status: ready',
     'kind: build',
     'mode: afk',
-    'category: build',
+    'category: implement',
     'blockedBy: []',
     'created: 2026-11-20',
     'updated: 2026-11-20',

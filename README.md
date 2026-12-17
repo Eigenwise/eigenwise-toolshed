@@ -49,7 +49,7 @@ After some sessions of work, `/quartermaster:resupply` runs one whole improvemen
 
 - **Files are the truth.** The board is `.sidequest/` in your project, one markdown file per ticket. Panes and the band above the prompt only show those files.
 - **No servers.** Each plugin is one in-process hooks module. No port, no process per tool call.
-- **Routing is one hook and a table.** A spawn whose prompt starts with a ticket id or carries a tag like `[route:hard]` runs on the model and effort its category maps to. Untagged fan-out runs on the `build` category. A spawn that names its own model, a fork, and an agent type that names its own model keep theirs. `/sidequest:setup` changes the table with a preset.
+- **Routing is one hook and a table.** A spawn whose prompt starts with a ticket id or carries a tag like `[route:architecture]` runs on the model and effort its category maps to. Untagged fan-out runs on the `implement` category. A spawn that names its own model, a fork, and an agent type that names its own model keep theirs. `/sidequest:setup` changes the table with a preset.
 - **You decide what gets built**, once, after the agent has done its homework. Nobody asks you for a go-ahead after that.
 
 ## Coming from v1

@@ -1,3 +1,4 @@
+import { currentCategoryName } from './board-config'
 import type { IdsOnBoard } from './board-ids'
 import { DECISIONS_FOR_YOU, decisionsForYouSection, openQuestionsFrom } from './decisions-for-you'
 import type { OpenQuestion } from './decisions-for-you'
@@ -313,7 +314,7 @@ export const parseTicket = (text: string, fallbackId = ''): Ticket => {
     status: textField(fields, 'status'),
     kind: textField(fields, 'kind'),
     mode: textField(fields, 'mode'),
-    category: textField(fields, 'category'),
+    category: currentCategoryName(textField(fields, 'category')),
     ...optionalTicketFields(fields),
     blockedBy: listField(fields, 'blockedBy'),
     decisions: listField(fields, 'decisions'),
@@ -383,7 +384,7 @@ export const newTicket = (id: string, patch: TicketPatch, stamp: string): Ticket
   status: 'ready',
   kind: 'build',
   mode: 'afk',
-  category: 'build',
+  category: 'implement',
   blockedBy: [],
   decisions: [],
   created: dayOf(stamp),

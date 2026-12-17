@@ -1,3 +1,4 @@
+import { currentCategoryName } from './board-config'
 import { NOT_RECORDED, readOutcome, statusAfter } from './run-outcome'
 import type { FinishOutcome } from './run-outcome'
 import { appendLogLine, applyTicketPatch, oneLine, spokenMinutes } from './tickets'
@@ -186,7 +187,7 @@ const isWholeBlockAt = (texts: readonly string[], at: number): boolean =>
 const RETURN_OWNER = /, agent (\S+)$/
 
 const isReturnBlockOf = (text: string, agentId: string, category: string): boolean =>
-  RETURN_HEAD.exec(text)?.[1] === category && RETURN_OWNER.exec(text)?.[1] === agentId
+  returnCategoryOf(text) === currentCategoryName(category) && RETURN_OWNER.exec(text)?.[1] === agentId
 
 // Where the return block this agent wrote after it was spawned starts, whatever other agents' lines lie between. A
 // block with no agent id, from a log written before blocks named theirs, belongs to nobody and is never taken.
@@ -249,6 +250,14 @@ export const withReturnRecord = (ticket: Ticket, stamp: string, agentReturn: Age
 }
 
 const RETURN_HEAD = /^returned (\S+) run(, (?:interrupted|on an error|on a refusal))? after /
+
+// A log written before a kind of work was renamed names it as it was then.
+const returnCategoryOf = (text: string): string | undefined => {
+  const category = RETURN_HEAD.exec(text)?.[1]
+
+  return category === undefined ? undefined : currentCategoryName(category)
+}
+
 // start writes this when the ticket's own category has no route, and the work then runs on the named one.
 const FALLBACK_CATEGORY = /so it runs as ([^\s.]+)/
 
@@ -264,13 +273,13 @@ export const logTextsSinceLastStart = (log: readonly string[]): string[] => {
 const workCategoryOf = (ticket: Ticket): string => {
   const lastStart = ticket.log.map(logTextOf).findLast(isStartLine) ?? ''
 
-  return FALLBACK_CATEGORY.exec(lastStart)?.[1] ?? ticket.category
+  return currentCategoryName(FALLBACK_CATEGORY.exec(lastStart)?.[1] ?? ticket.category)
 }
 
 const lastWorkReturnIndex = (ticket: Ticket, texts: readonly string[]): number => {
   const category = workCategoryOf(ticket)
 
-  return texts.findLastIndex(text => RETURN_HEAD.exec(text)?.[1] === category)
+  return texts.findLastIndex(text => returnCategoryOf(text) === category)
 }
 
 // A resumed agent's later return is written after the line its resume left. On a log from before that line, it was

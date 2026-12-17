@@ -120,7 +120,7 @@ const textOf = (answer: ToolCallResult): string => (typeof answer.result === 'st
 
 const view = async ($: Engine, input: Record<string, unknown>) => textOf(await $.tool.call({ tool: 'mcp__sidequest__board', ...input }))
 
-const LEFT_RUNNING = ['2026-11-16T09:00Z started worker sonnet/medium', '2026-11-16T09:00Z agent a41 build requested sonnet/medium resolved sonnet']
+const LEFT_RUNNING = ['2026-11-16T09:00Z started worker sonnet/medium', '2026-11-16T09:00Z agent a41 implement requested sonnet/medium resolved sonnet']
 
 const DONE_WHEN = '- [ ] a failed upload is retried'
 
@@ -160,13 +160,13 @@ test('a doing ticket with no run in this session reads interrupted in the summar
   expect(summary).toContain(
     "\nNothing runs them in this session: SQ-41 (files changed 40s ago). Interrupted, or another session's that is still going: not a request, and a landing leaves them out unless the person names them. The person says whether to resume, set aside or drop each. A typed continue or go on resumes these, with no question about which, only while this conversation has no work of its own. Once it has started or changed a ticket, those words are about that work, never about these.",
   )
-  expect(list).toBe('SQ-41 (branch main) doing build Retry failed uploads (interrupted, files changed 40s ago)')
+  expect(list).toBe('SQ-41 (branch main) doing implement Retry failed uploads (interrupted, files changed 40s ago)')
   expect(now.startsWith("Nothing is running.\nStopped, or another session's that is still going:\n- SQ-41 (branch main) Retry failed uploads, files changed 40s ago\n")).toBe(true)
 
   await $.agent.spawn(spawnFor('SQ-41', 'Retry failed uploads'))
 
   expect(await view($, { view: 'summary' })).not.toContain('Interrupted')
-  expect(await view($, { view: 'list' })).toBe('SQ-41 (branch main) doing build Retry failed uploads')
+  expect(await view($, { view: 'list' })).toBe('SQ-41 (branch main) doing implement Retry failed uploads')
   expect(await view($, { view: 'now' })).toContain('Running now:\n- SQ-41 (branch main) Retry failed uploads, running 1h 2m')
 })
 
@@ -198,7 +198,7 @@ test('the words name the agent transcript too, and say only that nothing ran her
   const list = await view($, { view: 'list' })
 
   expect(list).toContain('Retry failed uploads (interrupted, files changed 40s ago, last activity 3h ago)')
-  expect(list).toContain('SQ-42 review build Show the sync time (interrupted, no run in this session)')
+  expect(list).toContain('SQ-42 review implement Show the sync time (interrupted, no run in this session)')
 })
 
 test('the pane shows an interrupted ticket under what runs now, one row with how long ago, and leaves it out of Next', async ($, on) => {
@@ -212,8 +212,8 @@ test('the pane shows an interrupted ticket under what runs now, one row with how
 })
 
 const spawnLine = (agentId: string, category: string) => `2026-11-16T09:00Z agent ${agentId} ${category} requested sonnet/medium resolved sonnet`
-const workStarted = (agentId: string) => ['2026-11-16T09:00Z started worker sonnet/medium', spawnLine(agentId, 'build')]
-const finishedForReview = ['2026-11-16T09:40Z returned build run after 40m, agent w1', '2026-11-16T09:41Z finished review']
+const workStarted = (agentId: string) => ['2026-11-16T09:00Z started worker sonnet/medium', spawnLine(agentId, 'implement')]
+const finishedForReview = ['2026-11-16T09:40Z returned implement run after 40m, agent w1', '2026-11-16T09:41Z finished review']
 
 // Each last agent was spawned by another session and its transcript changed under ten minutes ago, except SQ-45's,
 // quiet exactly as long as a working agent can be. Only an agent with no return line after its spawn line counts.
@@ -230,7 +230,7 @@ const boardWithWorkInAnotherSession = (): StandInFiles => ({
         '2026-11-16T10:01Z returned review run after 1m, agent r46',
       ]),
     ],
-    [`${TICKETS}/SQ-47.md`, ticketText('SQ-47', { title: 'Fix the footer', status: 'doing' }, [...workStarted('a47'), '2026-11-16T10:01Z returned build run, interrupted after 1h, agent a47'])],
+    [`${TICKETS}/SQ-47.md`, ticketText('SQ-47', { title: 'Fix the footer', status: 'doing' }, [...workStarted('a47'), '2026-11-16T10:01Z returned implement run, interrupted after 1h, agent a47'])],
     [
       `${TICKETS}/SQ-48.md`,
       ticketText('SQ-48', { title: 'Pick a backoff', status: 'review' }, [
@@ -276,11 +276,11 @@ test('a ticket whose last agent, spawned elsewhere, has not returned and wrote a
   expect(summary).toContain(
     "\nRunning in another session: SQ-41 (its agent's transcript changed 40s ago), SQ-48 (its agent's transcript changed 20s ago). The board sees only that the transcript of each one's last agent, which has not returned, changed a moment ago, so another session is most likely on them: not a request and not offered to resume",
   )
-  expect(list).toContain("SQ-41 doing build Retry failed uploads (running in another session, its agent's transcript changed 40s ago)")
-  expect(list).toContain('SQ-45 doing build Trace uploads (interrupted, last activity 10m ago)')
-  expect(list).toContain('SQ-46 review build Show the sync time (interrupted, last activity 30s ago)')
-  expect(list).toContain('SQ-47 doing build Fix the footer (interrupted, last activity 1m ago)')
-  expect(list).toContain("SQ-48 review build Pick a backoff (running in another session, its agent's transcript changed 20s ago)")
+  expect(list).toContain("SQ-41 doing implement Retry failed uploads (running in another session, its agent's transcript changed 40s ago)")
+  expect(list).toContain('SQ-45 doing implement Trace uploads (interrupted, last activity 10m ago)')
+  expect(list).toContain('SQ-46 review implement Show the sync time (interrupted, last activity 30s ago)')
+  expect(list).toContain('SQ-47 doing implement Fix the footer (interrupted, last activity 1m ago)')
+  expect(list).toContain("SQ-48 review implement Pick a backoff (running in another session, its agent's transcript changed 20s ago)")
   expect(now).toContain(
     "Running in another session, by the transcript of a last agent that has not returned, so not offered to resume:\n- SQ-41 Retry failed uploads, its agent's transcript changed 40s ago\n- SQ-48 Pick a backoff, its agent's transcript changed 20s ago\nStopped, or another session's that is still going:\n- SQ-45 Trace uploads, last activity 10m ago\n- SQ-46 Show the sync time, last activity 30s ago\n- SQ-47 Fix the footer, last activity 1m ago\n",
   )
@@ -307,15 +307,15 @@ test('only an agent this session spawned makes a ticket its own: a note does not
 
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'note', id: 'SQ-41', text: 'The person asked how it goes.' }] })
 
-  expect(await view($, { view: 'list' })).toContain("SQ-41 doing build Retry failed uploads (running in another session, its agent's transcript changed 40s ago)")
+  expect(await view($, { view: 'list' })).toContain("SQ-41 doing implement Retry failed uploads (running in another session, its agent's transcript changed 40s ago)")
   expect(await paneText($)).toContain('  SQ-41 Retry failed uploads  40s ago, running in another session')
 })
 
 test('the last agent decides: a second reviewer after a cut-off first one may run elsewhere, one this session spawned never does', () => {
   const secondReviewer = doingTicket([...workStarted('w1'), ...finishedForReview, spawnLine('r1', 'review'), '2026-11-16T09:50Z returned review run, interrupted after 9m, agent r1', spawnLine('r2', 'review')])
-  const answered = doingTicket([...workStarted('a41'), '2026-11-16T09:30Z returned build run after 30m, agent a41'])
-  const erred = doingTicket([...workStarted('a41'), '2026-11-16T09:30Z returned build run, on an error after 30m, agent a41'])
-  const oldReturnOfAnotherAgent = doingTicket([...workStarted('a40'), '2026-11-16T09:30Z returned build run after 30m, agent a40', spawnLine('a41', 'build')])
+  const answered = doingTicket([...workStarted('a41'), '2026-11-16T09:30Z returned implement run after 30m, agent a41'])
+  const erred = doingTicket([...workStarted('a41'), '2026-11-16T09:30Z returned implement run, on an error after 30m, agent a41'])
+  const oldReturnOfAnotherAgent = doingTicket([...workStarted('a40'), '2026-11-16T09:30Z returned implement run after 30m, agent a40', spawnLine('a41', 'implement')])
 
   expect(mayRunElsewhere({ ...secondReviewer, status: 'review' }, NO_RUNS)).toBe(true)
   expect(mayRunElsewhere(answered, NO_RUNS)).toBe(false)
@@ -355,7 +355,7 @@ test('grouped by piece of work, the pane says nothing is running only when nothi
   expect(paneAt(NOW + 11 * 60_000)).toContain(NOTHING_IS_RUNNING)
 })
 
-const workerAnswered = (agentId: string) => ({ category: 'build', ending: 'answer' as const, durationMs: 60_000, answer: '- `result`: Built.\n- `checked`: npm test exit 0', agentId })
+const workerAnswered = (agentId: string) => ({ category: 'implement', ending: 'answer' as const, durationMs: 60_000, answer: '- `result`: Built.\n- `checked`: npm test exit 0', agentId })
 
 const reviewedThenResumed = (): Ticket => {
   const firstRound = withReturnRecord(doingTicket(workStarted('w1')), '2026-11-16T09:40Z', workerAnswered('w1'))
@@ -376,16 +376,16 @@ test('an agent another session resumed reads running there until its next return
   const lookup = { found: new Map([['SQ-44', foundActivityOf(resumed, NO_RUNS, { transcriptChangedAt: NOW - 30_000 }, NOW)]]), lookedAt: NOW }
   const secondReturn = withReturnRecord(resumed, '2026-11-16T10:05Z', workerAnswered('w1'))
 
-  expect(resumedLog).toMatch(/- \S+ agent w1 build resumed\n/)
+  expect(resumedLog).toMatch(/- \S+ agent w1 implement resumed\n/)
   expect(interruptedWorkAt(lookup, NOW).get('SQ-44')).toBe("running in another session, its agent's transcript changed 30s ago")
   expect(mayRunElsewhere(secondReturn, NO_RUNS)).toBe(false)
-  expect(secondReturn.log.filter(line => line.includes('returned build run after 1m, agent w1'))).toHaveLength(2)
-  expect(secondReturn.log.at(-8)).toBe('2026-11-16T10:05Z returned build run after 1m, agent w1')
+  expect(secondReturn.log.filter(line => line.includes('returned implement run after 1m, agent w1'))).toHaveLength(2)
+  expect(secondReturn.log.at(-8)).toBe('2026-11-16T10:05Z returned implement run after 1m, agent w1')
   expect(isReturnedNotRecorded(secondReturn)).toBe(true)
 })
 
 test("an earlier agent's return while the last one has not returned asks for no finish, so the summary and the band say only running elsewhere", () => {
-  const twoAgents = doingTicket([...workStarted('w1'), spawnLine('w2', 'build'), '2026-11-16T09:40Z returned build run after 40m, agent w1'])
+  const twoAgents = doingTicket([...workStarted('w1'), spawnLine('w2', 'implement'), '2026-11-16T09:40Z returned implement run after 40m, agent w1'])
 
   expect(isReturnedNotRecorded(twoAgents)).toBe(false)
   expect(finishNowLines([twoAgents])).toEqual([])
@@ -593,7 +593,7 @@ test('a start on a doing ticket with git facts still says another session may be
 
 test('a start on a ticket this session saw cut off says nothing about another session', async ($, on) => {
   const files = boardWithInterruptedWork()
-  files.texts.set(`${TICKETS}/SQ-41.md`, ticketText('SQ-41', { title: 'Retry failed uploads', status: 'doing', branch: 'main' }, [...LEFT_RUNNING, '2026-11-16T09:30Z returned build run, interrupted after 30m']))
+  files.texts.set(`${TICKETS}/SQ-41.md`, ticketText('SQ-41', { title: 'Retry failed uploads', status: 'doing', branch: 'main' }, [...LEFT_RUNNING, '2026-11-16T09:30Z returned implement run, interrupted after 30m']))
   standInForEngine(on, files)
   await startSession($)
 
@@ -658,8 +658,8 @@ test('continue means resume only while this conversation has no work of its own'
 
 test('only a doing or review ticket with nothing of this session behind it is interrupted', () => {
   const leftBehind = doingTicket(LEFT_RUNNING)
-  const cutOffHere = doingTicket([...LEFT_RUNNING, '2026-11-16T09:30Z returned build run, interrupted after 30m'])
-  const returned = doingTicket([...LEFT_RUNNING, '2026-11-16T09:30Z returned build run after 30m'])
+  const cutOffHere = doingTicket([...LEFT_RUNNING, '2026-11-16T09:30Z returned implement run, interrupted after 30m'])
+  const returned = doingTicket([...LEFT_RUNNING, '2026-11-16T09:30Z returned implement run after 30m'])
   const thisSession: SessionRuns = { liveTickets: new Set(), ticketsThisSession: new Set(['SQ-44']), agentsThisSession: new Set(['a41']) }
 
   expect(isInterrupted(leftBehind, NO_RUNS)).toBe(true)

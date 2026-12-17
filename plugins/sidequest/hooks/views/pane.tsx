@@ -7,7 +7,7 @@ import { decisionAnswerIn, decisionsLeftOpenLine, isPickedIn, keptWordsLine } fr
 import type { WordsInAField } from './answer-form'
 import { answerRowWords, checksAsPlainLines } from './plan-view-words'
 import { pressWords, ticketPresses, widgetCounts } from './board-view'
-import { ASIDE_GAP, cutToColumns, fittedRow, RAIL, readingScrollCue, storyScrollCue, withScrollCue } from './pane-sections'
+import { ASIDE_GAP, cutToColumns, fittedRow, KIND_INDENT, RAIL, readingScrollCue, storyScrollCue, withScrollCue } from './pane-sections'
 import type { PaneLine, ProgressLine, RowPress, ScrollWindow, SectionRow, SectionTone } from './pane-sections'
 import { CHANGED_STEP, excerptsDrawing, pathDrawing } from './code-path-drawing'
 import { whereShownLine } from '../where-plans-show'
@@ -270,19 +270,37 @@ const listLine = (drawing: Drawing, line: ListLine, key: string): RenderElement 
     : listButton(drawing, line.text, 'set-aside', drawing.actions.showSetAside)
 }
 
-type RouteLine = Extract<PaneLine, { kind: 'route' }>
+type RouteLine = Extract<PaneLine, { kind: 'route-model' | 'routed-kind' }>
 
-// The model sits in a column of its own width, so the work under each model starts in one place on every surface.
-const routeLine = (drawing: Drawing, line: RouteLine, key: string): RenderElement => {
+const ROUTE_LINE_KINDS: readonly string[] = ['route-model', 'routed-kind']
+
+const isRouteLine = (line: PaneLine): line is RouteLine => ROUTE_LINE_KINDS.includes(line.kind)
+
+// The name sits in a column of its own width, so the words of every kind start in one place on every surface.
+const kindRow = (drawing: Drawing, line: Extract<RouteLine, { kind: 'routed-kind' }>, key: string): RenderElement => {
   const { Box, Text } = drawing.elements
 
   return (
     <Box key={key} flexDirection="row">
       <Text color={TONE_COLORS.dim}>{RAIL}</Text>
-      <Box width={line.modelWidth} flexShrink={0}>
-        <Text>{line.model}</Text>
+      <Box width={KIND_INDENT.length + line.nameWidth + ASIDE_GAP.length} flexShrink={0}>
+        <Text>{`${KIND_INDENT}${line.name}`}</Text>
       </Box>
-      <Text wrap="truncate-end">{line.categories}</Text>
+      <Text dimColor wrap="truncate-end">
+        {line.meaning}
+      </Text>
+    </Box>
+  )
+}
+
+const routeLine = (drawing: Drawing, line: RouteLine, key: string): RenderElement => {
+  const { Box, Text } = drawing.elements
+  if (line.kind === 'routed-kind') return kindRow(drawing, line, key)
+
+  return (
+    <Box key={key} flexDirection="row">
+      <Text color={TONE_COLORS.dim}>{RAIL}</Text>
+      <Text wrap="truncate-end">{line.text}</Text>
     </Box>
   )
 }
@@ -297,7 +315,7 @@ const paneLine = (drawing: Drawing, line: PaneLine, index: number): RenderElemen
   const key = `line-${index}`
   if (line.kind === 'row') return sectionRow(drawing, line, key)
   if (line.kind === 'progress') return progressBar(drawing, line)
-  if (line.kind === 'route') return routeLine(drawing, line, key)
+  if (isRouteLine(line)) return routeLine(drawing, line, key)
   if (isTextLine(line)) return textLine(drawing, line, key)
 
   return listLine(drawing, line, key)

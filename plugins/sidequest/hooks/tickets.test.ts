@@ -25,7 +25,7 @@ title: Retry failed uploads
 status: ready
 kind: build
 mode: afk
-category: build
+category: implement
 story: ST-3
 blockedBy: [SQ-11]
 decisions: [D-2, D-5]
@@ -226,7 +226,7 @@ test('the board speaks the status of a decision and leaves a person\'s quoted wo
   expect(decisionsAsDrawn(text)).toBe('- D-1: Retries? Answer: Three Decided by: you on 2026-11-25. Their words: "Decided by: human, and Decided by: default"')
 })
 
-const HAND_EDITED_LINES = ['id: SQ-3', 'title: Retry failed uploads', 'status: ready', 'kind: build', 'mode: afk', 'category: build']
+const HAND_EDITED_LINES = ['id: SQ-3', 'title: Retry failed uploads', 'status: ready', 'kind: build', 'mode: afk', 'category: implement']
 const HAND_EDITED_END = ['created: 2026-11-10', 'updated: 2026-11-10', 'owner: dana']
 const HAND_EDITED_BODY =
   '\n## What\nIt works.\n\n## Done when\n- [ ] A check passes.\n\n## Log\n- 2026-11-10T09:00Z started worker sonnet/medium\n\n## Notes\nWritten by hand.\n'

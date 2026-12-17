@@ -220,10 +220,10 @@ test('start, finish, the waiting view and the pane work on a board with another 
   expect(call.name).toBe('tn-1')
   expect(call.prompt.startsWith('Ticket TN-1: Retry failed uploads')).toBe(true)
   expect(stateWrites.get('sidequest.runs')).toEqual({
-    'agent-1': { ticket: 'TN-1', category: 'build', requestedModel: 'sonnet', model: 'sonnet', effort: 'medium', toolUseId: 'toolu_1' },
+    'agent-1': { ticket: 'TN-1', category: 'implement', requestedModel: 'sonnet', model: 'sonnet', effort: 'medium', toolUseId: 'toolu_1' },
   })
-  expect(files.get(`${TICKETS}/TN-1.md`)).toContain('agent agent-1 build requested sonnet/medium resolved sonnet')
-  expect(files.get(`${TICKETS}/TN-1.md`)).toContain(`returned build run after 1m, the whole return is in ${ROOT}/.sidequest/returns/TN-1-agent-1.md, agent agent-1\n- 2026-11-16T10:02Z result Uploads retry.`)
+  expect(files.get(`${TICKETS}/TN-1.md`)).toContain('agent agent-1 implement requested sonnet/medium resolved sonnet')
+  expect(files.get(`${TICKETS}/TN-1.md`)).toContain(`returned implement run after 1m, the whole return is in ${ROOT}/.sidequest/returns/TN-1-agent-1.md, agent agent-1\n- 2026-11-16T10:02Z result Uploads retry.`)
   expect(finished.startsWith('TN-1 moved to review')).toBe(true)
   expect(waiting).toContain('How long between retries?')
   expect(waiting).toContain('Ticket TN-2.')

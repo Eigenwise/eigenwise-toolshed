@@ -38,16 +38,16 @@ test('a board with nothing dropped, nothing old and nothing of this session give
   )
   expect(view('list')).toBe(
     [
-      'SQ-1 ready build Retry failed uploads',
-      'SQ-2 ready build Show retry count',
-      'SQ-3 needs-you build Pick a backoff',
-      'SQ-4 review build Log the retries',
-      'SQ-5 done build Old cleanup',
-      'SQ-6 parked build Maybe later',
-      'SQ-7 inbox build An idea',
+      'SQ-1 ready implement Retry failed uploads',
+      'SQ-2 ready implement Show retry count',
+      'SQ-3 needs-you implement Pick a backoff',
+      'SQ-4 review implement Log the retries',
+      'SQ-5 done implement Old cleanup',
+      'SQ-6 parked implement Maybe later',
+      'SQ-7 inbox implement An idea',
     ].join('\n'),
   )
-  expect(view('frontier')).toBe('SQ-1 ready build Retry failed uploads')
+  expect(view('frontier')).toBe('SQ-1 ready implement Retry failed uploads')
   expect(view('now')).toBe(
     [
       'Nothing is running.',
