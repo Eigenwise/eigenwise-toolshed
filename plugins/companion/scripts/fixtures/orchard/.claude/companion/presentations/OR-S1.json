@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "plan": "OR-S1",
+  "round": "0000000000000000",
+  "name": "Should never show",
+  "questions": [
+    { "index": 1, "ask": "Written for questions the plan no longer asks?", "choices": [
+      { "letter": "A", "label": "Out of date", "consequence": "This file is stale." },
+      { "letter": "B", "label": "Also out of date", "consequence": "This file is stale." }
+    ] }
+  ]
+}

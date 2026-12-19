@@ -12,6 +12,7 @@ The docs are at [eigenwise.github.io/eigenwise-toolshed](https://eigenwise.githu
 | **sidequest** | A work board. Give it a problem and it reads the code, pushes back, asks what only you can answer, then splits the work across agents routed to the right model per kind of work. |
 | **live-rules** | Write and audit `.claude/rules/` files without guessing the format. |
 | **observability** | A local record of what each turn cost: one line per finished turn, per project, on your machine. Off until you switch it on. |
+| **companion** | A local workspace over the projects you pick, in a browser, its own window or inline as an MCP App. It reads the other plugins' files and writes none of them. Started by hand, never at install. |
 
 Each one works alone. Install only Sidequest and you get the board, the planning and model routing with zero setup.
 
@@ -64,7 +65,7 @@ Found something wrong? Open an issue on [Eigenwise/eigenwise-toolshed](https://g
 
 ## Longer pages
 
-- Each plugin's own README: [quartermaster](plugins/quartermaster/README.md), [sidequest](plugins/sidequest/README.md), [live-rules](plugins/live-rules/README.md), [observability](plugins/observability/README.md).
+- Each plugin's own README: [quartermaster](plugins/quartermaster/README.md), [sidequest](plugins/sidequest/README.md), [live-rules](plugins/live-rules/README.md), [observability](plugins/observability/README.md), [companion](plugins/companion/README.md).
 - [ARCHITECTURE.md](ARCHITECTURE.md): the design contract.
 - [SCOPE.md](SCOPE.md): the bar a new mechanism has to clear. `.out-of-scope/` lists what was decided against, with reasons.
 

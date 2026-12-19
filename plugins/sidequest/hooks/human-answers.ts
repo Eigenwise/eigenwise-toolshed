@@ -129,7 +129,8 @@ export const paneAnswerText = (answer: PaneAnswer): string =>
 
 // Seen in a real run: each decision went out as "not" plus its whole recommended text, about 150 words of which 25
 // were the person's. A decision the person changed says the letter and the option in a few words, and their own words
-// on it; the rest are named by number in one clause; their words on the plan as a whole go last, on a line of their own.
+// on it; the ones they took at A are named by number in one clause, and so are the ones they left alone, which stay open;
+// their words on the plan as a whole go last, on a line of their own.
 export type PlanAnswer = { decisions: string; words: string }
 
 const COUNT_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
@@ -176,16 +177,40 @@ const changedDecisionPart = ({ decision, answer }: AnsweredDecision): string => 
 const answeredDecisions = (decisions: readonly DecisionForYou[], answers: readonly DecisionAnswer[]): AnsweredDecision[] =>
   decisions.map((decision, index) => ({ decision, answer: answerToDecision(answers, index) }))
 
-// Every decision the person did more with than leave on A: its letter, its option and their words on it.
-const changedDecisionParts = (answered: readonly AnsweredDecision[]): string[] => answered.filter(({ answer }) => !isRecommendedAlone(answer)).map(changedDecisionPart)
+// Seen on 2026-12-18: a decision the person never touched went out as A, so a press settled a question they had not
+// answered. One with no row pressed and no words of theirs stays open.
+const isLeftAlone = (answer: DecisionAnswer): boolean => !answer.isOptionPicked && oneLine(answer.words) === ''
+
+const isPickedAtA = (answer: DecisionAnswer): boolean => answer.isOptionPicked && isRecommendedAlone(answer)
+
+const isChanged = (answer: DecisionAnswer): boolean => !isLeftAlone(answer) && !isPickedAtA(answer)
+
+// Every decision the person did more with than press A: its letter, its option and their words on it.
+const changedDecisionParts = (answered: readonly AnsweredDecision[]): string[] => answered.filter(({ answer }) => isChanged(answer)).map(changedDecisionPart)
+
+const numbersOf = (answered: readonly AnsweredDecision[], which: (answer: DecisionAnswer) => boolean): number[] =>
+  answered.filter(({ answer }) => which(answer)).map(({ answer }) => answer.decision + 1)
+
+export const LEFT_OPEN_WORDS = 'left open, not answered'
+
+const leftOpenClause = (leftOpen: readonly number[]): string => (leftOpen.length === 0 ? '' : `${numbersSaid(leftOpen)}: ${LEFT_OPEN_WORDS}`)
+
 
 export const planAnswer = (decisions: readonly DecisionForYou[], answers: readonly DecisionAnswer[], typed: string): PlanAnswer => {
   const answered = answeredDecisions(decisions, answers)
-  const changed = changedDecisionParts(answered)
-  const recommended = recommendedClause(answered.filter(({ answer }) => isRecommendedAlone(answer)).map(({ answer }) => answer.decision + 1), decisions.length)
+  const recommended = recommendedClause(numbersOf(answered, isPickedAtA), decisions.length)
+  const parts = [...changedDecisionParts(answered), recommended, leftOpenClause(numbersOf(answered, isLeftAlone))]
 
-  return { decisions: [...changed, recommended].filter(part => part !== '').join('; '), words: oneLine(typed) }
+  return { decisions: parts.filter(part => part !== '').join('; '), words: oneLine(typed) }
 }
+
+const isAnythingAnswered = (decisions: readonly DecisionForYou[], answers: readonly DecisionAnswer[], typed: string): boolean =>
+  oneLine(typed) !== '' || answeredDecisions(decisions, answers).some(({ answer }) => !isLeftAlone(answer))
+
+export const NOTHING_ANSWERED = 'Nothing was sent: press an answer or type your words on a decision first. A decision you leave alone stays open.'
+
+export const nothingAnsweredRefusalOf = (story: Story, answers: readonly DecisionAnswer[], typed: string): string | undefined =>
+  isAnythingAnswered(decisionsForYouLines(story.questions), answers, typed) ? undefined : NOTHING_ANSWERED
 
 const ABOUT_THE_PLAN = 'About the plan as a whole:'
 
@@ -251,8 +276,6 @@ const proposedCount = (count: number): string => (count === 1 ? 'its proposed ti
 
 const wordsBeside = (typed: string): string => (oneLine(typed) === '' ? '' : ` And: ${quotedWords(typed)}`)
 
-const decisionsBeside = (decisions: string): string => (decisions === '' ? '' : ` My answers on the decisions: ${decisions}.`)
-
 const afterAFullStop = (beside: string): string => (beside === '' ? '' : `.${beside}`)
 
 // What the person said at the playback beside the yes or the correction: on the decisions still open, and in their
@@ -262,9 +285,6 @@ export type PlaybackAnswers = {
   decisionAnswers: readonly DecisionAnswer[]
   typed: string
 }
-
-// Decisions already sent from the board are with the session, so the yes neither answers them again nor overwrites them.
-const openDecisionsOf = (story: Story): DecisionForYou[] => (story.decisionPicksSent === undefined ? decisionsForYouLines(story.questions) : [])
 
 // Pressed on the board, the yes is the person's own message: the session publishes on it as on a typed yes.
 export const YES_BUILD_IT = 'Yes, build it'
@@ -286,19 +306,19 @@ export const decisionsRefusalOf = (story: Story): string | undefined => {
   return story.decisionPicksSent === undefined ? undefined : FIRST_DECISIONS_STAND
 }
 
-// Seen in a review: with decisions still open at the playback, the yes dropped the picks and the words typed on them,
-// and a yes with nothing touched left them open, drawn with a Send after the yes. It carries every open decision, the
-// ones left alone as their recommended answer, and keeps them on the story as Send would.
+export const OPEN_DECISIONS_BEFORE_THE_YES = 'The decisions on this plan are still open: answer them and Send first. The yes comes once none is open.'
+
+// Seen on 2026-12-18: with decisions still open at the playback, the yes carried every one, A where the person pressed no
+// row, so a yes to build settled questions they had not answered. While a question is open on the plan there is no yes.
+export const yesRefusalOf = (story: Story): string | undefined => correctionRefusalOf(story) ?? (story.questions.length > 0 ? OPEN_DECISIONS_BEFORE_THE_YES : undefined)
+
 export const saidYesOnThePlan = (story: Story, playback: PlaybackAnswers, stamp: string): StoryRemark | undefined => {
-  if (correctionRefusalOf(story) !== undefined) return undefined
-  const decisions = openDecisionsOf(story)
-  const decisionsSaid = planAnswer(decisions, playback.decisionAnswers, '').decisions
-  const beside = `${decisionsBeside(decisionsSaid)}${wordsBeside(playback.typed)}`
-  const sent = decisions.length === 0 ? story : withDecisionsSent(story, answeredDecisions(decisions, playback.decisionAnswers), '', stamp)
+  if (yesRefusalOf(story) !== undefined) return undefined
+  const beside = wordsBeside(playback.typed)
   const count = proposedCount(playback.proposed.length)
 
   return {
-    story: { ...sent, playbackAnswerSent: `${YES_BUILD_IT}.${beside}`, otherSections: withLogLine(story.otherSections, `${stamp} yes, build it, said by human in the board${afterAFullStop(beside)}`), updated: stamp.slice(0, 10) },
+    story: { ...story, playbackAnswerSent: `${YES_BUILD_IT}.${beside}`, otherSections: withLogLine(story.otherSections, `${stamp} yes, build it, said by human in the board${afterAFullStop(beside)}`), updated: stamp.slice(0, 10) },
     sessionLine: `Yes, build it: my yes on ${story.id} (${story.title}) and ${count}, from the board.${beside}`,
   }
 }
@@ -315,8 +335,7 @@ const correctionOf = (story: Story, beside: string, stamp: string): StoryRemark 
 })
 
 // Words in the change field when the yes is pressed: yes to every proposed ticket and a change to one in the same message
-// would contradict itself, so they go as the change. Where decisions are open the words are about the plan and the yes
-// carries them with the picks.
+// would contradict itself, so they go as the change. Where decisions are open there is no yes to press.
 export const isYesPressedWithAChange = (story: Story, typed: string): boolean => story.awaitsYes === true && openDecisionCount(story) === 0 && oneLine(typed) !== ''
 
 export const correctedAtThePlayback = (story: Story, playback: PlaybackAnswers, stamp: string): StoryRemark | undefined => {
@@ -326,7 +345,10 @@ export const correctedAtThePlayback = (story: Story, playback: PlaybackAnswers, 
   return beside === '' ? undefined : correctionOf(story, beside, stamp)
 }
 
-const pickSent = ({ decision, answer }: AnsweredDecision): string => optionChosen(decision, answer)?.letter ?? NO_OPTION
+// What a decision left alone is kept as among the picks sent, so the view says it stayed open.
+export const LEFT_OPEN = 'open'
+
+const pickSent = ({ decision, answer }: AnsweredDecision): string => (isLeftAlone(answer) ? LEFT_OPEN : (optionChosen(decision, answer)?.letter ?? NO_OPTION))
 
 const wordsPerDecisionOf = (answered: readonly AnsweredDecision[]): Pick<Story, 'wordsPerDecisionSent'> => {
   const words = answered.map(({ answer }) => oneLine(answer.words))
@@ -344,14 +366,17 @@ const withDecisionsSent = (story: Story, answered: readonly AnsweredDecision[], 
   ...(planWords === '' ? {} : { decisionWordsSent: planWords }),
 })
 
+// How the picks the person sent from the board open their message, so a write in that turn is read as their answers.
+export const ANSWERS_FROM_THE_BOARD = 'My answers on '
+
 export const planAnsweredByHuman = (story: Story, answers: readonly DecisionAnswer[], typed: string, stamp: string): StoryRemark | undefined => {
-  if (decisionsRefusalOf(story) !== undefined) return undefined
+  if ((decisionsRefusalOf(story) ?? nothingAnsweredRefusalOf(story, answers, typed)) !== undefined) return undefined
   const decisions = decisionsForYouLines(story.questions)
   const answer = planAnswer(decisions, answers, typed)
   const sent = withDecisionsSent(story, answeredDecisions(decisions, answers), answer.words, stamp)
 
   return {
     story: { ...sent, otherSections: withLogLine(story.otherSections, `${stamp} answered by human in the board: ${planAnswerOnOneLine(answer)}`), updated: stamp.slice(0, 10) },
-    sessionLine: `My answers on ${story.id} (${story.title}), from the board: ${planAnswerApart(answer)}`,
+    sessionLine: `${ANSWERS_FROM_THE_BOARD}${story.id} (${story.title}), from the board: ${planAnswerApart(answer)}`,
   }
 }

@@ -39,21 +39,22 @@ import {
   applyStoryPatch,
   applyTicketPatch,
   inIdOrder,
-  questionWords,
+  questionsLeftUnanswered,
   newStory,
   newTicket,
   oneLine,
   validateTicket,
   withAgreementOf,
+  withYesWaitKeptOverOpenQuestions,
   withoutAgreement,
   withoutEmptyOptionalFields,
   withoutPlaybackAnswer,
 } from './tickets'
 import type { Decision, Story, StoryPatch, Ticket, TicketPatch } from './tickets'
-import { chatAfterPlan, chatAfterPlayback, longShortVersionNote, missingEngineeringChoicesNote, numberedQuestionsInAnalysisNote } from './plan-in-the-chat'
+import { chatAfterPlan, chatAfterPlayback, handsOnWhiteboardNotice, longShortVersionNote, missingEngineeringChoicesNote, numberedQuestionsInAnalysisNote } from './plan-in-the-chat'
 import type { ChatEnding } from './chat-ending'
 import { chosenPlaceFor, sessionCanOf } from './where-plans-show'
-import type { PlanPlace, SessionCan } from './where-plans-show'
+import type { PictureSettings, PlanPlace, SessionCan } from './where-plans-show'
 import { chatAfterSayingYesTo, commitQuestionAmong, commitQuestionOf, isPastTheYes } from './commit-question-in-the-chat'
 import { parseForYou } from './for-you'
 import { proposedTicketsOf } from './proposed-tickets'
@@ -68,6 +69,7 @@ import type { FieldTable, InputShape, JsonRecord, ToolAnswer } from './tool-inpu
 import { cameDueNote, nowWaitingNote, waitingAroundWrite } from './waiting-view'
 import type { WaitingAround } from './waiting-view'
 import { planStopNote, planStopOf } from './plan-stop'
+import { turnAnswerOf } from './typed-yes'
 import { turnPhrase } from './whose-words'
 import { isBuildTicket, WHOLE_CHANGE_REVIEW_DUE, wholeChangeReviewDueNote } from './whole-change-review'
 import type { TurnWords } from './whose-words'
@@ -321,6 +323,12 @@ export type SessionTurn = {
   ticketsThisSessionCreated: ReadonlySet<string>
   ticketsThisSessionTouched?: ReadonlySet<string>
   isPressOnTheBoard?: true
+  // A turn of the person's own started after a message that carried the line about the hosted whiteboard.
+  whiteboardNoticeSeen?: true
+  // The plans that had a question open at a board read earlier this turn, so a later write cannot take the plan's yes.
+  storiesAskingThisTurn?: ReadonlySet<string>
+  // Each plan's questions as the first write of this turn found them: what the person's words answer.
+  questionsShownThisTurn?: ReadonlyMap<string, readonly string[]>
 }
 
 const NO_TURN_SEEN: SessionTurn = { words: undefined, ticketsThisSessionCreated: new Set() }
@@ -628,16 +636,6 @@ const createStory = (working: Working, operation: JsonRecord): void => {
   putWrittenStory(working, newStory(id, '', working.stamp), operation, `created ${id}`)
 }
 
-const readsTheSame = (open: OpenQuestion, question: string): boolean => questionWords(open.question) === questionWords(question)
-
-const isKeptOrAnswered = (open: OpenQuestion, patch: StoryPatch): boolean =>
-  (patch.questions ?? []).some(kept => readsTheSame(open, kept.question)) || (patch.decisions ?? []).some(decision => readsTheSame(open, decision.question))
-
-// A decision takes its question off the list. A list written again without it, and with no decision for it, makes the
-// question vanish: seen in a review, that cleared the hold on a plan's tickets with nothing recorded.
-const questionsDroppedUnanswered = (story: Story, patch: StoryPatch): OpenQuestion[] =>
-  patch.questions === undefined ? [] : story.questions.filter(open => !isKeptOrAnswered(open, patch))
-
 const droppedQuestionsNote = (story: Story, dropped: readonly OpenQuestion[]): string[] => {
   const [first] = dropped
   if (first === undefined) return []
@@ -646,11 +644,32 @@ const droppedQuestionsNote = (story: Story, dropped: readonly OpenQuestion[]): s
   return [`${count} left ${story.id} with no answer recorded, first: ${JSON.stringify(first.question)}. Record each as a decision (decidedBy human for the person's answer, default when the code leaves one), so the briefs carry it and nobody asks it again.`]
 }
 
+const questionsCounted = (count: number, isOrWas: string): string => (count === 1 ? `1 question ${isOrWas}` : `${count} questions ${isOrWas === 'is' ? 'are' : 'were'}`)
+
+const openQuestionsWords = (before: Story, written: Story): string => {
+  if (before.questions.length > 0) return `${questionsCounted(before.questions.length, 'was')} open on it before this write`
+
+  return written.questions.length > 0 ? `${questionsCounted(written.questions.length, 'is')} still open on it` : 'it had a question open earlier this turn'
+}
+
+const yesWaitKeptNote = (operation: JsonRecord, before: Story, written: Story): string[] =>
+  operation.awaitsYes === false && written.awaitsYes === true
+    ? [`${written.id} still waits for the person's yes: ${openQuestionsWords(before, written)}, so awaitsYes stays set and no agreement was recorded. The plan's yes is asked on its own, after the questions: once none is open, play the plan back and ask for it in a turn of its own.`]
+    : []
+
+// What the turn's words may settle comes first, so a yes that settled nothing cannot end the wait for the yes either.
+const patchTheTurnCarries = (working: Working, story: Story, operation: JsonRecord): StoryPatch => {
+  const answered = turnAnswerOf(story, storyPatchFrom(operation), working.turn.words, working.turn.questionsShownThisTurn?.get(story.id))
+  working.notes.push(...answered.notes)
+
+  return withYesWaitKeptOverOpenQuestions(story, answered.patch, working.stamp, working.turn.storiesAskingThisTurn?.has(story.id) === true)
+}
+
 const putWrittenStory = (working: Working, story: Story, operation: JsonRecord, done: string): void => {
-  const patch = storyPatchFrom(operation)
+  const patch = patchTheTurnCarries(working, story, operation)
   const written = withAgreementOf(story, applyStoryPatch(story, patch, working.stamp), patch, working.stamp)
   putStory(working, written, done)
-  working.notes.push(...droppedQuestionsNote(story, questionsDroppedUnanswered(story, patch)))
+  working.notes.push(...yesWaitKeptNote(operation, story, written), ...droppedQuestionsNote(story, questionsLeftUnanswered(story, patch)))
   if (patch.inShort) working.notes.push(...longShortVersionNote(written))
   if (patch.analysis) working.notes.push(...numberedQuestionsInAnalysisNote(written))
   if (patch.awaitsYes === true) working.notes.push(...missingEngineeringChoicesNote(written))
@@ -891,6 +910,8 @@ export type TicketToolResult = {
   storyWithAnalysis?: string
   // The story whose questions this write carried: the pane shows it too, since the chat then points there.
   storyWithQuestions?: string
+  // The story whose reply carries the line about the hosted whiteboard, so the board waits for the person's next turn.
+  storyWithWhiteboardNotice?: string
   // The plan whose playback this write filed or corrected: the pane shows it, with the proposed tickets a correction changed.
   storyAwaitingYes?: string
   proposedChanged?: string[]
@@ -984,25 +1005,43 @@ export const answerLeavingOut = (result: TicketToolResult, notWritten: readonly 
   notWritten.length > 0 && result.answerWithout ? result.answerWithout(new Set(notWritten)) : result.answer
 
 // Made from the story as it now stands, so what the chat shows and what the plan view shows are the same words.
-type WherePlansShow = { chosen: PlanPlace | undefined; sessionCan: SessionCan }
+type WherePlansShow = { chosen: PlanPlace | undefined; sessionCan: SessionCan; pictures: PictureSettings }
 
 const wherePlansShowFor = (files: BoardFiles): WherePlansShow => ({
   chosen: chosenPlaceFor(files),
   sessionCan: sessionCanOf(files),
+  pictures: files.config.settings,
 })
 
 const chatAfterPlanWritten = (working: Working, notWritten: ReadonlySet<string>, where: WherePlansShow): ChatEnding | undefined => {
   const id = working.storyWithQuestions
   const story = id === undefined || notWritten.has(id) ? undefined : working.stories.get(id)
 
-  return story === undefined ? undefined : chatAfterPlan(story, where.chosen, where.sessionCan)
+  return story === undefined ? undefined : chatAfterPlan(story, where.chosen, where.sessionCan, where.pictures)
+}
+
+// The story whose reply carries the line about the hosted whiteboard, so the board can tell when the person has seen it.
+const storyCarryingWhiteboardNotice = (working: Working, files: BoardFiles): string | undefined => {
+  const id = working.storyWithQuestions
+  const story = id === undefined ? undefined : working.stories.get(id)
+  const where = wherePlansShowFor(files)
+
+  return story !== undefined && handsOnWhiteboardNotice(story, where.sessionCan, working.config.settings) ? story.id : undefined
+}
+
+// Handing the line on is not the person seeing it: only a turn of their own after the message that carried it marks it.
+const markWhiteboardNoticeSeen = (working: Working, turn: SessionTurn): void => {
+  if (turn.whiteboardNoticeSeen !== true || working.config.settings.whiteboardNoticeShown === true) return
+
+  working.config = { ...working.config, settings: { ...working.config.settings, whiteboardNoticeShown: true } }
+  working.isConfigChanged = true
 }
 
 const chatAfterPlaybackWritten = (working: Working, notWritten: ReadonlySet<string>, where: WherePlansShow): ChatEnding | undefined => {
   const id = working.storyAwaitingYes
   const story = id === undefined || notWritten.has(id) ? undefined : working.stories.get(id)
 
-  return story === undefined ? undefined : chatAfterPlayback(inIdOrder(proposedTicketsOf(story, [...working.tickets.values()])), story.id, where.chosen, where.sessionCan)
+  return story === undefined ? undefined : chatAfterPlayback(inIdOrder(proposedTicketsOf(story, [...working.tickets.values()])), story.id, where.chosen, where.sessionCan, { story, pictures: where.pictures })
 }
 
 const chatAfterCommitQuestion = (working: Working, files: BoardFiles, notWritten: ReadonlySet<string>): ChatEnding | undefined => {
@@ -1012,9 +1051,10 @@ const chatAfterCommitQuestion = (working: Working, files: BoardFiles, notWritten
   return chatAfterSayingYesTo(commitQuestionOf(ticket, [...working.tickets.values()], waitingAroundOf(working)))
 }
 
+// The plan's reply reads the settings as this write leaves them, so a line marked as seen here is not said again.
 const chatEndingWritten = (working: Working, files: BoardFiles, notWritten: ReadonlySet<string>): ChatEnding | undefined =>
-  chatAfterPlanWritten(working, notWritten, wherePlansShowFor(files)) ??
-  chatAfterPlaybackWritten(working, notWritten, wherePlansShowFor(files)) ??
+  chatAfterPlanWritten(working, notWritten, { ...wherePlansShowFor(files), pictures: working.config.settings }) ??
+  chatAfterPlaybackWritten(working, notWritten, { ...wherePlansShowFor(files), pictures: working.config.settings }) ??
   chatAfterCommitQuestion(working, files, notWritten)
 
 // A call that publishes a plan can write to its tickets before the patch that publishes it. Only a story that still
@@ -1035,6 +1075,9 @@ const pointedAtByTheChat = (working: Working, files: BoardFiles): Pick<TicketToo
   }
 }
 
+const whiteboardNoticePart = (story: string | undefined): Pick<TicketToolResult, 'storyWithWhiteboardNotice'> =>
+  story === undefined ? {} : { storyWithWhiteboardNotice: story }
+
 const writtenResult = (working: Working, files: BoardFiles, saidPairs: ReadonlySet<string>): TicketToolResult => {
   const sameKey = sameKeyAsCreated(working, files, saidPairs)
   const answerWithout = (notWritten: ReadonlySet<string>): ToolAnswer => ({ text: `${replyText(working, files, notWritten)}${noticeOnItsOwnLine(sameKey)}` })
@@ -1051,6 +1094,7 @@ const writtenResult = (working: Working, files: BoardFiles, saidPairs: ReadonlyS
     chatEnding: notWritten => chatEndingWritten(working, files, new Set(notWritten)),
     ...pointedAtByTheChat(working, files),
     ...(working.storyWithQuestions === undefined ? {} : { storyWithQuestions: working.storyWithQuestions }),
+    ...whiteboardNoticePart(storyCarryingWhiteboardNotice(working, files)),
     ...(working.storyGivenAPath === undefined ? {} : { storyGivenAPath: working.storyGivenAPath }),
     ...(working.storyWithAnalysis === undefined ? {} : { storyWithAnalysis: working.storyWithAnalysis }),
   }
@@ -1081,6 +1125,7 @@ const applyCheckedOperations = (operations: readonly unknown[], callNotes: reado
   operations.forEach(operation => applyOperation(working, operation))
   const problems = [...working.problems, ...changedTicketProblems(working)]
   if (problems.length > 0) return { answer: refusalOf(problems) }
+  markWhiteboardNoticeSeen(working, turn)
 
   return writtenResult(working, files, saidPairs)
 }

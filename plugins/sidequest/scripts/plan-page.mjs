@@ -6,8 +6,8 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { whereShownLine } from "../hooks/where-shown-line.mjs";
 
-const BOARD_FOLDER = ".sidequest";
-const PAGES_FOLDER = "pages";
+export const BOARD_FOLDER = ".sidequest";
+export const PAGES_FOLDER = "pages";
 export const LARGEST_PAGE_BYTES = 300 * 1024;
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const CLOSED_STATUSES = ["done", "dropped"];
@@ -267,8 +267,9 @@ const defaultsList = (defaults) =>
 // must not answer for them.
 const NEVER_KEPT = " data-never-kept";
 
+// Seen on 2026-12-18: a yes offered beside open decisions settled them too. The yes comes once no question is open.
 const planAsAWhole = (data) =>
-  data.proposed.length === 0
+  data.proposed.length === 0 || data.questions.length > 0
     ? ""
     : `<fieldset class="card" data-kind="plan" data-name="plan-yes"><legend>Your answer on the plan</legend>${radio("plan-yes", "yes", "Yes, build it", false, NEVER_KEPT)}${radio("plan-yes", "correction", "Not yet: what I typed is a correction", false, NEVER_KEPT)}</fieldset>`;
 
@@ -289,15 +290,60 @@ const laneIn = (lines, label) => lines.map((line) => new RegExp(`^\\s*(?:[-*]\\s
 
 const HOW_TO_CORRECT = "Choose a step to edit it below. Separate steps with arrows (→ or ->). Your correction goes into the block at the bottom to paste back, and is never a yes.";
 
+// A picture without lanes is relationships written as lines: the parts and what passes between them lead, the rest follow
+// in the plan's own order. Parts and relations hold several items each, separated by `;`.
+const PICTURE_LINE = /^\s*(?:[-*]\s+)?([A-Za-z]+):\s*(.*)$/;
+const LEADING_LINES = ["Parts", "Relations", "Conflict", "Failure"];
+const LINES_OF_ITEMS = ["Parts", "Relations"];
+const CORRECT_A_LINE = "To correct a line, say so in Anything else.";
+
+function pictureLineOf(line) {
+  const labelled = PICTURE_LINE.exec(line);
+  return labelled ? { label: labelled[1], value: labelled[2].trim() } : { label: "", value: line.replace(/^\s*[-*]\s+/, "").trim() };
+}
+
+const leadingRank = (line) => (LEADING_LINES.includes(line.label) ? LEADING_LINES.indexOf(line.label) : LEADING_LINES.length);
+
+const itemsOf = (line) => (LINES_OF_ITEMS.includes(line.label) ? line.value.split(";").map((item) => item.trim()).filter((item) => item !== "") : [line.value]);
+
+const shownText = (text) => inlineMarkup(escapeHtml(text));
+
+function pictureRow(line) {
+  const items = itemsOf(line);
+  const value = items.length > 1 ? `<ul>${items.map((item) => `<li>${shownText(item)}</li>`).join("")}</ul>` : shownText(items[0] ?? "");
+  if (line.label === "") return `<li class="picture-line">${value}</li>`;
+  return `<li class="picture-line"><strong>${escapeHtml(line.label)}</strong>${items.length > 1 ? value : `: ${value}`}</li>`;
+}
+
+function pictureLines(lines) {
+  const rows = lines.filter((line) => line.trim() !== "").map(pictureLineOf).sort((first, second) => leadingRank(first) - leadingRank(second));
+  return section("The picture", `<ul class="picture">${rows.map(pictureRow).join("")}</ul><p class="meta">${CORRECT_A_LINE}</p>`);
+}
+
+function twoLanes(lines, current, proposed) {
+  const notes = lines.filter((line) => line !== current[0] && line !== proposed[0]).join("\n");
+  const flows = flowLane("Current", current[1]) + flowLane("Proposed", proposed[1]);
+  return section("Today and proposed", `<div class="comparison">${flows}</div><p class="meta">${HOW_TO_CORRECT}</p>${textAsHtml(notes)}`);
+}
+
+// One case as it runs today, recorded as `Journey:` (an older plan's lone `Current:` reads the same), is drawn as one flow
+// with the plan's other lines listed under it.
+function oneJourney(lines, journey) {
+  const notes = lines.filter((line) => line !== journey[0]).join("\n");
+  return section("The case as it runs", `${flowLane("Journey", journey[1])}<p class="meta">${HOW_TO_CORRECT}</p>${textAsHtml(notes)}`);
+}
+
+function oneLaneOrLines(lines, current) {
+  const journey = laneIn(lines, "Journey") ?? current;
+  return journey ? oneJourney(lines, journey) : pictureLines(lines);
+}
+
 function canvasOf(text) {
   if (!text) return "";
   const lines = text.split("\n");
   const current = laneIn(lines, "Current");
   const proposed = laneIn(lines, "Proposed");
-  if (!current || !proposed) return section("Today and proposed", textAsHtml(text));
-  const notes = lines.filter((line) => line !== current[0] && line !== proposed[0]).join("\n");
-  const flows = flowLane("Current", current[1]) + flowLane("Proposed", proposed[1]);
-  return section("Today and proposed", `<div class="comparison">${flows}</div><p class="meta">${HOW_TO_CORRECT}</p>${textAsHtml(notes)}`);
+  return current && proposed ? twoLanes(lines, current, proposed) : oneLaneOrLines(lines, current);
 }
 
 function mainOf(data, isOptionsLeftOut) {
@@ -503,6 +549,7 @@ legend{font-weight:600;padding:0 .4rem;margin-left:-.4rem;font-size:1.05rem}
 textarea{width:100%;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem;resize:vertical}
 textarea:focus,input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .path li{margin:.25rem 0}
+.picture-line{margin:.4rem 0}
 .comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1.25rem}
 .comparison h3{margin:.25rem 0}
 .comparison label{font-size:.9rem;color:var(--quiet)}

@@ -6,15 +6,21 @@ import { readBoardConfig, readCheckedOutBranch } from './store'
 import type { BoardLocation } from './store'
 import type { Story } from './tickets'
 import type { TurnWords } from './whose-words'
-import { afterReply, afterShowing, correctCheckout, editingHold, emptyDiscussion, ownsBranch, PLAN_FIRST, ticketRequested } from './ticket-discussion'
+import { afterReply, afterShowing, correctCheckout, editingHold, emptyDiscussion, ownsBranch, PLAN_FIRST, ticketRequested, wholeDiscussion } from './ticket-discussion'
 import type { Discussion } from '../types'
 
-const discussion = atom({ plugin: 'sidequest', key: 'ticketDiscussion' } as const, emptyDiscussion)
+const discussion = atom({ plugin: 'sidequest', key: 'ticketDiscussion' } as const, emptyDiscussion, { shape: 'ticket-discussion-1' })
 
+// A fork brings the kept value back too, stamped with the conversation it came from.
 async function current($: EngineInterface): Promise<Discussion> {
-  const state = await read($, discussion)
+  const state = wholeDiscussion(await read($, discussion))
   if (!state.session) return emptyDiscussion
   return state.session === await $.session.id() ? state : emptyDiscussion
+}
+
+// Held only in the process, a hold was gone once the session was resumed in a new one (seen 2026-12-19).
+function keep($: EngineInterface, next: Discussion): Promise<Discussion> {
+  return update($, discussion, () => next, { lasts: 'transcript' })
 }
 
 async function gitLine($: EngineInterface, cwd: string, ...args: string[]): Promise<string | undefined> {
@@ -63,12 +69,12 @@ async function begin($: EngineInterface, key: string, resume: boolean): Promise<
   const config = await readBoardConfig($, location)
   if (isTicketIdOn(boardIdsOf(config.prefix), key)) return undefined
   if (config.settings.engineeringChecks === false) {
-    await update($, discussion, () => emptyDiscussion)
+    await keep($, emptyDiscussion)
     return undefined
   }
   const state = { ...emptyDiscussion, session: await $.session.id(), key, base: ticketBase(key, config.settings.ticketBase) }
   state.problem = await checkoutProblem($, location, state, resume)
-  await update($, discussion, () => state)
+  await keep($, state)
 
   return state.problem ? state.problem + ' Use the project start procedure. Preserve work and recheck before proceeding.' : PLAN_FIRST
 }
@@ -84,7 +90,7 @@ export async function discussRequest($: EngineInterface, turn: TurnWords | undef
   if (!state.session) return undefined
   const next = afterReply(state, turn)
   if (state.problem) next.problem = await checkoutProblem($, await boardLocation($), state, false)
-  await update($, discussion, () => next)
+  await keep($, next)
 
   return undefined
 }
@@ -101,7 +107,7 @@ export async function discussPlan($: EngineInterface, name: string, plugin?: str
 export async function discussStories($: EngineInterface, stories: readonly Story[]): Promise<void> {
   if (stories.length === 0) return
   const state = await current($)
-  if (state.session) await update($, discussion, () => stories.reduce(afterShowing, state))
+  if (state.session) await keep($, stories.reduce(afterShowing, state))
 }
 
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch'])

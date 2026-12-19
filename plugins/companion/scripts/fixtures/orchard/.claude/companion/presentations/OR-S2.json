@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "plan": "OR-S2",
+  "round": "4f53cda18c2baa0c",
+  "name": "Email receipts",
+  "summary": "Every order sends a receipt by email, with the tax line and a retry when sending fails.",
+  "tasks": {
+    "OR-2": { "title": "Tax line on receipts", "name": "Tax on receipts", "outcome": "Each receipt shows the tax it charged." },
+    "OR-3": { "title": "Send the receipt by post", "name": "Posted receipts", "outcome": "Written for a title the task no longer has." }
+  }
+}

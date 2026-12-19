@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "plan": "OR-S6",
+  "round": "87aca9b65b7d85bb",
+  "name": "Restock list",
+  "summary": "The morning list of what to put back on the shelves, in the order the shop needs it.",
+  "questions": [
+    { "index": 1, "ask": "Which product should top the restock list?", "choices": [
+      { "letter": "A", "label": "The fastest seller", "consequence": "What sells most comes first, even when a few are still on the shelf.",
+        "sketch": [{ "kind": "ranked", "rows": [
+          { "label": "Apples", "note": "Sells 40 a day, the fastest" },
+          { "label": "Pears", "note": "25 a day" },
+          { "label": "Plums", "note": "12 a day" },
+          { "label": "Cherries", "note": "6 a day" }
+        ] }] },
+      { "letter": "B", "label": "The fewest left", "consequence": "Nothing runs out before the next delivery, but a slow seller can lead.",
+        "sketch": [{ "kind": "ranked", "rows": [
+          { "label": "Cherries", "note": "Only 3 left, the fewest" },
+          { "label": "Plums", "note": "8 left" },
+          { "label": "Apples", "note": "20 left" },
+          { "label": "Pears", "note": "35 left" }
+        ] }] }
+    ] }
+  ]
+}
