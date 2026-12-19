@@ -1,6 +1,6 @@
 // The three levels as a person walks them, in the page itself, over three disposable sample projects with look-alike
 // features: switching feature and project and back, a draft that stays with its feature, an answer that lands where
-// the line above Send said, and the same folders given in another order. Never a real board.
+// what Submit answer sends said, and the same folders given in another order. Never a real board.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -38,9 +38,11 @@ describe("the three levels, walked in the page", () => {
     sample.remove();
   });
 
-  it("a first visit lands on the board of the feature being built in the project that needs the person", async () => {
-    await until(() => view.heading().startsWith(WEB_APP), "the web app feature");
-    assert.ok(view.text().includes("harbor-desk"));
+  it("a first visit with no place kept lands on the overview, and a project's line opens the feature being built", async () => {
+    await until(() => view.heading() === "3 features wait for you", "the overview");
+    assert.equal(view.frame.window.location.hash, "#/overview");
+    await view.goTo("#/p1", WEB_APP);
+    assert.equal(view.heading(), `${WEB_APP} ACME-12`, "the name once, with its tracker key");
     assert.deepEqual(view.linkedTickets(), ["HD-1", "HD-2", "HD-3"]);
   });
 
@@ -55,7 +57,7 @@ describe("the three levels, walked in the page", () => {
   });
 
   it("keeps a draft under its feature, never under a look-alike feature or another project", async () => {
-    await view.goTo("#/p1/plan/HD-S1", "Question 1 of 1");
+    await view.goTo("#/p1/plan/HD-S1", "Your answer");
     view.pick("HD-S1", 1, "A");
     await view.goTo("#/p1/plan/HD-S2", PHONE_APP);
     await until(() => view.choice("HD-S2", 1, "A"), "the phone app's question");
@@ -68,10 +70,9 @@ describe("the three levels, walked in the page", () => {
   });
 
   it("an answer sent after switching lands as a handoff naming the project and feature shown above Send", async () => {
-    view.shownButton("Next: check and send").onclick({});
-    assert.ok(view.text().includes(`Sending for: Project harbor-desk / Feature / Ticket ${WEB_APP}`), view.text());
-    view.shownButton("Send").onclick({});
-    await until(() => /Queued [A-Z2-9]{6}/.test(view.text()), "the answer to be queued");
+    assert.ok(view.text().includes(`For ${WEB_APP} in harbor-desk:`), view.text());
+    view.shownButton("Submit answer").onclick({});
+    await until(() => /Queued, not yet picked up [A-Z2-9]{6}/.test(view.text()), "the answer to be queued");
     const [handoff] = handoffsIn(sample.harbor);
     assert.deepEqual([handoff.projectId, handoff.planId], ["p1", "HD-S1"]);
     assert.equal(handoffsIn(sample.harbor).length, 1, "the phone app's draft was not sent");
@@ -85,7 +86,7 @@ describe("the three levels, walked in the page", () => {
     await again.goTo("#/p3/plan/HD-S2", PHONE_APP);
     await until(() => again.choice("HD-S2", 1, "B")?.checked === true, "the phone app's draft, kept with harbor-desk");
     await again.goTo("#/p1", "Contact form");
-    assert.equal(again.text().includes("Offline drafts"), false, "nothing of harbor-desk under the project now first");
+    assert.equal(again.mainText().includes("Offline drafts"), false, "nothing of harbor-desk under the project now first");
   });
 
   it("refuses an answer whose project moved under the page, and queues nothing", async () => {

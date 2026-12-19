@@ -1,13 +1,13 @@
 ---
 name: companion
-description: Use when the person asks to see their workspace (what they are working on, what waits on them, what is next) in a page, a terminal or inline, or says "Take the companion answer <code>." Starts nothing unless asked; takes one queued answer by its code and then records it on the board with the board's own tools.
+description: Use when the person asks to see their workspace (what they are working on, what waits on them, what is next) in a page, a terminal or inline, or says "Take the companion answer <code>." Starts nothing unless asked or named at a plan's first round; takes one queued answer by its code and records it on the board with the board's own tools, or one queued discussion and replies to it, recording nothing.
 ---
 
 # Companion
 
 A view over the boards of the projects the person picks, read from the files the other plugins keep. It writes no board file. An answer the person gives a plan there is queued as a handoff with a six-character pickup code, for a main session to take in and record itself.
 
-The page and servers start only when asked: never from a hook, at install or unasked. The plugin's hooks module starts nothing; in process, it adds one tool, `present`, that writes a plan's presentation.
+The page and servers start only when asked, or by the one command the `present` tool's reply names at a plan's first round in a project that has turned that on: never from a hook, at install or unasked. The plugin's hooks module starts nothing; in process, it adds one tool, `present`, that writes a plan's presentation.
 
 ## The summary, with nothing started
 
@@ -17,7 +17,7 @@ When the person wants to know where things stand, print it once:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/companion.mjs" --text --root .
 ```
 
-Give `--root` once per project folder. It prints what each project is working on, the next action, what waits on the person and for which checkout, what runs, what is blocked and why, and the answers queued by code, then exits.
+Give `--root` once per project folder. It prints how many features wait on the person, then per project which wait or stopped, the work, next action, what waits and for which checkout, what runs or is blocked, and answers queued by code.
 
 ## The page
 
@@ -28,6 +28,20 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/companion.mjs" --root .
 ```
 
 Add `--read-only` when they only want to look: then it takes no answers and writes nothing. It listens on 127.0.0.1 only, on 4747 or the next free port. Ctrl+C stops it; started in the background, stop it by the process id you started it with, and never stop a companion you did not start.
+
+## When a plan starts
+
+At a plan's first round, the `present` tool's reply may add one line on the companion for this project. With the project's switch unset it says where the companion stands (an address, a read-only viewer that takes no answers, or none running) and what the person can say to have it opened; it names no command, so run nothing unless the person asks. With the switch on it names one command: run it once, as written, through your normal permission, and tell the person the line it prints. It starts a writable companion in the background when none serves the project (beside a read-only viewer, which it leaves alone) and opens the plan's page once; with a page up it opens nothing, and on CI, over SSH or with no display it starts nothing. With the switch off the reply adds nothing.
+
+When the person asks for the companion, run the same `--open` command, whatever the switch says.
+
+Whether one is running, as one JSON line, exit 0 only while one serves the project (a worktree counts as its main checkout):
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/companion.mjs" --root . --status
+```
+
+When the person says "open the companion at planning", run the same command with `--open-at-planning` in place of `--status`: it writes `openAtPlanning: true` for this project. "Keep the companion closed" is `--keep-closed`, which writes `false`. `--status` prints the switch as `on`, `off` or `unset`, and reports a writable companion over a read-only viewer. When a line says a folder's name cannot be passed safely, name no command: offer to start the companion through this skill instead.
 
 ## Inline in a host that draws MCP Apps
 
@@ -46,6 +60,8 @@ When the person says `Take the companion answer <code>.`, call `take_answer` wit
 It refuses, and says why, an unknown code, one already taken (with when and from which checkout), one whose plan changed since it was queued, and one addressed to a checkout other than the one the companion runs in (it names both). Say the refusal as it is; do not work around it.
 
 Taken, it returns the plan, the questions and the person's answers. Taking records nothing on the board: record each answer there yourself, with the board's own tools, as you would an answer given in this chat. The view reads the answer as recorded once the plan's file shows it.
+
+A code can hold a discussion instead: the person's question about the plan, and the take says so. It answers nothing and the question stays open: reply to their words here and record no decision from it.
 
 A checkout is a branch and a worktree. Two chats can share one, so a match names where the answer is addressed, never which chat.
 

@@ -1,5 +1,5 @@
 // The screens, drawn as markup from the view model of three disposable sample projects and read back as a person would:
-// a feature's board, a project's features, an opened task and a decision, each naming its project and its feature.
+// a feature's header and its tabs, its board, a project's features, an opened task and a decision.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { UNASSIGNED, boardColumns, defaultParent, offBoard } from "../web/board.js";
@@ -9,6 +9,7 @@ import { findPlan, findTicket, projectKeyOf } from "../web/model.js";
 import { countsInWords, parentName, parentSummaries, splitTitle, ticketName } from "../web/parents.js";
 import { readLastProject, readPlace, rememberLastProject, rememberPlace } from "../web/places.js";
 import { boardScreen } from "../web/views/board.js";
+import { featureHead, featureTabs } from "../web/views/feature.js";
 import { projectOverview } from "../web/views/overview.js";
 import { parseRoute, routeHref } from "../web/views/parts.js";
 import { aboutView, planView } from "../web/views/plan.js";
@@ -51,12 +52,43 @@ const now = () => workspace.generatedAt;
 const board = (project, parentId) => boardScreen(workspace, project, { now: now(), parentId, expanded: {} }, actions);
 const overview = (project, filter = "") => projectOverview(workspace, project, { now: now(), filter }, actions);
 
+/** A feature's one header, as the page draws it above each of its screens. */
+const head = (project, parentId, current = "breakdown", draftKept = false) => featureHead({ project, parentId, isNameShared: false, tabs: featureTabs(project, parentId), current, draftKept, openTab() {} });
+
+describe("a feature's header", () => {
+  it("says the project and the name once, its state and how far its tasks are, then its tabs as links with the open one marked", () => {
+    const drawn = html(head(harbor, "HD-S1"));
+    const shown = unfoldedText(drawn);
+    for (const words of ["harbor-desk", "Offline drafts: the web app", "ACME-12", "Waiting for you", "of 3 tasks done", "Question · 1", "Plan", "Work breakdown · 3"]) assert.ok(shown.includes(words), words);
+    assert.equal(shown.split("Offline drafts: the web app").length - 1, 1, "the name once");
+    assert.match(drawn, /<a class="feature-tab" href="#\/p1\/board\/HD-S1" aria-current="page">Work breakdown · 3<\/a>/);
+    assert.match(drawn, /<a class="feature-tab" href="#\/p1\/plan\/HD-S1">Question · 1<\/a>/);
+    assert.match(drawn, /<span class="progress" aria-hidden="true">/);
+  });
+
+  it("offers no Question tab where nothing is asked and no Plan tab for tasks with no feature, and draws no steps without tasks", () => {
+    assert.deepEqual(featureTabs(harbor, "HD-S3").map((tab) => tab.label), ["Plan", "Work breakdown · 3"]);
+    assert.deepEqual(featureTabs(lantern, UNASSIGNED).map((tab) => tab.label), ["Work breakdown · 3"]);
+    const empty = { ...harbor, plans: harbor.plans.map((plan) => ({ ...plan, tickets: [] })), tickets: [] };
+    assert.equal(html(head(empty, "HD-S3")).includes('class="progress"'), false);
+    assert.ok(html(head(harbor, "HD-S2", "question", true)).includes("Unsent draft kept"));
+  });
+
+  it("asks from a task's own page when a task holds the feature's question", () => {
+    assert.deepEqual(featureTabs(meadow, "MS-S1").map((tab) => [tab.label, tab.href]).slice(0, 1), [["Question · 1", routeHref(meadow.id, "ticket", "MS-1")]]);
+    const page = text(ticketDetail(meadow, findTicket(meadow, "MS-1"), now(), actions));
+    assert.ok(page.includes("Asked of you Keep a half-written message for a day or a week?") || page.includes("Asked of youKeep a half-written message for a day or a week?"), page);
+    assert.ok(page.includes("This page cannot send an answer to a task's question. Answer it in your own words in the session that has this task, naming it by its id, MS-1."), page);
+  });
+});
+
 describe("a feature's board", () => {
-  it("names the project, then the feature by its name, then its agent tasks, with no board id before anything opens", () => {
+  it("shows its agent tasks under its header, with no board id before anything opens and no line repeating where it is", () => {
     const drawn = html(board(harbor, "HD-S3"));
     const shown = unfoldedText(drawn);
-    for (const words of ["Project", "harbor-desk", "Feature / Ticket", "Offline drafts: the browser extension", "Agent tasks"]) assert.ok(shown.includes(words), words);
+    assert.ok(shown.includes("Agent tasks"));
     assert.equal(INTERNAL_ID.test(shown), false, shown);
+    assert.equal(/where-line|Feature \/ Ticket/.test(drawn), false);
   });
 
   it("counts and draws only that feature's tasks, never a look-alike's of the same title", () => {
@@ -172,38 +204,38 @@ describe("project-wide improvements", () => {
 });
 
 describe("an opened task and an opened decision", () => {
-  it("a task names its project and its feature above its name, and keeps its ids in the details with a copy press", () => {
+  it("a task leads with its own name under its feature's header, and keeps its ids in the details with a copy press", () => {
     const drawn = html(ticketDetail(harbor, findTicket(harbor, "HD-5"), now(), actions));
     const shown = unfoldedText(drawn);
-    assert.ok(shown.includes("harbor-desk"));
-    assert.ok(shown.includes("Offline drafts: the phone app"));
+    assert.match(drawn, /<h2 id="task-title" class="task-title" tabindex="-1">Sync the draft when back online<\/h2>/);
+    assert.equal(/where-line/.test(drawn), false);
     assert.ok(shown.includes("Waits on"));
     assert.equal(INTERNAL_ID.test(shown), false, shown);
     assert.match(drawn, /<code class="copyable">HD-5<\/code> <button type="button" class="copy" aria-label="Copy HD-5">Copy<\/button>/);
     assert.ok(drawn.includes("<code>ready</code>"), "the raw status is one press away");
   });
 
-  it("a decision shows one question, its choices with what each gets and costs, and one press to read more", () => {
+  it("a decision shows its question, its choices with what each gets and costs side by side, and the answer beside them", () => {
     const plan = findPlan(harbor, "HD-S2");
     const drawn = html(planView(harbor, plan, {}, actions));
-    assert.ok(drawn.includes("Question 1 of 1"));
     assert.ok(drawn.includes("Where do drafts wait while offline?"));
-    assert.match(drawn, /Gets<\/span> drafts sync sooner/);
-    assert.match(drawn, /Costs<\/span> one more day of work/);
-    assert.equal((drawn.match(/<details/g) ?? []).length, 1, "only the own-words press folds; no stack of sections");
-    assert.ok(drawn.includes(`href="${routeHref(harbor.id, "about", "HD-S2")}">More about this feature`));
+    assert.match(drawn, /<th scope="row">Gets<\/th><td><span class="not-stated">Not stated<\/span><\/td><td>drafts sync sooner/);
+    assert.match(drawn, /<th scope="row">Costs<\/th><td><span class="not-stated">Not stated<\/span><\/td><td>one more day of work/);
+    assert.match(drawn, /<div class="answer-side">/);
+    assert.equal((drawn.match(/<details/g) ?? []).length, 1, "only Discuss folds; no stack of sections");
+    assert.equal(drawn.includes("Question 1 of 1"), false, "a single question is not counted");
   });
 
-  it("names the project and the feature directly above Send", () => {
+  it("says in what Submit answer sends which feature of which project it is for", () => {
     const plan = findPlan(harbor, "HD-S2");
     const draft = withPick(blankDraft(plan, "send-1"), plan.questions[0], "A", "send-2");
-    const sendPart = html(planView(harbor, plan, { draft, step: 1 }, actions)).split('class="send-part"')[1];
-    assert.match(sendPart, /Sending for: <\/span><span class="level-label">Project<\/span> <a [^>]*>harbor-desk<\/a>.*Feature \/ Ticket<\/span> <a [^>]*>Offline drafts: the phone app<\/a>/);
+    const preview = text(planView(harbor, plan, { draft }, actions));
+    assert.ok(preview.includes("What Submit answer sendsFor Offline drafts: the phone app in harbor-desk:1. A. Keep it as it is"), preview);
   });
 
   it("the reading of a feature is its own calm view", () => {
     const shown = text(aboutView(harbor, findPlan(harbor, "HD-S1"), actions));
-    for (const words of ["In short", "Agent tasks (3)", "Whose it is"]) assert.ok(shown.includes(words), words);
+    for (const words of ["In short", "Steps · 3 agent tasks", "Whose it is"]) assert.ok(shown.includes(words), words);
   });
 });
 

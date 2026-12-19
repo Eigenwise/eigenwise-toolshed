@@ -110,14 +110,46 @@ function onlyKeys(values, keys) {
   return Object.fromEntries(Object.entries(values).filter(([key]) => keys.includes(key)));
 }
 
+/** @param {Draft} draft @param {Plan} plan @param {string} index */
+function isAskedAsNow(draft, plan, index) {
+  const question = plan.questions.find((candidate) => String(candidate.index) === index);
+  return question !== undefined && isAnsweredAsAsked(draft, question);
+}
+
 /**
- * The draft moved to the plan as it is now. An answer whose question still reads the same is kept; one whose question
- * changed is dropped, so nothing is sent to a question the person did not see.
+ * The person's own words written for a question that reads differently now, or is no longer asked: kept in view, and
+ * carried into the draft when they answer the plan as it is now. @param {Draft} draft @param {Plan} plan
+ * @returns {{ index: number, words: string }[]}
+ */
+export function wordsForEarlierWording(draft, plan) {
+  return Object.entries(draft.words)
+    .filter(([index, words]) => words.trim() !== "" && !isAskedAsNow(draft, plan, index))
+    .map(([index, words]) => ({ index: Number(index), words }));
+}
+
+/**
+ * Earlier words carried into the own-words field of the question with the same number, or the first question when that
+ * one is gone, after anything already written there. @param {Record<string, string>} words @param {Record<string, string>} asked
+ * @param {Plan} plan @param {{ index: number, words: string }} earlier
+ */
+function carried(words, asked, plan, earlier) {
+  const question = plan.questions.find((candidate) => candidate.index === earlier.index) ?? plan.questions[0];
+  if (!question) return { words, asked };
+  const key = String(question.index);
+  const before = words[key]?.trim();
+  return { words: { ...words, [key]: before ? `${before}\n${earlier.words}` : earlier.words }, asked: { ...asked, [key]: fingerprintOf(question) } };
+}
+
+/**
+ * The draft moved to the plan as it is now. An answer whose question still reads the same is kept. A pick whose
+ * question changed is dropped, so nothing is sent to a question the person did not see; the words written for it are
+ * carried into the own-words field, to read again before they are sent.
  * @param {Draft} draft @param {Plan} plan @param {string} sendId @returns {Draft}
  */
 export function rebased(draft, plan, sendId) {
   const kept = plan.questions.filter((question) => isAnsweredAsAsked(draft, question)).map((question) => String(question.index));
-  const change = { round: plan.round ?? "", revision: plan.revision, picks: onlyKeys(draft.picks, kept), words: onlyKeys(draft.words, kept), asked: onlyKeys(draft.asked, kept) };
+  const moved = wordsForEarlierWording(draft, plan).reduce((own, earlier) => carried(own.words, own.asked, plan, earlier), { words: onlyKeys(draft.words, kept), asked: onlyKeys(draft.asked, kept) });
+  const change = { round: plan.round ?? "", revision: plan.revision, picks: onlyKeys(draft.picks, kept), ...moved };
   return changed(draft, change, sendId);
 }
 
@@ -140,13 +172,15 @@ export function hasAnything(draft) {
 
 /**
  * What goes to the companion: letters and words only; the companion reads the labels from the plan itself. The project
- * goes by its id and by the key it was shown under, so the companion refuses it if the folders moved under the page.
- * @param {string} projectId @param {Draft} draft @param {string} [projectKey]
+ * goes by its id and by the key it was shown under, so the companion refuses it if the folders moved under the page; the
+ * owner by the checkout it was shown as, so it refuses it if the plan changed owner.
+ * @param {string} projectId @param {Draft} draft @param {string} [projectKey] @param {string} [ownerShown]
  */
-export function sendBodyOf(projectId, draft, projectKey) {
+export function sendBodyOf(projectId, draft, projectKey, ownerShown) {
   const indexes = [...new Set([...Object.keys(draft.picks), ...Object.keys(draft.words)])];
   const answers = indexes.map((key) => ({ index: Number(key), letter: draft.picks[key], words: draft.words[key] }));
-  return { project: projectId, ...(projectKey ? { projectKey } : {}), plan: draft.planId, round: draft.round, revision: draft.revision, sendId: draft.sendId, answers, note: draft.note, yes: draft.yes };
+  const shown = { ...(projectKey ? { projectKey } : {}), ...(ownerShown ? { ownerShown } : {}) };
+  return { project: projectId, ...shown, plan: draft.planId, round: draft.round, revision: draft.revision, sendId: draft.sendId, answers, note: draft.note, yes: draft.yes };
 }
 
 /**
@@ -156,7 +190,7 @@ export function sendBodyOf(projectId, draft, projectKey) {
 export function draftFromHandoff(handoff, plan, sendId) {
   const questions = new Map(plan.questions.map((question) => [question.index, question]));
   let draft = blankDraftOfHandoff(handoff, plan, sendId);
-  for (const answer of handoff.answers) {
+  for (const answer of handoff.answers ?? []) {
     const question = questions.get(answer.index);
     if (question) draft = withHandoffAnswer(draft, question, answer, sendId);
   }

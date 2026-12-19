@@ -6,7 +6,7 @@ import { h, textOf } from "../web/dom.js";
 import { isOpenedView } from "../web/views/parts.js";
 import { ticketNextWords } from "../web/views/ticket-detail.js";
 
-const workspace = JSON.parse(readFileSync(new URL("../web/fixtures/workspace.json", import.meta.url), "utf8"));
+const workspace = JSON.parse(readFileSync(new URL("./fixtures/workspace.json", import.meta.url), "utf8"));
 const [garden] = workspace.projects;
 
 describe("opened views", () => {

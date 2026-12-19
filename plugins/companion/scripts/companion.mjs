@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Starts the companion over the project folders it is given: one local address that serves what is on those boards and
 // tells a waiting page when a board file or a queued answer changed. Started by a person; nothing starts it on its own.
-// With --text it prints the same summary once and starts nothing.
+// With --text it prints the same summary once and starts nothing. With --status it says in one JSON line whether a live
+// companion serves the project (a writable one wins over a read-only viewer); with --open, run when the person asks for
+// the companion, it starts a writable one for the project if none serves it and opens the plan's page once.
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,15 +12,21 @@ import { createAnswerDesk } from "./lib/answer-desk.mjs";
 import { watchBoards } from "./lib/board-watch.mjs";
 import { defaultInstanceFolder, findInstanceFor, instanceRecordOf, removeInstance, writeInstance } from "./lib/desktop-instance.mjs";
 import { handoffFolderOf } from "./lib/handoff-files.mjs";
+import { PLUGIN_FOLDER, openForPlanning, standingFor, statusOf } from "./lib/opening.mjs";
+import { keepClosed, openAtPlanning } from "./lib/planning-switch.mjs";
 import { boardFolderOf, readProject } from "./lib/project-reading.mjs";
 import { LOOPBACK, createCompanionServer } from "./lib/server.mjs";
+import { companionCommand, isBoardId } from "./lib/standing.mjs";
 import { workspaceText } from "./lib/text-route.mjs";
 import { buildWorkspace } from "./lib/view-model.mjs";
 
 export const DEFAULT_PORT = 4747;
 const HIGHEST_PORT = 65535;
 const INSTANCE_FILE_WORDS = "While it runs it keeps one small instance file in the system's temporary folder, removed when it stops.";
-const USAGE = "Usage: node plugins/companion/scripts/companion.mjs --root <project folder> [--root <project folder>] [--port <number>] [--read-only] [--text]";
+const USAGE = [
+  "Usage: node plugins/companion/scripts/companion.mjs --root <project folder> [--root <project folder>] [--port <number>] [--read-only] [--text]",
+  "       node plugins/companion/scripts/companion.mjs --root <project folder> --status | --open [--plan <id>] [--port <number>] | --keep-closed | --open-at-planning",
+].join("\n");
 
 export class UsageProblem extends Error {}
 
@@ -61,6 +69,30 @@ const OPTIONS = { root: { type: "string", multiple: true }, port: { type: "strin
 export function optionsFrom(args) {
   const parsed = parsedArguments(args, OPTIONS);
   return { roots: rootsFrom(parsed.root), port: portFrom(parsed.port), readOnly: parsed["read-only"] === true, text: parsed.text === true };
+}
+
+const ONE_PROJECT_ACTIONS = ["status", "open", "keep-closed", "open-at-planning"];
+const COMMAND_OPTIONS = { ...OPTIONS, plan: { type: "string" }, "started-by-open": { type: "boolean" }, ...Object.fromEntries(ONE_PROJECT_ACTIONS.map((name) => [name, { type: "boolean" }])) };
+
+function actionOf(parsed) {
+  const asked = ["text", ...ONE_PROJECT_ACTIONS].filter((name) => parsed[name] === true);
+  if (asked.length > 1) throw new UsageProblem(`Give one of --${asked.join(", --")}, not several.`);
+  return asked[0] ?? "serve";
+}
+
+function planFrom(given, action) {
+  if (given !== undefined && action !== "open") throw new UsageProblem("--plan goes with --open.");
+  if (given !== undefined && !isBoardId(given)) throw new UsageProblem(`--plan takes a board id like ST-3, not "${given}".`);
+  return given;
+}
+
+/** What the command line asks for: serving, the summary, or one of the actions on one project. @param {string[]} args */
+export function commandFrom(args) {
+  const parsed = parsedArguments(args, COMMAND_OPTIONS);
+  const action = actionOf(parsed);
+  const roots = rootsFrom(parsed.root);
+  if (ONE_PROJECT_ACTIONS.includes(action) && roots.length > 1) throw new UsageProblem(`--${action} takes one --root.`);
+  return { roots, port: portFrom(parsed.port), readOnly: parsed["read-only"] === true, startedByOpen: parsed["started-by-open"] === true, action, plan: planFrom(parsed.plan, action) };
 }
 
 /** The summary a terminal gets, read once, with no server. @param {{ roots: string[], readOnly?: boolean, readingOptions?: import("./lib/project-reading.mjs").ReadingOptions }} options */
@@ -116,18 +148,10 @@ export function alreadyRunningWords(record) {
   return [`A companion over these folders is already running ${from} (process ${record.pid}). ${answers}`, `Open http://${LOOPBACK}:${record.port}/`].join("\n");
 }
 
-async function main(args) {
-  let options;
-  try {
-    options = optionsFrom(args);
-  } catch (error) {
-    console.error(`${error.message}\n${USAGE}`);
-    process.exitCode = 2;
-    return;
-  }
-  if (options.text) return console.log(summaryText(options));
+async function serve(options) {
   const instanceFolder = defaultInstanceFolder();
-  const first = await findInstanceFor(instanceFolder, options.roots);
+  // The start command has looked already, under its lock, and starts this one beside whatever runs: a viewer or an older companion.
+  const first = options.startedByOpen ? undefined : await findInstanceFor(instanceFolder, options.roots, undefined, { needsAnswers: !options.readOnly });
   if (first !== undefined) return console.log(alreadyRunningWords(first));
   const running = await startCompanion({ ...options, instanceFolder });
   console.log(startingWords(running));
@@ -137,6 +161,39 @@ async function main(args) {
   });
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+}
+
+function told({ text, exitCode }) {
+  console.log(text);
+  process.exitCode = exitCode;
+}
+
+function switched(command, change, words) {
+  const { mainCheckout } = boardFolderOf(command.roots[0]);
+  const path = change(mainCheckout);
+  const undoCommand = companionCommand(PLUGIN_FOLDER, mainCheckout, [command.undoFlag]);
+  return { text: `${words} (${path}).${undoCommand === undefined ? "" : ` ${command.undo} ${undoCommand}`}`, exitCode: 0 };
+}
+
+const ACTIONS = {
+  serve,
+  text: (command) => console.log(summaryText(command)),
+  status: async (command) => told(statusOf(await standingFor(command.roots[0]))),
+  open: async (command) => told(await openForPlanning({ root: command.roots[0], planId: command.plan, port: command.port, readOnly: command.readOnly })),
+  "keep-closed": (command) => told(switched({ ...command, undo: "To have it opened at planning:", undoFlag: "--open-at-planning" }, keepClosed, "This project keeps the companion closed at planning now")),
+  "open-at-planning": (command) => told(switched({ ...command, undo: "To keep it closed again:", undoFlag: "--keep-closed" }, openAtPlanning, "The companion opens at planning in this project now")),
+};
+
+async function main(args) {
+  let command;
+  try {
+    command = commandFrom(args);
+  } catch (error) {
+    console.error(`${error.message}\n${USAGE}`);
+    process.exitCode = 2;
+    return;
+  }
+  await ACTIONS[command.action](command);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

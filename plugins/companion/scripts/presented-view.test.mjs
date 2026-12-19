@@ -10,7 +10,7 @@ import { aboutView, planView } from "../web/views/plan.js";
 import { ticketDetail } from "../web/views/ticket-detail.js";
 import { workspaceText } from "./lib/text-route.mjs";
 
-const workspace = JSON.parse(readFileSync(new URL("../web/fixtures/workspace.json", import.meta.url), "utf8"));
+const workspace = JSON.parse(readFileSync(new URL("./fixtures/workspace.json", import.meta.url), "utf8"));
 const [garden] = workspace.projects;
 const journal = findPlan(garden, "GP-S1");
 
@@ -51,16 +51,16 @@ describe("a question its presentation covers", () => {
     assert.ok(textOf(original).includes("Layout: What does the journal show first?"));
     assert.ok(textOf(original).includes("C. Photos only, as a wall"));
     const actions = recordingActions();
-    const press = elements(firstQuestion(answerSection({ project: garden, plan: journal, actions }))).filter((element) => element.attributes.role === "radio")[2];
-    press.attributes.onclick();
+    const press = elements(firstQuestion(answerSection({ project: garden, plan: journal, actions }))).filter((element) => element.attributes.type === "radio")[2];
+    assert.deepEqual([press.attributes.name, press.attributes.value], ["GP-S1-question-1", "C"]);
+    press.attributes.onchange();
     assert.deepEqual(actions.picked, [[1, "C"]]);
   });
 
-  it("lets a read-only companion be read by keyboard but picks nothing", () => {
-    const actions = recordingActions();
-    const presses = elements(firstQuestion(answerSection({ project: garden, plan: journal, actions, readOnly: true }))).filter((element) => element.attributes.role === "radio");
-    presses.forEach((press) => press.attributes.onclick());
-    assert.deepEqual([actions.picked.length, presses[0].attributes["aria-disabled"]], [0, "true"]);
+  it("offers the choices as one radio group with none chosen, and in a read-only companion lets them be read, not picked", () => {
+    const radios = (readOnly) => elements(firstQuestion(answerSection({ project: garden, plan: journal, actions: recordingActions(), readOnly }))).filter((element) => element.attributes.type === "radio");
+    assert.deepEqual(radios(false).map((radio) => [radio.attributes.value, radio.attributes.checked, radio.attributes.disabled]), [["A", false, false], ["B", false, false], ["C", false, false]]);
+    assert.ok(radios(true).every((radio) => radio.attributes.disabled === true));
   });
 
   it("draws a comparison for a tradeoff and labels alone where a sentence says it", () => {
@@ -144,13 +144,13 @@ describe("a plan whose picture has Current and Proposed lines", () => {
   const actions = { ...recordingActions(), back() {} };
   const chainMarks = (tree) => /class="lane|Proposed, provisional|\u2192/.test(toHtml(tree));
 
-  it("shows no chain on its decision screen: the feature's name, its summary, then the question", () => {
+  it("shows no chain on its decision screen: why it is asked in its summary, then the question", () => {
     const page = planView(garden, journal, {}, actions);
     assert.equal(chainMarks(page), false);
     const text = textOf(page);
     assert.equal(text.includes("Notes app"), false);
-    const [title, summary, ask] = ["Garden journal", journal.presentation.summary, "What should you see when you open the journal?"].map((part) => text.indexOf(part));
-    assert.ok(title >= 0 && title < summary && summary < ask);
+    const [summary, ask] = [journal.presentation.summary, "What should you see when you open the journal?"].map((part) => text.indexOf(part));
+    assert.ok(summary >= 0 && summary < ask);
   });
 
   it("shows no chain in the reading of the plan, where its picture's lines stay as text in the analysis", () => {

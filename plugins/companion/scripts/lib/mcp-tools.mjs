@@ -4,7 +4,8 @@
 import { APP_RESOURCE_URI } from "./app-document.mjs";
 import { createAnswerDesk } from "./answer-desk.mjs";
 import { checkoutWords, mayTakeHere } from "./checkout.mjs";
-import { PICKUP_CODE } from "./handoffs.mjs";
+import { aboutWords } from "./discussions.mjs";
+import { PICKUP_CODE, isDiscussion } from "./handoffs.mjs";
 import { readProject } from "./project-reading.mjs";
 import { ownerWords, pickupLine, workspaceText } from "./text-route.mjs";
 import { buildWorkspace } from "./view-model.mjs";
@@ -29,13 +30,15 @@ const WORKSPACE_TOOL = {
 const ANSWER_TOOL = {
   name: "answer",
   title: "Queue an answer from the workspace view",
-  description: "The workspace view's own: queues the person's answer to a plan as a handoff, or withdraws one no session took. Never called for the person.",
+  description:
+    "The workspace view's own: queues the person's answer to a plan as a handoff, queues their words about a question or a part of the plan as a discussion that answers nothing, or withdraws one no session took. Never called for the person.",
   inputSchema: {
     type: "object",
     properties: {
-      action: { type: "string", enum: ["send", "withdraw"] },
+      action: { type: "string", enum: ["send", "discuss", "withdraw"] },
       project: PROJECT_ID,
       projectKey: { type: "string", description: "The project's key as the view showed it; a send is refused when it no longer matches the id." },
+      ownerShown: { type: "string", description: "The owner's checkout as the view showed it; a send is refused when the plan's owner changed since." },
       plan: { type: "string" },
       round: { type: "string" },
       revision: { type: "string" },
@@ -43,6 +46,8 @@ const ANSWER_TOOL = {
       answers: { type: "array", items: { type: "object", properties: { index: { type: "integer" }, letter: { type: "string" }, words: { type: "string" } }, required: ["index"] } },
       yes: { type: "boolean" },
       note: { type: "string" },
+      about: { type: "object", properties: { index: { type: "integer" }, section: { type: "string" } }, description: "What a discussion is about: one open question by its index, or one part of the plan." },
+      words: { type: "string", description: "A discussion's words, as the person wrote them." },
       pickupCode: { type: "string", pattern: CODE_PATTERN },
     },
     required: ["project"],
@@ -53,7 +58,7 @@ const TAKE_TOOL = {
   name: "take_answer",
   title: "Take one queued answer",
   description:
-    "Takes in one answer the person queued from the workspace, by its six-character pickup code, once, and returns the answers. Use it when the person says \"Take the companion answer <code>.\" It refuses an unknown code, one already taken, one whose plan changed since, and one addressed to another checkout. Taking records nothing on the board: write the decisions on the board yourself afterwards, with the board's own tools.",
+    "Takes in one answer or discussion the person queued from the workspace, by its six-character pickup code, once, and returns it. Use it when the person says \"Take the companion answer <code>.\" It refuses an unknown code, one already taken, one whose plan changed since, and one addressed to another checkout. Taking records nothing on the board: write an answer's decisions on the board yourself afterwards, with the board's own tools. A discussion answers nothing: reply to the person's words in the conversation, and the question stays open until they answer it.",
   inputSchema: {
     type: "object",
     properties: { code: { type: "string", pattern: CODE_PATTERN, description: "One pickup code, as the page shows it." }, project: PROJECT_ID },
@@ -78,10 +83,13 @@ function placeOf(handoff, here) {
   return { offerHere, why: `It is addressed to ${checkoutWords(handoff.intendedOwner)}, and this companion runs in ${checkoutWords(here)}. Say the line in a session in the checkout it is addressed to.` };
 }
 
+const DISCUSSION_QUEUED = "It is a discussion: it answers nothing, and the question stays open.";
+
 function queuedText(body, place) {
   const handoff = body.handoff;
   return [
     `Queued under ${handoff.pickupCode} in ${body.projectName}/${handoff.file}, for ${ownerWords(handoff.intendedOwner)}.`,
+    ...(isDiscussion(handoff) ? [DISCUSSION_QUEUED] : []),
     place.why,
     `To take it in, say in that session: ${pickupLine(handoff.pickupCode)}`,
   ].join("\n");
@@ -100,8 +108,21 @@ function receiptWords(receipt) {
   return receipt.ownerNotRecorded ? `${where} Its owner was not recorded, so it was taken here by its code.` : where;
 }
 
+/** A taken discussion says first that it is one, so the session replies to it and records no answer. */
+function discussionTakenText({ handoff, plan, project }) {
+  return [
+    `Taken: ${handoff.pickupCode}, a discussion of ${plan.title} (${plan.id}) in ${project.name} (${project.id}).`,
+    receiptWords(handoff.receipt),
+    "This is a discussion, not an answer: nothing was answered, and the question is still open.",
+    `About: ${aboutWords(handoff.about)}`,
+    `In their words: ${handoff.words}`,
+    "Reply to it in this conversation. Record no decision on the board from it: the plan's questions stay open until the person answers them.",
+  ].join("\n");
+}
+
 function takenText(body) {
   const { handoff, plan, project } = body;
+  if (isDiscussion(handoff)) return discussionTakenText(body);
   return [
     `Taken: ${handoff.pickupCode}, the answer to ${plan.title} (${plan.id}) in ${project.name} (${project.id}).`,
     receiptWords(handoff.receipt),
@@ -130,7 +151,7 @@ export function createCompanionTools({ roots, readOnly = false, readingOptions =
 
   function sendOrWithdraw(args) {
     if (args.action === "withdraw") return deskResult(desk.withdraw(args), (body) => `Withdrawn: ${body.handoff.pickupCode} is no longer queued.`);
-    const answer = desk.submit(args);
+    const answer = args.action === "discuss" ? desk.discuss(args) : desk.submit(args);
     if (answer.body.outcome === "refused") return deskResult(answer);
     const place = placeOf(answer.body.handoff, desk.checkoutHere(answer.body.handoff.projectId));
     return textResult(queuedText(answer.body, place), { ...answer.body, place });

@@ -1,17 +1,17 @@
-// The quiet top line, and behind one press the things a person rarely needs: the theme, whether the page is live, that
-// it was started read-only, and where each part of the view comes from.
+// Behind one press at the end of the top line, the things a person rarely needs: the theme, whether the page is live,
+// that it was started read-only, and where each part of the view comes from.
 import { h } from "../dom.js";
 import { evidenceSection } from "./evidence.js";
 
 /**
  * @typedef {import("../model.js").Project} Project
  * @typedef {import("../theme.js").ThemeChoice} ThemeChoice
- * @typedef {'sample' | 'live' | 'lost' | 'connecting'} Connection
+ * @typedef {'live' | 'lost' | 'connecting'} Connection
  * @typedef {{ theme: ThemeChoice, themeChoices: ThemeChoice[], connection: Connection, readOnly: boolean, project?: Project, now?: string }} SettingsView
  * @typedef {{ setTheme: (choice: ThemeChoice) => void }} SettingsActions
  */
 
-const CONNECTION_WORDS = { sample: "Showing sample data", live: "Live: redraws when a board changes", lost: "Not connected: showing the last read", connecting: "Connecting" };
+const CONNECTION_WORDS = { live: "Live: redraws when a board changes", lost: "Not connected: showing the last read", connecting: "Connecting" };
 
 /** @param {ThemeChoice} choice @param {SettingsView} view @param {SettingsActions} actions */
 function themeOption(choice, view, actions) {
@@ -29,13 +29,14 @@ function settingsBody(view, actions) {
     view.project && view.now ? evidenceSection(view.project, view.now) : null);
 }
 
-/** The top line: the page's name, a note only when the connection is lost, and Settings. @param {SettingsView} view @param {SettingsActions} actions */
-export function topLine(view, actions) {
-  return h(
-    "header",
-    { class: "top" },
-    h("p", { class: "wordmark" }, "Workspace", view.readOnly ? h("span", { class: "read-only-word", title: "Started read-only: it takes no answers and writes nothing in the project" }, "read-only") : null),
-    view.connection === "lost" ? h("p", { class: "connection-lost", role: "status" }, CONNECTION_WORDS.lost) : null,
-    h("details", { class: "settings" }, h("summary", null, "Settings"), settingsBody(view, actions)),
-  );
+/**
+ * The end of the top line: one quiet word when the companion was started read-only, a note only when the connection
+ * is lost, and Settings. @param {SettingsView} view @param {SettingsActions} actions
+ */
+export function settingsPart(view, actions) {
+  return [
+    view.readOnly ? h("span", { class: "read-only-word", key: "read-only", title: "Started read-only: it takes no answers and writes nothing in the project" }, "read-only") : null,
+    view.connection === "lost" ? h("p", { class: "connection-lost", role: "status", key: "lost" }, CONNECTION_WORDS.lost) : null,
+    h("details", { class: "settings", key: "settings" }, h("summary", null, "Settings"), settingsBody(view, actions)),
+  ];
 }

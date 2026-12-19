@@ -2,6 +2,10 @@
 // makes one, and which state it is in, each from what is on file. Pure: values in, values out.
 
 export const HANDOFF_VERSION = 1;
+// A discussion is a handoff of its own kind, at a version a reader that knows only answers leaves alone, so no
+// companion ever takes one as an answer.
+export const DISCUSSION_VERSION = 2;
+export const DISCUSSION_KIND = "discussion";
 export const PICKUP_CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 // No 0, O, 1 or I, so a code read aloud or retyped from a screen comes out the same.
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -23,7 +27,12 @@ const ANSWERABLE_STATES = new Set(["questions", "awaits-yes"]);
  * }} Handoff
  * @typedef {"queued" | "taken" | "recorded" | "answered-differently" | "withdrawn" | "stale"} HandoffState
  * @typedef {{ question: string, answer: string }} RecordedAnswer
- * @typedef {Handoff & { state: HandoffState, recorded?: RecordedAnswer[] }} HandoffView
+ * @typedef {{ index: number, question: string } | { section: string, heading: string }} DiscussionAbout
+ * @typedef {{
+ *   version: 2, kind: "discussion", sendId: string, pickupCode: string, projectId: string, planId: string, round: string,
+ *   revision: string, intendedOwner: IntendedOwner, about: DiscussionAbout, words: string, createdAt: string, receipt?: Receipt
+ * }} Discussion
+ * @typedef {(Handoff | Discussion) & { state: HandoffState, recorded?: RecordedAnswer[] }} HandoffView
  * @typedef {{
  *   id: string, state: string, round: string, revision: string, answerSentFromBoard?: true,
  *   owner: import("./ownership.mjs").Owner, questions: import("./story-parts.mjs").Question[],
@@ -46,11 +55,12 @@ export function choicesOf(question) {
 export const writtenQuestion = (question) => (question.topic === undefined ? question.question : `${question.topic}: ${question.question}`);
 
 /** @returns {Refusal} */
-const refused = (status, reason, message, extra = {}) => ({ outcome: "refused", status, reason, message, ...extra });
+export const refused = (status, reason, message, extra = {}) => ({ outcome: "refused", status, reason, message, ...extra });
 
 const isText = (value) => typeof value === "string";
 
-function wordsOf(value) {
+/** The person's own words, trimmed and kept to a length, or nothing when there are none. */
+export function wordsOf(value) {
   const words = isText(value) ? value.trim() : "";
   return words === "" ? undefined : words.slice(0, WORDS_LIMIT);
 }
@@ -96,8 +106,19 @@ export function answerContentOf(plan, request) {
   return hasContent(content) ? { content } : { problem: "Nothing to send: pick or write an answer first." };
 }
 
-const sendIdProblem = (_plan, request) =>
+export const sendIdProblem = (_plan, request) =>
   SEND_ID.test(String(request.sendId)) ? undefined : refused(400, "no-send-id", "The send carried no send id. Reload the page and send again.");
+
+/** The checkout an owner names, as one key; the page sends the key of the owner it showed. */
+export const ownerKeyOf = (owner) => (owner.known ? `${owner.branch ?? ""}|${owner.worktree ?? ""}` : "not-recorded");
+
+const checkoutShownWords = (owner) => (owner.known ? `the checkout on ${[owner.branch && `branch ${owner.branch}`, owner.worktree && `worktree ${owner.worktree}`].filter(Boolean).join(", ")}` : "no recorded owner");
+
+// A page that names no owner it showed is not checked here: the checkout is still bound to the handoff from the plan.
+export const ownerMoved = (plan, request) =>
+  !isText(request.ownerShown) || request.ownerShown === ownerKeyOf(plan.owner)
+    ? undefined
+    : refused(409, "owner-moved", `${plan.id} belongs to ${checkoutShownWords(plan.owner)} now, not the checkout shown when this was written. Nothing was sent and your draft is kept: read where it goes, then send again.`);
 
 const alreadyAnswered = (plan) =>
   plan.answerSentFromBoard === true || !ANSWERABLE_STATES.has(plan.state)
@@ -114,17 +135,23 @@ const scopeMoved = (plan, request) =>
     ? undefined
     : refused(409, "scope-moved", `The questions of ${plan.id} are the same, but what the plan would start changed since this answer was written. Nothing was queued and your draft is kept: read the tickets again, then send.`);
 
-const SEND_CHECKS = [sendIdProblem, alreadyAnswered, questionsMoved, scopeMoved];
+const SEND_CHECKS = [sendIdProblem, alreadyAnswered, questionsMoved, scopeMoved, ownerMoved];
 
 /** @param {import("./ownership.mjs").Owner} owner @returns {IntendedOwner} */
-function intendedOwnerOf(owner) {
+export function intendedOwnerOf(owner) {
   const checkout = { ...(owner.branch === undefined ? {} : { branch: owner.branch }), ...(owner.worktree === undefined ? {} : { worktree: owner.worktree }) };
   return { known: owner.known, ...checkout, basis: owner.basis };
 }
 
 const contentKey = (record) => JSON.stringify({ answers: record.answers, yes: record.yes, note: record.note });
 
-const openInRound = (handoffs, plan) => handoffs.find((handoff) => handoff.planId === plan.id && handoff.round === plan.round && OPEN_STATES.has(handoff.state));
+/** @param {{ kind?: string }} handoff */
+export const isDiscussion = (handoff) => handoff.kind === DISCUSSION_KIND;
+
+// A discussion answers nothing, so it never stands in the way of an answer to the same questions.
+const isOpenAnswerTo = (plan) => (handoff) => !isDiscussion(handoff) && handoff.planId === plan.id && handoff.round === plan.round && OPEN_STATES.has(handoff.state);
+
+const openInRound = (handoffs, plan) => handoffs.find(isOpenAnswerTo(plan));
 
 function sendWithRoundChecked(context, content) {
   const open = openInRound(context.handoffs, context.plan);
@@ -166,8 +193,8 @@ export function decideSubmission(context) {
 /** Only a handoff no session took yet can be withdrawn. @param {HandoffView[]} handoffs @param {unknown} pickupCode */
 export function decideWithdrawal(handoffs, pickupCode) {
   const handoff = handoffs.find((candidate) => candidate.pickupCode === pickupCode);
-  if (handoff === undefined) return refused(404, "no-such-handoff", `No answer is queued under ${String(pickupCode)}.`);
-  if (!UNTAKEN_STATES.has(handoff.state)) return refused(409, "not-withdrawable", `The answer under ${handoff.pickupCode} is ${handoff.state}, so it can no longer be withdrawn.`);
+  if (handoff === undefined) return refused(404, "no-such-handoff", `Nothing is queued under ${String(pickupCode)}.`);
+  if (!UNTAKEN_STATES.has(handoff.state)) return refused(409, "not-withdrawable", `What is queued under ${handoff.pickupCode} is ${handoff.state}, so it can no longer be withdrawn.`);
   return { outcome: "withdrawn", handoff };
 }
 
@@ -208,7 +235,10 @@ const recordingOf = (handoff, plan) => (handoff.yes === undefined ? answersRecor
  * Derived, never claimed: recorded only when the board shows the same answer, taken only from a receipt on the handoff.
  * @param {Handoff} handoff @param {PlanAsked} plan @returns {{ state: HandoffState, recorded?: RecordedAnswer[] }}
  */
-export function handoffStateOf(handoff, plan) {
+export const handoffStateOf = (handoff, plan) => (isDiscussion(handoff) ? discussionStateOf(handoff, plan) : answerStateOf(handoff, plan));
+
+/** @param {Handoff} handoff @param {PlanAsked} plan @returns {{ state: HandoffState, recorded?: RecordedAnswer[] }} */
+function answerStateOf(handoff, plan) {
   const recording = recordingOf(handoff, plan);
   if (recording.differs.length > 0) return { state: "answered-differently", recorded: recording.differs };
   if (recording.isComplete) return { state: "recorded" };
@@ -218,16 +248,34 @@ export function handoffStateOf(handoff, plan) {
 
 const isAskedAsNow = (handoff, plan) => handoff.round === plan.round && handoff.revision === plan.revision;
 
+/** A discussion is never recorded and never answered differently: it is picked up, waits, or the plan moved under it. */
+function discussionStateOf(handoff, plan) {
+  if (handoff.receipt !== undefined) return { state: "taken" };
+  return { state: isAskedAsNow(handoff, plan) ? "queued" : "stale" };
+}
+
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 const HANDOFF_TEXT_FIELDS = ["sendId", "projectId", "planId", "round", "revision", "createdAt"];
 
-const isAddressed = (value) => value.version === HANDOFF_VERSION && PICKUP_CODE.test(String(value.pickupCode));
+const isAddressed = (value) => PICKUP_CODE.test(String(value.pickupCode)) && HANDOFF_TEXT_FIELDS.every((field) => isText(value[field])) && isPlainObject(value.intendedOwner);
 
-const hasItsParts = (value) => HANDOFF_TEXT_FIELDS.every((field) => isText(value[field])) && Array.isArray(value.answers) && isPlainObject(value.intendedOwner);
+// Written by 0.1.0 and still the shape of every answer: version 1 and no kind.
+const isAnswerShaped = (value) => value.version === HANDOFF_VERSION && value.kind === undefined && Array.isArray(value.answers);
 
-/** A file that does not hold a handoff of this version is not one. @param {unknown} value @returns {value is Handoff} */
-export const isHandoff = (value) => isPlainObject(value) && isAddressed(value) && hasItsParts(value);
+const isAboutQuestion = (about) => Number.isInteger(about.index) && isText(about.question);
+
+const isAboutSection = (about) => isText(about.section) && isText(about.heading);
+
+const isAboutSomething = (about) => isPlainObject(about) && (isAboutQuestion(about) || isAboutSection(about));
+
+const isDiscussionShaped = (value) => value.version === DISCUSSION_VERSION && isDiscussion(value) && isText(value.words) && isAboutSomething(value.about);
+
+/**
+ * A file that holds an answer or a discussion with every part is a handoff; anything else is not one.
+ * @param {unknown} value @returns {value is Handoff | Discussion}
+ */
+export const isHandoff = (value) => isPlainObject(value) && isAddressed(value) && (isAnswerShaped(value) || isDiscussionShaped(value));
 
 /** @param {unknown} value @returns {value is Receipt} */
 export const isReceipt = (value) => isPlainObject(value) && isText(value.takenAt);

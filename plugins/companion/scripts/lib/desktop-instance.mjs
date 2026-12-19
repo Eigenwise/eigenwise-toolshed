@@ -5,9 +5,9 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { INSTANCE_NAME, isInstanceRecord, pagesOpenFrom } from "./standing.mjs";
 
 const ANSWER_MILLISECONDS = 1500;
-const INSTANCE_NAME = /^[A-Za-z0-9-]+\.json$/;
 
 /** @typedef {{ version: 1, pid: number, port: number, instanceId: string, roots: string[], kind: "terminal" | "desktop", readOnly: boolean, startedAt: string }} InstanceRecord */
 
@@ -24,9 +24,6 @@ export function writeInstance(folder, record) {
   renameSync(partial, path);
   return path;
 }
-
-const isInstanceRecord = (record) =>
-  [Number.isInteger(record?.pid), Number.isInteger(record?.port), typeof record?.instanceId === "string", Array.isArray(record?.roots)].every(Boolean);
 
 function recordAt(path) {
   try {
@@ -64,15 +61,18 @@ export function isProcessAlive(pid) {
   }
 }
 
-/** Whether the port answers GET /api/instance with this id, within a second and a half. */
-export async function answersAs(port, instanceId) {
+/** How many pages wait on this instance's change stream, within a second and a half, or nothing when its port does not answer as it. */
+export async function pagesOpenOn(port, instanceId) {
   try {
     const answer = await fetch(`http://127.0.0.1:${port}/api/instance`, { signal: AbortSignal.timeout(ANSWER_MILLISECONDS) });
-    return answer.ok && (await answer.json()).instanceId === instanceId;
+    return answer.ok ? pagesOpenFrom(await answer.text(), instanceId) : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
+
+/** Whether the port answers GET /api/instance with this id. */
+export const answersAs = async (port, instanceId) => (await pagesOpenOn(port, instanceId)) !== undefined;
 
 /** @param {InstanceRecord | undefined} record */
 export async function isLive(record, checks = { isProcessAlive, answersAs }) {
@@ -98,9 +98,19 @@ export async function liveInstances(folder, checks) {
   return live;
 }
 
-/** The live companion over these same folders, or nothing. */
-export async function findInstanceFor(folder, roots, checks) {
-  return (await liveInstances(folder, checks)).find((record) => sameRoots(record.roots, roots));
+/** The live instances in the folder, leaving every file where it is: a look, not a start. */
+export async function liveRecordsIn(folder, checks) {
+  const live = [];
+  for (const file of instanceFilesIn(folder)) if (await isLive(file.record, checks)) live.push(file.record);
+  return live;
+}
+
+/**
+ * The live companion over these same folders, or nothing. A read-only one is a viewer: it answers a start that is
+ * itself read-only, never one that needs to take answers.
+ */
+export async function findInstanceFor(folder, roots, checks, { needsAnswers = false } = {}) {
+  return (await liveInstances(folder, checks)).find((record) => sameRoots(record.roots, roots) && !(needsAnswers && record.readOnly));
 }
 
 /** The live companion that holds this port, or nothing when the port is held by something else or by none. */

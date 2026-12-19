@@ -45,6 +45,12 @@ export function h(tag, attributes, ...children) {
   return { tag, attributes: all, children: flatten(children), key };
 }
 
+/** What a field holds, read from the event it fired; nothing when the event came from anything else. @param {Event} event */
+export function fieldValue(event) {
+  const target = event.target;
+  return target && "value" in target && typeof target.value === "string" ? target.value : "";
+}
+
 /** @param {string} text */
 function escapeText(text) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -125,10 +131,19 @@ function writeAttributes(element, attributes) {
   drawnAttributes.set(element, attributes);
 }
 
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+/** The few drawing elements the small icons use; an element made outside their namespace draws nothing. */
+const SVG_TAGS = new Set(["svg", "path", "rect", "circle", "polyline"]);
+
+/** @param {string} tag */
+function elementFor(tag) {
+  return SVG_TAGS.has(tag) ? document.createElementNS(SVG_NAMESPACE, tag) : document.createElement(tag);
+}
+
 /** @param {Child} child @returns {Node} */
 function create(child) {
   if (typeof child === "string") return document.createTextNode(child);
-  const element = document.createElement(child.tag);
+  const element = elementFor(child.tag);
   if (child.key) nodeKeys.set(element, child.key);
   return update(element, child);
 }

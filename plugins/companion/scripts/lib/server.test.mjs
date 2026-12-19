@@ -134,6 +134,18 @@ describe("events", () => {
     return opened.then(() => heard);
   }
 
+  it("refuses the change stream to a page of another origin, and counts only its own pages", async () => {
+    const pagesOpen = async () => (await (await fetch(`http://127.0.0.1:${companion.port}/api/instance`)).json()).pagesOpen;
+    const before = await pagesOpen();
+    const foreign = await fetch(`http://127.0.0.1:${companion.port}/api/events`, { headers: { Origin: "http://evil.example" }, signal: AbortSignal.timeout(5000) });
+    assert.equal(foreign.status, 403);
+    assert.equal(await pagesOpen(), before);
+    const own = await fetch(`http://127.0.0.1:${companion.port}/api/events`, { headers: { Origin: `http://127.0.0.1:${companion.port}` }, signal: AbortSignal.timeout(5000) });
+    assert.equal(own.status, 200);
+    assert.equal(await pagesOpen(), before + 1);
+    await own.body.cancel();
+  });
+
   it("sends one changed event, naming the project, when a ticket file changes", async () => {
     const heard = await listen(companion.port);
     await wait(100);

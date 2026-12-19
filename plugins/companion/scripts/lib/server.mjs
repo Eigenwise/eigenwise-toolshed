@@ -1,7 +1,7 @@
 // The loopback server: the page, its assets, the view model and a stream that says which project changed. It binds
 // 127.0.0.1 only, answers only a request whose Host is that address and port, sends no CORS header, and takes no path,
 // file or command from a request: a project is named by its id and an asset by a plain name under the web folder.
-// The one thing it takes is an answer: a POST from its own page, with that page's Origin and the key the page was given.
+// The one thing it takes is an answer or a discussion: a POST from its own page, with that page's Origin and the key the page was given.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -24,6 +24,7 @@ const FIXED_ROUTES = new Map([
 const POSTED_ROUTES = new Map([
   ["/api/answers", "submit"],
   ["/api/answers/withdraw", "withdraw"],
+  ["/api/discussions", "discuss"],
 ]);
 const TOKEN_HEADER = "x-companion-token";
 const TOKEN_PLACE = '<meta name="companion-token" content="">';
@@ -127,10 +128,14 @@ function serveAsset(_request, response, state, route) {
 
 const serveWorkspace = (_request, response, state) => send(response, 200, JSON_TYPE, JSON.stringify(state.readWorkspace()));
 
-// Which companion answers on this port, so a second start can tell its own running server from anything else there.
-const serveInstance = (_request, response, state) => send(response, 200, JSON_TYPE, JSON.stringify({ instanceId: state.instanceId }));
+// Which companion answers on this port, so a second start can tell its own running server from anything else there,
+// and how many pages wait on its change stream, so a running server is never taken for a page someone can see.
+const serveInstance = (_request, response, state) => send(response, 200, JSON_TYPE, JSON.stringify({ instanceId: state.instanceId, pagesOpen: state.listeners.size }));
 
+// A page of another origin never counts as a page open here: only a request with no Origin or this server's own is kept.
 function openEvents(request, response, state) {
+  const origin = request.headers.origin;
+  if (origin !== undefined && origin !== `http://${state.expectedHost}`) return send(response, 403, TEXT, "Refused: the change stream is for this companion's own page.\n");
   response.writeHead(200, { ...BASE_HEADERS, "Content-Type": "text/event-stream; charset=utf-8", Connection: "keep-alive" });
   response.write(": connected\n\n");
   state.listeners.add(response);
@@ -246,12 +251,12 @@ function writeToAll(listeners, text) {
 
 // Without a desk the companion takes no answers: each one is refused and nothing is written.
 const NO_DESK_ANSWER = { status: 405, body: { outcome: "refused", reason: "read-only", message: "This companion takes no answers." } };
-const NO_DESK = { submit: () => NO_DESK_ANSWER, withdraw: () => NO_DESK_ANSWER };
+const NO_DESK = { submit: () => NO_DESK_ANSWER, discuss: () => NO_DESK_ANSWER, withdraw: () => NO_DESK_ANSWER };
 
 /**
  * @param {{
  *   readWorkspace: () => unknown, webFolder?: string, instanceId?: string,
- *   desk?: { submit: (body: Record<string, unknown>) => { status: number, body: unknown }, withdraw: (body: Record<string, unknown>) => { status: number, body: unknown } }
+ *   desk?: Record<"submit" | "discuss" | "withdraw", (body: Record<string, unknown>) => { status: number, body: unknown }>
  * }} options
  */
 export function createCompanionServer(options) {

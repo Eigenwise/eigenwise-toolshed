@@ -1,6 +1,6 @@
 // The view's line to an MCP host that draws it inline: JSON-RPC over postMessage with the window that holds it. The
 // workspace arrives as the result of the tool call that opened the view; a refresh or an answer is a tool call through
-// the host. Nothing is said to the conversation unless the person presses for it.
+// the host. Nothing is said to the conversation unless the person presses for it: Take it here, or Discuss.
 
 /**
  * @typedef {import("./model.js").Workspace} Workspace
@@ -29,6 +29,17 @@ function replyOf(result) {
 /** @param {any} context */
 function themeOf(context) {
   return context?.theme === "light" || context?.theme === "dark" ? context.theme : undefined;
+}
+
+/** How long a message to the conversation may take before the page says it was not passed on. */
+const MESSAGE_WAIT_MILLISECONDS = 10000;
+
+/** A host call that settles within the wait, or is refused after it. @template Reply @param {Promise<Reply>} call @returns {Promise<Reply>} */
+function withinWait(call) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("The host did not answer in time.")), MESSAGE_WAIT_MILLISECONDS);
+    call.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+  });
 }
 
 /**
@@ -171,14 +182,25 @@ export function createMcpAppTransport(where = {}) {
       return callAnswer({ action: "send", ...body });
     },
 
+    /** @param {Record<string, unknown>} body */
+    sendDiscussion(body) {
+      return callAnswer({ action: "discuss", ...body });
+    },
+
     /** @param {string} projectId @param {string} pickupCode */
     withdrawAnswer(projectId, pickupCode) {
       return callAnswer({ action: "withdraw", project: projectId, pickupCode });
     },
 
-    /** Only on the person's press: asks this conversation to take one queued answer by its code. @param {string} line */
-    askConversation(line) {
-      return request("ui/message", { role: "user", content: [{ type: "text", text: line }] });
+    /** Only on the person's press: asks this conversation to take one queued answer or discussion by its code. @param {string} line */
+    /**
+     * A message the host answers with an error result, or not within the wait, was not passed on: the caller says so
+     * and keeps the words. @param {string} line
+     */
+    async askConversation(line) {
+      const result = await withinWait(request("ui/message", { role: "user", content: [{ type: "text", text: line }] }));
+      if (result?.isError === true) throw new Error("The host did not take the message.");
+      return result;
     },
 
     /** Only on a press: the host opens the address, if it allows it. @param {string} url */

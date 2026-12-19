@@ -6,11 +6,20 @@ import { paragraphsOf } from "../prose.js";
 /**
  * @typedef {import("../model.js").Owner} Owner
  * @typedef {import("../model.js").Item} Item
- * @typedef {'board' | 'parents' | 'plan' | 'about' | 'ticket'} View
- * The board of one parent (its id, or none for the one last chosen), the project's parents, a plan's decision, the
- * calm reading of a plan, and one task.
+ * @typedef {'overview' | 'board' | 'parents' | 'plan' | 'about' | 'ticket'} View
+ * Every project at once, the board of one parent (its id, or none for the one last chosen), the project's parents, a
+ * plan's decision, the calm reading of a plan, and one task.
  * @typedef {{ projectId?: string, view: View, id?: string }} Route
  */
+
+/** The overview of every project. Project ids are the server's own (`p1`), so this word never names one. */
+export const OVERVIEW_HREF = "#/overview";
+const OVERVIEW = "overview";
+
+/** A board with no feature named is the project itself, so its address carries no view. @param {View | undefined} view @param {string | undefined} id */
+function viewPart(view, id) {
+  return view === "board" && !id ? "" : view ?? "";
+}
 
 /**
  * @param {string} projectId
@@ -18,15 +27,42 @@ import { paragraphsOf } from "../prose.js";
  * @param {string} [id]
  */
 export function routeHref(projectId, view, id) {
-  const parts = [projectId, view === "board" && !id ? "" : view ?? "", id ?? ""].filter(Boolean);
+  if (view === OVERVIEW) return OVERVIEW_HREF;
+  const parts = [projectId, viewPart(view, id), id ?? ""].filter(Boolean);
   return `#/${parts.map(encodeURIComponent).join("/")}`;
 }
 
 /** @param {string} hash @returns {Route} */
 export function parseRoute(hash) {
-  const [projectId, view, id] = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  return parts[0] === OVERVIEW && parts.length === 1 ? { view: OVERVIEW } : projectRoute(parts);
+}
+
+/** @param {string[]} parts @returns {Route} */
+function projectRoute([projectId, view, id]) {
   const known = VIEWS.has(view) ? /** @type {View} */ (view) : "board";
   return { projectId: projectId || undefined, view: known, id: known === "parents" || !id ? undefined : id };
+}
+
+/**
+ * The same address with its project's id moved to the id that project has now; an address in a project that is gone
+ * becomes the overview. @param {string} href @param {Map<string, string | undefined>} movedIds
+ */
+export function hrefMoved(href, movedIds) {
+  const route = parseRoute(href);
+  if (!route.projectId || !movedIds.has(route.projectId)) return href;
+  const id = movedIds.get(route.projectId);
+  return id ? routeHref(id, route.view, route.id) : OVERVIEW_HREF;
+}
+
+/**
+ * One level up from a route: a task goes to its feature's work breakdown; a feature's tabs and a project's page go to
+ * the overview. @param {Route} route @param {string | undefined} parentId the feature on screen
+ */
+export function routeAbove(route, parentId) {
+  if (route.view === OVERVIEW) return undefined;
+  const projectId = route.projectId;
+  return projectId && route.view === "ticket" ? routeHref(projectId, "board", parentId) : OVERVIEW_HREF;
 }
 
 const VIEWS = new Set(["board", "parents", "plan", "about", "ticket"]);
