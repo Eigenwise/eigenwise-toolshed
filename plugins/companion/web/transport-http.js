@@ -1,5 +1,5 @@
-// The page's only line to the companion: the view model, a quiet "something changed" stream and the answers it sends,
-// all to the page's own origin.
+// The page's only line to the companion: the view model, a quiet "something changed" stream and the answers and
+// discussions it sends, all to the page's own origin.
 
 /** @typedef {import("./model.js").Workspace} Workspace */
 
@@ -7,8 +7,8 @@
  * @param {string | URL} url
  * @returns {Promise<Workspace>}
  */
-export async function fetchWorkspace(url = "api/workspace") {
-  const response = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store" });
+export async function fetchWorkspace() {
+  const response = await fetch("api/workspace", { headers: { accept: "application/json" }, cache: "no-store" });
   if (!response.ok) throw new Error(`the companion answered ${response.status} ${response.statusText}`);
   return /** @type {Promise<Workspace>} */ (response.json());
 }
@@ -53,6 +53,11 @@ async function post(url, body) {
 /** @param {unknown} body */
 export function sendAnswer(body) {
   return post("api/answers", body);
+}
+
+/** @param {unknown} body */
+export function sendDiscussion(body) {
+  return post("api/discussions", body);
 }
 
 /** @param {string} projectId @param {string} pickupCode */

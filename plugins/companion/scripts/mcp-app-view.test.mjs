@@ -84,14 +84,12 @@ async function answerAndSend(view, planId) {
   assert.ok(radio && isShown(radio), `the first answer of ${planId} is drawn and shown`);
   radio.checked = true;
   radio.onchange({ target: radio });
-  assert.equal(view.shownButton("Send"), undefined, "Send waits behind the questions");
-  view.shownButton("Next: check and send").onclick({});
-  const send = view.shownButton("Send");
-  assert.ok(send && send.getAttribute("disabled") === null, "Send is shown and can be pressed");
-  assert.ok(view.text().includes("Sending for: Project shop / Feature / Ticket"), "the project and the feature are named above Send");
+  const send = view.shownButton("Submit answer");
+  assert.ok(send && send.getAttribute("disabled") === null, "Submit answer is shown beside the question and can be pressed");
+  assert.match(view.text(), /What Submit answer sendsFor Receipt emails in shop:|What Submit answer sendsFor Gift cards in shop:/, "the project and the feature are named in what is sent");
   send.onclick({});
-  await until(() => /Queued [A-Z2-9]{6}/.test(view.text()), "the answer to be queued");
-  const code = /Queued ([A-Z2-9]{6})/.exec(view.text())[1];
+  await until(() => /Queued, not yet picked up [A-Z2-9]{6}/.test(view.text()), "the answer to be queued");
+  const code = /Queued, not yet picked up ([A-Z2-9]{6})/.exec(view.text())[1];
   await until(() => view.sent("tools/call").some((message) => message.params.name === "workspace"), "the view to read the workspace again");
   await wait(100);
   return code;
@@ -116,9 +114,10 @@ describe("the inline view in an MCP host", () => {
     assert.ok(view.text().includes("Gift cards"));
     assert.ok(view.text().includes("Receipt emails"));
     const links = view.frame.app && [...elementsUnder(view.frame.app)].filter((element) => element.tagName === "A").map((element) => textUnder(element));
-    // Only the two features that share a name are told apart by their id; every other name stands alone.
-    assert.ok(links.includes("Gift cards"), links.join(" | "));
-    assert.deepEqual(links.filter((text) => /SH-S?\d/.test(text)).sort(), ["Receipt emails SH-S1", "Receipt emails SH-S2"]);
+    // It opens on the overview. Only the two features that share a name are told apart by their id; every other name
+    // stands alone.
+    assert.ok(links.includes("Gift cardsWaiting for you"), links.join(" | "));
+    assert.deepEqual(links.filter((text) => /SH-S?\d/.test(text)).sort(), ["Receipt emails SH-S1Waiting for you", "Receipt emails SH-S2Waiting for you"]);
     assert.equal(view.fetchCalls(), 0);
     assert.deepEqual(view.sent("tools/call"), [], "nothing was asked of the host before the view drew");
     assert.equal(view.frame.window.document.documentElement.getAttribute("data-theme"), "dark");
@@ -135,7 +134,7 @@ describe("the inline view in an MCP host", () => {
     press.onclick({});
     await until(() => view.sent("ui/message").length === 1, "the press to ask the conversation");
     assert.deepEqual(view.sent("ui/message")[0].params, { role: "user", content: [{ type: "text", text: `Take the companion answer ${code}.` }] });
-    assert.ok(view.text().includes(`Asked this conversation to take ${code}.`));
+    assert.ok(view.text().includes(`Passed to this conversation as "Take the companion answer ${code}.". It shows as picked up once a session takes it.`));
     assert.equal(view.fetchCalls(), 0);
   });
 
@@ -211,14 +210,14 @@ describe("the inline view from a read-only MCP server", () => {
   it("is marked read-only in the document it serves, and offers no Send at any step", async () => {
     assert.equal((await metasOfServedDocument(server))["companion-read-only"], "yes");
     const overview = await openView(server);
-    assert.ok(overview.text().startsWith("Workspaceread-only"), "one quiet word says the mode");
+    const word = elementsUnder(overview.frame.app).find((element) => element.getAttribute("class") === "read-only-word");
+    assert.equal(word && textUnder(word), "read-only", "one quiet word says the mode");
     const leads = elementsUnder(overview.frame.app).filter((element) => element.tagName === "A" && /\/plan\//.test(element.getAttribute("href") ?? "")).map((element) => textUnder(element));
-    assert.ok(leads.includes("View the question"), leads.join(" | "));
+    assert.ok(leads.length > 0, "the waiting rows lead to their questions");
     assert.equal(leads.some((text) => /answer/i.test(text)), false, "no press promises an answer");
     const view = await openView(server, { id: "SH-S3" });
-    assert.equal(view.shownButton("Next: check and send"), undefined, "nothing leads to a send step that would be empty");
-    assert.equal(view.shownButton("Send"), undefined);
-    assert.equal(view.button("Send"), undefined);
+    assert.equal(view.shownButton("Submit answer"), undefined);
+    assert.equal(view.button("Submit answer"), undefined);
     assert.ok(view.text().includes("started read-only, so it takes no answers"));
   });
 });

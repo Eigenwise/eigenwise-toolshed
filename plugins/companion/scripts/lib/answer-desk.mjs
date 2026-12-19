@@ -1,9 +1,10 @@
-// Takes an answer sent from the page, or its withdrawal, for one project named by its id, and a session's take of one
-// queued answer by its code. It reads that project fresh, decides by the rules in handoffs.mjs and taking.mjs, and
+// Takes an answer or a discussion sent from the page, or its withdrawal, for one project named by its id, and a
+// session's take of one queued handoff by its code. It reads that project fresh, decides by the rules in handoffs.mjs and taking.mjs, and
 // writes only in the project's handoff folder: never a board file.
 import { randomBytes } from "node:crypto";
 import { checkoutHolding } from "./checkout.mjs";
 import { handoffExists, handoffFileShown, removeHandoff, removeReceipt, writeHandoff, writeReceipt } from "./handoff-files.mjs";
+import { decideDiscussion } from "./discussions.mjs";
 import { PICKUP_CODE, decideSubmission, decideWithdrawal, pickupCodeFrom } from "./handoffs.mjs";
 import { readProject } from "./project-reading.mjs";
 import { decideTake } from "./taking.mjs";
@@ -120,16 +121,31 @@ export function createAnswerDesk({ roots, readingOptions = {}, now = Date.now, o
     return { status: 201, body: { outcome: "created", projectName: found.project.name, handoff } };
   }
 
+  /** The plan a send names, in the project it was shown under, with what a decision needs; or why there is none. */
+  function sendContext(request) {
+    const found = projectNamed(request.project);
+    if (isAnotherProject(found, request)) return { refusal: refusal(409, "project-moved", "The project shown above Send is not the one under that id any more. Nothing was queued; your draft is kept.") };
+    const plan = found?.project.plans.find((candidate) => candidate.id === request.plan);
+    if (plan === undefined) return { refusal: refusal(404, "no-such-plan", "That plan is not on this board. Nothing was queued.") };
+    const pickupCode = freshCode(new Set(found.read.handoffs.map((handoff) => handoff.pickupCode)));
+    return { found, context: { plan, projectId: found.project.id, request, handoffs: handoffsOfProject(found.project), now: now(), pickupCode } };
+  }
+
+  /** @param {Record<string, unknown>} request @param {(context: object) => object} decide @returns {DeskAnswer} */
+  function decideAndKeep(request, decide) {
+    const sent = sendContext(request);
+    return sent.refusal ?? keep(decide(sent.context), sent.found);
+  }
+
   return {
     /** @param {Record<string, unknown>} request @returns {DeskAnswer} */
     submit(request) {
-      const found = projectNamed(request.project);
-      if (isAnotherProject(found, request)) return refusal(409, "project-moved", "The project shown above Send is not the one under that id any more. Nothing was queued; your draft is kept.");
-      const plan = found?.project.plans.find((candidate) => candidate.id === request.plan);
-      if (plan === undefined) return refusal(404, "no-such-plan", "That plan is not on this board. Nothing was queued.");
-      const handoffs = handoffsOfProject(found.project);
-      const pickupCode = freshCode(new Set(found.read.handoffs.map((handoff) => handoff.pickupCode)));
-      return keep(decideSubmission({ plan, projectId: found.project.id, request, handoffs, now: now(), pickupCode }), found);
+      return decideAndKeep(request, decideSubmission);
+    },
+
+    /** Queues the person's words about a question or a part of a plan as a discussion: never an answer. @param {Record<string, unknown>} request @returns {DeskAnswer} */
+    discuss(request) {
+      return decideAndKeep(request, decideDiscussion);
     },
 
     /** @param {Record<string, unknown>} request @returns {DeskAnswer} */

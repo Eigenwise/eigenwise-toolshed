@@ -49,7 +49,7 @@ const safeInStyle = (text) => text.replace(/<\/(style)/gi, "<\\/$1");
 /** The modules as one script, entry last. */
 export const appScript = () => modulesInOrder(ENTRY).map((module) => wrapped(module.name, module.source)).join("\n\n");
 
-/** The styles with no font to fetch: the host's Georgia and system sans stand in. */
+/** The styles with no font to fetch: the host's system sans stands in. */
 export const appStyles = () => readWeb("styles.css").replace(FONT_FACE, "");
 
 /** The whole document an MCP host draws; a read-only server says so in it, so the view offers no Send. */

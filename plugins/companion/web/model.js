@@ -12,7 +12,7 @@
  * @typedef {{ proposals: Proposal[], byStatus: Record<string, number>, round?: { id: string, started: string, stage: string, findings: number, answered: number } }} QuartermasterEvidence
  * @typedef {{ sessions: { session: string, lastTurnAt: string, model: string, turns: number }[] }} UsageEvidence
  * @typedef {{ pathRules: string[], promptRules: string[] }} RulesEvidence
- * @typedef {{ id: string, title: string, status: string, kind: string, mode: string, category: string, story?: string, branch?: string, pullRequest?: string, blockedBy: Blocker[], waitsOn?: Blocker[], owner: Owner, lastLog?: { at: string, text: string }, doneWhen?: string, issue?: string, reviewedWithStory?: boolean, reviewEnded?: 'passed' | 'found-problems' | 'skipped', delivery?: DeliveryFacts, what?: Span[], doneWhenItems?: Span[][], evidence?: Evidence[], stages?: Stage[], history?: { at?: string, text: string }[], whatFiled?: string, presented?: PresentedTask }} TicketLine
+ * @typedef {{ id: string, title: string, status: string, kind: string, mode: string, category: string, story?: string, branch?: string, pullRequest?: string, blockedBy: Blocker[], waitsOn?: Blocker[], owner: Owner, lastLog?: { at: string, text: string }, doneWhen?: string, issue?: string, reviewedWithStory?: boolean, reviewEnded?: 'passed' | 'found-problems' | 'skipped', delivery?: DeliveryFacts, what?: Span[], doneWhenItems?: Span[][], evidence?: Evidence[], stages?: Stage[], history?: { at?: string, text: string }[], whatFiled?: string, presented?: PresentedTask, stopped?: boolean }} TicketLine
  * @typedef {{ name: string, outcome: string }} PresentedTask
  * @typedef {import("./filed-text.js").Span} Span
  * @typedef {{ at: string, kind: 'check' | 'review-passed' | 'review-found-problems' | 'review-skipped', text: string }} Evidence
@@ -24,18 +24,20 @@
  * @typedef {{ known: boolean, branch?: string, worktree?: string, basis: 'observed' | 'inferred' | 'unknown' }} IntendedOwner
  * @typedef {{ index: number, question: string, pick?: { letter: string, label: string }, words?: string }} HandoffAnswer
  * @typedef {'queued' | 'taken' | 'recorded' | 'answered-differently' | 'withdrawn' | 'stale'} HandoffState
+ * @typedef {{ index: number, question: string } | { section: string, heading: string }} DiscussionAbout
  * @typedef {{
  *   sendId: string, pickupCode: string, planId: string, round: string, revision: string, intendedOwner: IntendedOwner,
- *   answers: HandoffAnswer[], yes?: boolean, note?: string, createdAt: string,
+ *   answers?: HandoffAnswer[], yes?: boolean, note?: string, createdAt: string,
+ *   kind?: 'discussion', about?: DiscussionAbout, words?: string,
  *   receipt?: { takenAt: string, byBranch?: string, byWorktree?: string },
  *   state: HandoffState, recorded?: { question: string, answer: string }[], file: string
  * }} Handoff
- * @typedef {{ id: string, title: string, name?: string, reference?: string, purpose?: string, state: 'questions' | 'awaits-yes' | 'in-flight' | 'done', owner: Owner, round?: string, revision: string, answerSentFromBoard?: boolean, inShort: string, questions: Question[], decided: { question: string, answer: string, decidedBy: string }[], tickets: TicketLine[], path?: string[] | string, excerpts?: { file: string, firstLine: number, lines: string }[], analysis?: string, handoffs?: Handoff[], presentation?: Presentation, presentationNote?: { kind: 'stale' | 'refused', reason: string } }} Plan
+ * @typedef {{ id: string, title: string, name?: string, reference?: string, purpose?: string, state: 'questions' | 'awaits-yes' | 'in-flight' | 'done', owner: Owner, round?: string, revision: string, answerSentFromBoard?: boolean, inShort: string, questions: Question[], decided: { question: string, answer: string, decidedBy: string }[], tickets: TicketLine[], path?: string[] | string, excerpts?: { file: string, firstLine: number, lines: string }[], analysis?: string, destination?: string, outOfScope?: string, handoffs?: Handoff[], presentation?: Presentation, presentationNote?: { kind: 'stale' | 'refused', reason: string } }} Plan
  * @typedef {{ kind: 'plan' | 'ticket', id: string, title: string, why: string, owner: Owner, since?: string, presented?: PresentedTask }} Item
  * @typedef {{ at: string, id: string, text: string }} Change
  * @typedef {{ kind: 'answer-plan' | 'answer-ticket' | 'open' | 'none', id?: string, label: string }} Action
  * @typedef {{ sidequest: Availability, quartermaster: Availability, observability: Availability, liveRules: Availability }} Plugins
- * @typedef {{ id: string, key?: string, name: string, boardFound: boolean, prefix?: string, plugins: Plugins, focus: { objective: string | null, nextAction: Action | null }, needsYou: Item[], running: Item[], ready: Item[], blocked: Item[], recent: Change[], plans: Plan[], tickets: TicketLine[], quartermaster?: QuartermasterEvidence, usage?: UsageEvidence, rules?: RulesEvidence }} Project
+ * @typedef {{ id: string, key?: string, name: string, boardFound: boolean, boardUnreadable?: string, boardUnreadFiles?: string[], prefix?: string, plugins: Plugins, focus: { objective: string | null, nextAction: Action | null }, needsYou: Item[], running: Item[], ready: Item[], blocked: Item[], recent: Change[], plans: Plan[], tickets: TicketLine[], quartermaster?: QuartermasterEvidence, usage?: UsageEvidence, rules?: RulesEvidence }} Project
  * @typedef {{ version: number, generatedAt: string, projects: Project[] }} Workspace
  */
 
@@ -92,35 +94,9 @@ export function basisWord(owner) {
   return isOwnerKnown(owner) ? owner?.basis ?? "unknown" : "unknown";
 }
 
-/** @param {Owner | undefined} owner */
-function checkoutKey(owner) {
+/** The checkout an owner names, as one key: the companion refuses a send whose plan changed owner since. @param {Owner | IntendedOwner | undefined} owner */
+export function checkoutKey(owner) {
   return isOwnerKnown(owner) ? `${owner?.branch ?? ""}|${owner?.worktree ?? ""}` : "not-recorded";
-}
-
-/**
- * @param {Item[]} items
- * @returns {{ key: string, owner: Owner | undefined, items: Item[] }[]}
- */
-export function groupByCheckout(items) {
-  /** @type {Map<string, { key: string, owner: Owner | undefined, items: Item[] }>} */
-  const groups = new Map();
-  for (const item of items) {
-    const key = checkoutKey(item.owner);
-    const group = groups.get(key) ?? { key, owner: item.owner, items: [] };
-    group.items.push(item);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
-}
-
-/**
- * Every project with something waiting, the chosen one first.
- * @param {Workspace} workspace
- * @param {string | undefined} chosenId
- */
-export function inboxProjects(workspace, chosenId) {
-  const waiting = workspace.projects.filter((project) => project.needsYou.length > 0);
-  return [...waiting.filter((project) => project.id === chosenId), ...waiting.filter((project) => project.id !== chosenId)];
 }
 
 /** The project's own key from the server, which stays the same whatever order the folders are given in. @param {Project} project */
@@ -133,22 +109,6 @@ export function findProject(workspace, id) {
   return workspace.projects.find((project) => project.id === id);
 }
 
-/** @param {Workspace} workspace */
-export function defaultProjectId(workspace) {
-  const waiting = workspace.projects.find((project) => project.needsYou.length > 0);
-  return (waiting ?? workspace.projects[0])?.id;
-}
-
-/**
- * The one item the person should see first: the one the next action names, else the first waiting.
- * @param {Project} project
- * @returns {Item | undefined}
- */
-export function mostBlocking(project) {
-  const actionId = project.focus.nextAction?.id;
-  return project.needsYou.find((item) => item.id === actionId) ?? project.needsYou[0];
-}
-
 /** @param {Project} project @param {string} id */
 export function findPlan(project, id) {
   return project.plans.find((plan) => plan.id === id);
@@ -157,16 +117,6 @@ export function findPlan(project, id) {
 /** @param {Project} project @param {string} id */
 export function findTicket(project, id) {
   return project.tickets.find((ticket) => ticket.id === id) ?? project.plans.flatMap((plan) => plan.tickets).find((ticket) => ticket.id === id);
-}
-
-/**
- * The plan the wide screen shows beside the overview: the one the next action names, else the first still open.
- * @param {Project} project
- */
-export function defaultPlan(project) {
-  const actionId = project.focus.nextAction?.id;
-  const open = project.plans.filter((plan) => plan.state !== "done");
-  return project.plans.find((plan) => plan.id === actionId) ?? open[0];
 }
 
 /**
@@ -217,19 +167,28 @@ export function isOpenHandoff(handoff) {
   return handoff.state === "queued" || handoff.state === "taken";
 }
 
-/** The answer queued for the questions as they are now, if there is one. @param {Plan} plan */
-export function openHandoffOf(plan) {
-  return (plan.handoffs ?? []).find((handoff) => handoff.round === plan.round && isOpenHandoff(handoff));
+/** A discussion is the person's words about a question or a part of the plan: it answers nothing. @param {{ kind?: string }} handoff */
+export function isDiscussion(handoff) {
+  return handoff.kind === "discussion";
 }
 
-/** @type {Record<HandoffState, string>} */
+/** The answer queued for the questions as they are now, if there is one; a discussion never is one. @param {Plan} plan */
+export function openHandoffOf(plan) {
+  return (plan.handoffs ?? []).find((handoff) => !isDiscussion(handoff) && handoff.round === plan.round && isOpenHandoff(handoff));
+}
+
+/**
+ * An answer or a discussion as it is on file. Queued is never called sent: no session has it until one picks it up. A
+ * discussion is never recorded or answered differently, so only the first three ever describe one.
+ * @type {Record<HandoffState, string>}
+ */
 const handoffStateWords = {
-  queued: "Queued",
-  taken: "Taken by a session",
+  queued: "Queued, not yet picked up",
+  taken: "Picked up",
+  stale: "Not picked up, and the plan changed since",
   recorded: "Recorded on the board",
   "answered-differently": "Answered differently elsewhere",
   withdrawn: "Withdrawn",
-  stale: "Not taken, and the plan changed since",
 };
 
 /** @param {HandoffState} state */
@@ -260,21 +219,32 @@ function minutesInWords(minutes) {
 }
 
 /**
- * What a person would see move if this workspace replaced the one on screen: the ids, in order.
+ * What a person would see move if this workspace replaced the one on screen: the ids, in order, each project by its
+ * own key.
  * @param {Workspace} workspace
  */
 export function shapeOf(workspace) {
   return workspace.projects
-    .map((project) => [project.id, ...[project.needsYou, project.running, project.ready, project.blocked].map((items) => items.map((item) => item.id).join(","))].join(":"))
+    .map((project) => [projectKeyOf(project), ...[project.needsYou, project.running, project.ready, project.blocked].map((items) => items.map((item) => item.id).join(","))].join(":"))
     .join(";");
 }
 
 /**
- * The projects whose waiting list differs between two reads.
+ * The projects whose waiting list differs between two reads, each matched by its key, never by its place in the list.
  * @param {Workspace} before
  * @param {Workspace} after
  */
 export function changedProjects(before, after) {
-  const earlier = new Map(before.projects.map((project) => [project.id, shapeOf({ ...before, projects: [project] })]));
-  return after.projects.filter((project) => earlier.get(project.id) !== shapeOf({ ...after, projects: [project] }));
+  const earlier = new Map(before.projects.map((project) => [projectKeyOf(project), shapeOf({ ...before, projects: [project] })]));
+  return after.projects.filter((project) => earlier.get(projectKeyOf(project)) !== shapeOf({ ...after, projects: [project] }));
+}
+
+/**
+ * The projects whose id is not the one they had, by their key: the old id to the new one, or to nothing when the
+ * project is gone. A server started again with the folders in another order numbers them anew.
+ * @param {Workspace} before @param {Workspace} after @returns {Map<string, string | undefined>}
+ */
+export function projectIdsMoved(before, after) {
+  const now = new Map(after.projects.map((project) => [projectKeyOf(project), project.id]));
+  return new Map(before.projects.map((project) => [project.id, now.get(projectKeyOf(project))]).filter(([id, next]) => id !== next));
 }

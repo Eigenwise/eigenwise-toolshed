@@ -67,7 +67,8 @@ describe("a host that draws MCP Apps", () => {
     assert.deepEqual(resources.map((resource) => [resource.uri, resource.mimeType]), [[RESOURCE, "text/html;profile=mcp-app"]]);
     const [content] = (await server.request("resources/read", { uri: RESOURCE })).contents;
     assert.equal(content.mimeType, "text/html;profile=mcp-app");
-    const page = content.text;
+    // The SVG namespace is the name a drawing element is made under, never an address the view fetches.
+    const page = content.text.replaceAll('"http://www.w3.org/2000/svg"', '""');
     assert.match(page, /^<!DOCTYPE html>/);
     assert.ok(page.includes('<meta name="companion-host" content="mcp-app">'));
     for (const outside of [/https?:\/\//i, /\bsrc\s*=/i, /<link\b/i, /@import/i, /^\s*import\s/m, /import\.meta/, /@font-face/i]) {
@@ -105,7 +106,7 @@ describe("a host that draws nothing", () => {
   it("answers in text: what waits on the person, and for which branch", async () => {
     const result = await server.call("workspace");
     const text = result.content[0].text;
-    assert.match(text, /^shop \(p1\)/);
+    assert.match(text, /^3 features wait for you\.\n\nshop \(p1\)/);
     assert.match(text, /Waits on you \(3\):/);
     assert.ok(text.includes(`Receipt emails (SH-S1): 1 open question · branch ${NORTH_BRANCH}, worktree shop-north (observed)`), text);
     assert.ok(text.includes(`Receipt emails (SH-S2): 1 open question · branch ${SOUTH_BRANCH}, worktree shop-south (observed)`), text);
@@ -160,7 +161,7 @@ describe("two servers on one board, in two worktrees", () => {
 
   it("lists queued answers by code in the text and takes none of them", async () => {
     const text = (await south.call("workspace")).content[0].text;
-    assert.ok(text.includes(`${northCode} answers Receipt emails (SH-S1, queued)`), text);
+    assert.ok(text.includes(`${northCode} answers Receipt emails (SH-S1, queued, not yet picked up)`), text);
     assert.ok(text.includes(`Say: Take the companion answer ${southCode}.`), text);
     assert.ok(!filesIn(project.handoffFolder).some((name) => name.endsWith(".taken.json")));
   });
@@ -330,7 +331,7 @@ describe("started read-only", () => {
       const taken = await server.call("take_answer", { code: "ABCDEF" });
       assert.deepEqual([answered.structuredContent.reason, taken.structuredContent.reason], ["read-only", "read-only"]);
       const text = (await server.call("workspace")).content[0].text;
-      assert.match(text, /^shop \(p1\), read-only\n/);
+      assert.match(text, /^3 features wait for you\.\n\nshop \(p1\), read-only\n/);
       assert.ok(text.includes("Next: View 1 open question: Receipt emails (SH-S1)"), text);
       assert.equal(/Next: Answer/.test(text), false);
       assert.equal(existsSync(join(project.main, ".claude")), false);
@@ -348,7 +349,7 @@ describe("--text", () => {
     try {
       const ran = spawnSync(process.execPath, [COMPANION, "--text", "--root", project.main], { encoding: "utf8", timeout: 30000 });
       assert.equal(ran.status, 0, ran.stderr);
-      assert.match(ran.stdout, /^shop \(p1\)\n/);
+      assert.match(ran.stdout, /^3 features wait for you\.\n\nshop \(p1\)\n/);
       assert.ok(ran.stdout.includes(`Receipt emails (SH-S1): 1 open question · branch ${NORTH_BRANCH}, worktree shop-north (observed)`), ran.stdout);
       assert.doesNotMatch(ran.stdout, /http:\/\//);
       assert.equal(existsSync(join(project.main, ".claude")), false);

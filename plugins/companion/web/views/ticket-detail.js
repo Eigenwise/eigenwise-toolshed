@@ -1,18 +1,17 @@
-// One agent task, read like one application. First the three levels in one line, the task's short name, one sentence
+// One agent task, read like one application, under its feature's header. First the task's short name, one sentence
 // of what it delivers and where it stands, said only from recorded facts. Then two columns: on the left the latest
 // review and check with what done means one click away; on the right what it waits on and unlocks, by name, and its
 // delivery as stages marked only from recorded facts. The filed title and text, the board's ids, the checkout, the raw
 // status and the whole log are grouped once under Details, each id with a copy press.
-import { columnOf, effectiveStateWord, everyTicket, parentIdOf, stateWord, waitsOnOf } from "../board.js";
+import { columnOf, effectiveStateWord, everyTicket, stateWord, waitsOnOf } from "../board.js";
 import { h } from "../dom.js";
 import { blocksOf, spansOf } from "../filed-text.js";
 import { checkoutWords, findTicket, unlocksByTicket } from "../model.js";
 import { firstSentence } from "../prose.js";
-import { parentName, ticketName } from "../parents.js";
+import { ticketName } from "../parents.js";
 import { filedText, spansDrawn } from "./filed.js";
 import { capitalised } from "./presented.js";
 import { routeHref, timeTag } from "./parts.js";
-import { PARENT_LABEL, PROJECT_LABEL, levelLabel } from "./where.js";
 
 /**
  * @typedef {import("../model.js").Project} Project
@@ -38,7 +37,7 @@ function fact(term, value) {
 /** A task named by its title, as a link; one not on this board says so. @param {Project} project @param {Blocker} blocker */
 function taskLink(project, blocker) {
   const ticket = findTicket(project, blocker.id);
-  if (!ticket) return h("span", { class: "missing" }, "a task not on this board");
+  if (!ticket) return h("span", { class: "missing" }, `${blocker.id}, not on this board`);
   return [h("a", { href: routeHref(project.id, "ticket", ticket.id) }, ticketName(ticket)), ` (${effectiveStateWord(project, ticket)})`];
 }
 
@@ -104,6 +103,7 @@ const plainStateWords = {
   passed: "Built, and its review passed.",
   unreviewed: "Built. The board skipped a review of its own for it.",
   review: "Being reviewed on its own.",
+  stopped: "Stopped: its last run ended without finishing, and nothing has started it again.",
   done: "Done.",
   proposed: "Proposed: not started yet.",
 };
@@ -138,6 +138,7 @@ const SHORT_STATE_WORDS = {
   passed: "Review passed.",
   unreviewed: "Built. Its own review was skipped.",
   review: "Being reviewed.",
+  stopped: "Stopped: its last run ended without finishing.",
   done: "Done.",
 };
 
@@ -179,7 +180,7 @@ function unlockedBy(project, ticket) {
 /** One task per line: its name as a link, its state after it. @param {Project} project @param {Blocker} blocker */
 function relatedLine(project, blocker) {
   const ticket = findTicket(project, blocker.id);
-  if (!ticket) return h("li", { key: blocker.id }, h("span", { class: "missing" }, "A task not on this board"));
+  if (!ticket) return h("li", { key: blocker.id }, h("span", { class: "missing" }, `${blocker.id}, not on this board`));
   return h("li", { key: blocker.id }, h("a", { href: routeHref(project.id, "ticket", ticket.id) }, ticketName(ticket)), h("span", { class: "related-state" }, effectiveStateWord(project, ticket)));
 }
 
@@ -282,21 +283,24 @@ function evidencePart(ticket, now) {
     earlier.length > 0 ? h("details", { class: "earlier" }, h("summary", null, `Earlier reviews and notes (${earlier.length})`), earlier.map((entry, index) => evidenceNote(entry, now, `earlier-${index}`))) : null);
 }
 
-/** The three levels in one line: the project and the feature as ways back, then this level by its name. @param {Project} project @param {TicketLine} ticket */
-function levelsLine(project, ticket) {
-  const parentId = parentIdOf(project, ticket);
-  return h("nav", { class: "where-line", "aria-label": "Where you are", key: "levels" },
-    levelLabel(PROJECT_LABEL), " ", h("a", { href: routeHref(project.id, "parents") }, project.name),
-    h("span", { class: "where-sep", "aria-hidden": "true" }, " / "),
-    levelLabel(PARENT_LABEL), " ", h("a", { href: routeHref(project.id, "board", parentId) }, parentName(project, parentId)),
-    h("span", { class: "where-sep", "aria-hidden": "true" }, " / "),
-    levelLabel("Agent task"));
-}
-
 /** What it delivers in one sentence: the authored outcome, else the first sentence of its filed What. @param {TicketLine} ticket */
 function outcomeLine(ticket) {
   if (ticket.presented?.outcome) return h("p", { class: "task-what", key: "what" }, ticket.presented.outcome);
   return ticket.what ? h("p", { class: "task-what", key: "what" }, spansDrawn(ticket.what)) : null;
+}
+
+/**
+ * A task's own question, where the person can read it in full. A task's question has no answer the page can queue,
+ * so the page says plainly where it is answered, and offers nothing that would look like sending.
+ * @param {Project} project @param {TicketLine} ticket
+ */
+function taskQuestion(project, ticket) {
+  if (columnOf(project, ticket) !== "yours") return null;
+  const asked = project.needsYou.find((item) => item.id === ticket.id)?.why;
+  return h("section", { class: "task-question", "aria-labelledby": "task-question-heading", key: "question" },
+    h("h3", { class: "level-label", id: "task-question-heading" }, "Asked of you"),
+    h("p", { class: "ask" }, asked ? capitalised(asked) : "An answer only you can give."),
+    h("p", { class: "quiet" }, `This page cannot send an answer to a task's question. Answer it in your own words in the session that has this task, naming it by its id, ${ticket.id}.`));
 }
 
 /**
@@ -305,12 +309,11 @@ function outcomeLine(ticket) {
 export function ticketDetail(project, ticket, now, actions, view = {}) {
   return h(
     "article",
-    { class: "ticket opened task-page", "aria-labelledby": "work-title", key: `ticket-${ticket.id}` },
-    h("button", { type: "button", class: "back", onclick: actions.back, key: "back" }, "Back"),
-    levelsLine(project, ticket),
-    h("h1", { id: "work-title", class: "work-title", tabindex: "-1", key: "title" }, ticketName(ticket)),
+    { class: "ticket opened task-page", "aria-labelledby": "task-title", key: `ticket-${ticket.id}` },
+    h("h2", { id: "task-title", class: "task-title", tabindex: "-1", key: "title" }, ticketName(ticket)),
     outcomeLine(ticket),
     stateSentence(project, ticket),
+    taskQuestion(project, ticket),
     h("div", { class: "task-columns", key: "columns" },
       h("div", { class: "task-proof" }, evidencePart(ticket, now), doneWhenPart(ticket, view)),
       h("aside", { class: "task-place", "aria-label": "What it depends on and how far it got" }, relations(project, ticket), deliveryStages(ticket, now))),
@@ -323,7 +326,6 @@ export function missingTicket(project, id, actions) {
   return h(
     "article",
     { class: "ticket opened", "aria-labelledby": "work-title" },
-    h("button", { type: "button", class: "back", onclick: actions.back }, "Back"),
     h("h1", { id: "work-title", class: "work-title", tabindex: "-1" }, `That task is not on the board of ${project.name}`),
     h("p", { class: "quiet" }, `It may be on another board, or it was removed since this page last read the board. Its id: ${id}.`),
   );

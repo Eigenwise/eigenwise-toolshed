@@ -2,9 +2,11 @@
 // it is for, its tasks counted in words, what runs now, and a mark when it needs the person or waits on another task),
 // Quartermaster's project-wide improvements apart from every feature, and the other projects. Choosing a line opens
 // that parent's board. And the one plain screen of a project with no board.
-import { h } from "../dom.js";
+import { fieldValue, h } from "../dom.js";
 import { waitWords } from "../active-work.js";
+import { SIGNAL_WORDS, projectAttention } from "../attention.js";
 import { everyTicket } from "../board.js";
+import { projectKeyOf } from "../model.js";
 import { distinctChanges, firstSentence } from "../prose.js";
 import { counted, countsInWords, parentSummaries, ticketName } from "../parents.js";
 import { evidenceSection } from "./evidence.js";
@@ -83,7 +85,7 @@ function matches(parent, filter) {
 function filterField(count, view, actions) {
   if (count <= FILTER_FROM) return null;
   return h("label", { class: "parent-filter" }, h("span", { class: "visually-hidden" }, "Narrow the features"),
-    h("input", { type: "search", placeholder: "Type to narrow", value: view.filter, oninput: (event) => actions.filterParents(/** @type {HTMLInputElement} */ (event.target).value) }));
+    h("input", { type: "search", placeholder: "Type to narrow", value: view.filter, oninput: (event) => actions.filterParents(fieldValue(event)) }));
 }
 
 /** @param {Project} project @param {OverviewView} view @param {OverviewActions} actions */
@@ -125,15 +127,23 @@ function improvementsPart(project) {
     h("ul", { class: "proposal-list" }, proposals.map((proposal) => proposalLine(project, proposal))));
 }
 
+/** Whether a project needs the person, in words, counted as the overview counts: features, not decisions. @param {Project} project */
+export function standingWords(project) {
+  if (project.boardUnreadable !== undefined) return "Unavailable: its board could not be read";
+  const waiting = projectAttention(project).waiting;
+  if (waiting > 0) return `${SIGNAL_WORDS.waits}: ${counted(waiting, "feature")}`;
+  return project.boardFound ? SIGNAL_WORDS.quiet : "No board";
+}
+
 /** @param {Workspace} workspace @param {Project} project */
 function otherProjects(workspace, project) {
   const others = workspace.projects.filter((each) => each.id !== project.id);
   if (others.length === 0) return null;
-  const words = (/** @type {Project} */ each) => (each.needsYou.length > 0 ? `Needs you: ${counted(each.needsYou.length, "decision")}` : each.boardFound ? "Nothing needs you" : "No board");
+  const repeated = new Set(workspace.projects.filter((each) => workspace.projects.some((other) => other !== each && other.name === each.name)).map((each) => each.name));
   return h("section", { class: "other-projects", key: "others", "aria-labelledby": "others-heading" },
     h("h2", { class: "level-label", id: "others-heading" }, "Other projects"),
-    h("ul", { class: "parent-list" }, others.map((each) => h("li", { class: "parent-line", key: each.id },
-      h("a", { class: "parent-link", href: routeHref(each.id) }, each.name), h("p", { class: "parent-counts" }, words(each))))));
+    h("ul", { class: "parent-list" }, others.map((each) => h("li", { class: "parent-line", key: projectKeyOf(each) },
+      h("a", { class: "parent-link", href: routeHref(each.id) }, each.name, repeated.has(each.name) ? [" ", h("span", { class: "rail-id" }, each.id)] : null), h("p", { class: "parent-counts" }, standingWords(each))))));
 }
 
 /**
@@ -179,8 +189,16 @@ export function changesFold(project, now) {
     h("ul", { class: "changes" }, changes.map((change, index) => changeLine(project, change, now, index))));
 }
 
+/** A board that is there but could not be read says so and why, never that nothing waits. @param {Project} project */
+function unreadableBoardPart(project) {
+  return h("section", { class: "no-board", key: "no-board" },
+    h("p", { class: "calm-line" }, `The board of ${project.name} could not be read: ${project.boardUnreadable}.`),
+    h("p", { class: "quiet" }, "What it holds is not shown or counted until it reads again."));
+}
+
 /** @param {Project} project @param {string} now */
 function noBoardPart(project, now) {
+  if (project.boardUnreadable !== undefined) return unreadableBoardPart(project);
   const sidequest = project.plugins.sidequest;
   const why = sidequest.installed
     ? "Sidequest is installed but has no board in this folder yet, so nothing here waits on you, runs or is ready."

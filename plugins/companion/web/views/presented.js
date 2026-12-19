@@ -1,8 +1,7 @@
-// A question as its authored presentation asks it: the plain ask as the heading, the choices side by side, each with
-// its letter, a short label, its sketch, ranked preview or column of the comparison, and one consequence. The recommended choice is
+// A question as its authored presentation asks it: the plain ask, then the choices compared, each with its letter, a
+// short label, its sketch, ranked preview or column of the comparison, and one consequence. The recommended choice is
 // marked in words and never chosen for the person. The letters are the plan's own, and its wording is one press away.
 import { h } from "../dom.js";
-import { pickShown } from "../drafts.js";
 import { spansOf } from "../filed-text.js";
 import { choicesOf } from "../model.js";
 import { spansDrawn } from "./filed.js";
@@ -13,8 +12,6 @@ import { hasDrawing, isPreview, sketchFigure } from "./sketch.js";
  * @typedef {import("../model.js").Question} Question
  * @typedef {import("../model.js").PresentedQuestion} PresentedQuestion
  * @typedef {import("../model.js").PresentedChoice} PresentedChoice
- * @typedef {import("../dom.js").Nested} Nested
- * @typedef {{ plan: Plan, draft?: import("../drafts.js").Draft, readOnly?: boolean, actions: { pick: (plan: Plan, question: Question, letter: string) => void } }} PresentedContext
  */
 
 /** A question's first letter as a capital, the rest as filed. @param {string} text */
@@ -42,17 +39,6 @@ export function presentationNote(plan) {
     h("p", null, `Why: ${note.reason}.`));
 }
 
-/** Arrow keys move between the choices of one question without picking; Tab moves on too, Enter or Space picks. @param {KeyboardEvent} event */
-function moveAmongChoices(event) {
-  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-  const group = /** @type {HTMLElement} */ (event.currentTarget);
-  const choices = /** @type {HTMLElement[]} */ ([...group.querySelectorAll('[role="radio"]')]);
-  const at = choices.indexOf(/** @type {HTMLElement} */ (document.activeElement));
-  if (!step || at < 0) return;
-  event.preventDefault();
-  choices[(at + step + choices.length) % choices.length].focus();
-}
-
 /** @param {PresentedQuestion} presented @param {PresentedChoice} choice */
 function compareColumn(presented, choice) {
   return (presented.compare ?? []).map((row, index) =>
@@ -65,29 +51,46 @@ function pictureOf(presented, choice) {
   return presented.compare ? compareColumn(presented, choice) : null;
 }
 
-/**
- * @param {Question} question @param {PresentedQuestion} presented @param {PresentedChoice} choice @param {PresentedContext} context
- */
-function choiceCard(question, presented, choice, context) {
-  const isPicked = pickShown(context.draft, question) === choice.letter;
-  const consequenceId = `${context.plan.id}-q${question.index}-${choice.letter}-consequence`;
-  return h("div", { class: isPicked ? "choice-card is-picked" : "choice-card", key: choice.letter, "data-letter": choice.letter },
-    choicePress(question, choice, context, { isPicked, consequenceId }),
-    h("p", { class: "choice-consequence", id: consequenceId }, choice.consequence),
+/** The plan's recommended answer is always its letter A. @param {Question} question @param {PresentedChoice} choice */
+function isRecommended(question, choice) {
+  return choice.letter === "A" && question.recommended.length > 0;
+}
+
+/** A choice's letter, its short label and, for the recommended one, the word. @param {Question} question @param {PresentedChoice} choice */
+function choiceName(question, choice) {
+  return [h("span", { class: "choice-letter" }, choice.letter), " ", h("span", { class: "choice-label" }, choice.label), isRecommended(question, choice) ? [" ", h("span", { class: "choice-recommended" }, "Recommended")] : null];
+}
+
+/** One choice as a card to read, with its picture or its column of the comparison, and one consequence. @param {Question} question @param {PresentedQuestion} presented @param {PresentedChoice} choice */
+function choiceCard(question, presented, choice) {
+  return h("div", { class: "choice-card", key: choice.letter, "data-letter": choice.letter },
+    h("p", { class: "choice-head" }, choiceName(question, choice)),
+    h("p", { class: "choice-consequence" }, choice.consequence),
     pictureOf(presented, choice));
 }
 
+/** An authored comparison as a table: a column per choice, a row per aspect, and what follows from each last. @param {Question} question @param {PresentedQuestion} presented */
+function comparedTable(question, presented) {
+  const cellsOf = (/** @type {(choice: PresentedChoice) => string} */ valueOf) => presented.choices.map((choice) => h("td", { key: choice.letter }, valueOf(choice)));
+  return h("div", { class: "compare-box", key: "compare" },
+    h("table", { class: "compare" },
+      h("thead", null, h("tr", null, h("td", null), presented.choices.map((choice) => h("th", { scope: "col", key: choice.letter, "data-letter": choice.letter }, choiceName(question, choice))))),
+      h("tbody", null,
+        (presented.compare ?? []).map((row, index) => h("tr", { key: `c-${index}` }, h("th", { scope: "row" }, row.aspect), cellsOf((choice) => row.cells[choice.letter] ?? ""))),
+        h("tr", { key: "follows" }, h("th", { scope: "row" }, "What follows"), cellsOf((choice) => choice.consequence)))));
+}
+
 /**
- * The press that picks a choice, covering its whole card. A read-only companion lets it be reached and read, not picked.
- * @param {Question} question @param {PresentedChoice} choice @param {PresentedContext} context @param {{ isPicked: boolean, consequenceId: string }} shown
+ * The choices compared as the presentation draws them: a table when it compares them and has no pictures, else the
+ * choices side by side, each a card with its picture or its column of the comparison. The cards share rows, so labels,
+ * pictures and consequences line up across them. @param {Question} question @param {PresentedQuestion} presented
  */
-function choicePress(question, choice, context, shown) {
-  const pick = () => (context.readOnly ? undefined : context.actions.pick(context.plan, question, choice.letter));
-  const isRecommended = choice.letter === "A" && question.recommended.length > 0;
-  return h("button", { type: "button", role: "radio", class: "choice-press", "aria-checked": String(shown.isPicked), "aria-describedby": shown.consequenceId, "aria-disabled": context.readOnly ? "true" : null, onclick: pick },
-    h("span", { class: "choice-letter" }, choice.letter),
-    h("span", { class: "choice-label" }, choice.label),
-    isRecommended ? h("span", { class: "choice-recommended" }, "Recommended") : null);
+export function presentedComparison(question, presented) {
+  const hasPictures = presented.choices.some((choice) => hasDrawing(choice.sketch));
+  if (presented.compare && !hasPictures) return comparedTable(question, presented);
+  const columns = Math.min(presented.choices.length, 3);
+  const rows = 2 + (hasPictures ? 1 : (presented.compare ?? []).length);
+  return h("div", { class: "choices", key: "choices", style: `--columns: ${columns}; --rows: ${rows}` }, presented.choices.map((choice) => choiceCard(question, presented, choice)));
 }
 
 /** @param {Question} question @param {import("../model.js").Choice} choice */
@@ -105,20 +108,4 @@ export function originalWording(question) {
     h("summary", null, "Original wording"),
     h("p", { class: "original-question" }, question.topic ? `${question.topic}: ` : null, spansDrawn(spansOf(capitalised(question.question)))),
     h("ul", { class: "original-choices" }, choicesOf(question).map((choice) => originalChoice(question, choice))));
-}
-
-/**
- * @param {Question} question @param {PresentedQuestion} presented @param {PresentedContext} context @param {boolean} isShown @param {Nested} words
- */
-export function presentedQuestionBlock(question, presented, context, isShown, words) {
-  const headingId = `${context.plan.id}-ask-${question.index}`;
-  const columns = Math.min(presented.choices.length, 3);
-  const rows = 2 + (presented.choices.some((choice) => hasDrawing(choice.sketch)) ? 1 : (presented.compare ?? []).length);
-  return h("div", { class: "question presented", key: `q-${question.index}`, hidden: !isShown, role: "group", "aria-labelledby": headingId },
-    question.topic ? h("p", { class: "topic" }, question.topic) : null,
-    h("h2", { class: "ask", id: headingId }, presented.ask),
-    h("div", { class: "choices", role: "radiogroup", "aria-labelledby": headingId, style: `--columns: ${columns}; --rows: ${rows}`, onkeydown: moveAmongChoices },
-      presented.choices.map((choice) => choiceCard(question, presented, choice, context))),
-    originalWording(question),
-    words);
 }

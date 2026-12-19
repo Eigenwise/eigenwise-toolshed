@@ -1,5 +1,6 @@
 // The inline view as an MCP host runs it: the assembled document's own script in a fake frame, with the test as its
 // host passing every tool call on to a real MCP server over stdio. With a storage, the frame keeps what a browser keeps.
+// A host that refuses messages answers each ui/message with an error, as a host that takes none from a view does.
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import vm from "node:vm";
@@ -32,20 +33,23 @@ export function isShown(element) {
 
 /**
  * Opens the view in a fake frame, as the workspace tool's call with these arguments would.
- * @param {{ call: Function, request: Function }} server @param {{ toolArguments?: object, storage?: Storage, hash?: string }} [options]
+ * @param {{ call: Function, request: Function }} server @param {{ toolArguments?: object, storage?: Storage, hash?: string, refusesMessages?: boolean | "error-result" }} [options]
  */
-export async function openInlineView(server, { toolArguments = {}, storage, hash = "" } = {}) {
+export async function openInlineView(server, { toolArguments = {}, storage, hash = "", refusesMessages = false } = {}) {
   const posted = [];
   let isInitialized = false;
   const frame = fakeWindow({ metas: await metasOfServedDocument(server), storage, hash, onPosted: (message) => hostReceives(message) });
   const reply = (id, result) => setImmediate(() => frame.deliver({ jsonrpc: JSON_RPC, id, result }));
+  const refuse = (id) => setImmediate(() => frame.deliver({ jsonrpc: JSON_RPC, id, error: { code: -32601, message: "This host takes no messages from a view." } }));
+  // A host takes the message, refuses it with an error, or answers with a result that says it failed.
+  const messageAnswers = { false: (id) => reply(id, {}), true: refuse, "error-result": (id) => reply(id, { isError: true, content: [{ type: "text", text: "Not taken." }] }) };
   const HOST = {
     "ui/initialize": (message) => reply(message.id, { protocolVersion: "2026-01-26", hostInfo: { name: "sample-host", version: "1" }, hostCapabilities: {}, hostContext: { theme: "light" } }),
     "ui/notifications/initialized": () => {
       isInitialized = true;
     },
     "tools/call": async (message) => reply(message.id, await server.call(message.params.name, message.params.arguments)),
-    "ui/message": (message) => reply(message.id, {}),
+    "ui/message": (message) => messageAnswers[String(refusesMessages)](message.id),
   };
   function hostReceives(message) {
     posted.push(message);
@@ -62,6 +66,8 @@ export async function openInlineView(server, { toolArguments = {}, storage, hash
     frame,
     posted,
     text: () => textUnder(frame.app),
+    /** The text of the screen itself, inside the frame. */
+    mainText: () => textUnder(elements().find((element) => element.tagName === "MAIN") ?? frame.app),
     heading: () => textUnder(elements().find((element) => element.tagName === "H1") ?? frame.app),
     find: (tag, test) => elements().find((element) => element.tagName === tag && test(element)),
     shownButton: (label) => elements().find((element) => element.tagName === "BUTTON" && textUnder(element) === label && isShown(element)),

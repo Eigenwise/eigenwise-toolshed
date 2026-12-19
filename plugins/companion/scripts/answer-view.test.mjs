@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { textOf, toHtml } from "../web/dom.js";
-import { blankDraft, draftFromHandoff, movementOf, readDraft, rebased, saveDraft, sendBodyOf, withPick, withWords } from "../web/drafts.js";
+import { blankDraft, draftFromHandoff, movementOf, readDraft, rebased, saveDraft, sendBodyOf, withPick, withWords, wordsShown } from "../web/drafts.js";
 import { findPlan } from "../web/model.js";
 import { answerSection, groupedQuestions } from "../web/views/answer.js";
 
-const workspace = JSON.parse(readFileSync(new URL("../web/fixtures/workspace.json", import.meta.url), "utf8"));
+const workspace = JSON.parse(readFileSync(new URL("./fixtures/workspace.json", import.meta.url), "utf8"));
 const [garden] = workspace.projects;
 const seasonPlan = findPlan(garden, "GP-S4");
 const actions = { pick() {}, write() {}, writeNote() {}, sayYes() {}, send() {}, withdraw() {}, rebase() {} };
@@ -51,11 +51,20 @@ describe("the answer form", () => {
     assert.match(afterPick, /name="GP-S4-question-2" value="B" checked/);
   });
 
-  it("asks the questions in their written order, with a text field per question and one for anything else", () => {
+  it("asks the questions in their written order, one at a time, with a field for the person's own words per question", () => {
     const shown = text(drawn(seasonPlan));
     assert.ok(shown.indexOf("Who can open a link") < shown.indexOf("What a copy holds"));
-    assert.equal(html(drawn(seasonPlan)).match(/<textarea/g)?.length, 3);
-    assert.ok(shown.includes("Anything else for the session"));
+    assert.equal(html(drawn(seasonPlan)).match(/<textarea id="GP-S4-words-\d+"/g)?.length, 2);
+    assert.match(html(drawn(seasonPlan)), /<div class="question"[^>]*role="group"[^>]*><div class="ask-side">.*<div class="answer-side"><fieldset class="presses"><legend class="answer-label">Your answer<\/legend>/);
+    assert.equal((html(drawn(seasonPlan)).match(/<div class="question" hidden/g) ?? []).length, 1, "the second waits its turn");
+  });
+
+  it("shows each choice's gets and costs side by side, the recommended one marked in words, and the choices as presses with none chosen", () => {
+    const markup = html(drawn(seasonPlan));
+    assert.match(markup, /<table class="compare">/);
+    assert.match(markup, /<th scope="row">Gets<\/th>/);
+    assert.match(markup, /<th scope="row">Costs<\/th>/);
+    assert.match(markup, /<label class="press"><input type="radio" name="GP-S4-question-1" value="A">/);
   });
 
   it("puts a later question beside the first one on the same topic", () => {
@@ -109,15 +118,16 @@ describe("the questions in a read-only companion", () => {
     assert.equal(/class="step-next"/.test(html(beyond)), false);
   });
 
-  it("still offers the check and send step where answers can be sent", () => {
-    assert.ok(textOf(drawn(seasonPlan, { step: questionCount - 1 })).includes("Next: check and send"));
+  it("where answers can be sent, steps on with Next question and ends with Submit answer", () => {
+    assert.match(html(drawn(seasonPlan, { step: 0 })), /class="step-next">Next question</);
+    assert.match(html(drawn(seasonPlan, { step: questionCount - 1 })), /class="send" disabled>Submit answer</);
   });
 });
 
 describe("an answer once it is queued", () => {
   it("says what is queued, in which folder, under which code, and that any session may pick it up when no owner is on file", () => {
     const shown = text(drawn(withHandoffs(queuedHandoff())));
-    assert.ok(shown.includes("Queued K7Q4MP"));
+    assert.ok(shown.includes("Queued, not yet picked up K7Q4MP"));
     assert.ok(shown.includes("1. A. Anyone with the link"));
     assert.ok(shown.includes("Under code K7Q4MP in garden-planner/.claude/companion/handoffs/K7Q4MP.json."));
     assert.ok(shown.includes("any session in this project may pick it up by that code"));
@@ -163,6 +173,17 @@ describe("a draft", () => {
     const moved = { ...seasonPlan, round: "q-other", revision: "r-other", questions: [seasonPlan.questions[0], changedQuestion] };
     assert.equal(movementOf(draft, moved), "questions");
     assert.deepEqual(rebased(draft, moved, "s4").picks, { 1: "A" });
+  });
+
+  it("keeps words written for a question that changed in view, and carries them into the own-words field on going on", () => {
+    const written = withWords(withPick(blankDraft(seasonPlan, "s1"), seasonPlan.questions[1], "B", "s2"), seasonPlan.questions[1], "Only the plants, not the notes", "s3");
+    const changedQuestion = { ...seasonPlan.questions[1], question: "Should the copy carry anything else?" };
+    const moved = { ...seasonPlan, round: "q-other", revision: "r-other", questions: [seasonPlan.questions[0], changedQuestion] };
+    const shown = text(drawn(moved, { draft: written }));
+    assert.ok(shown.includes('Written for the earlier wording of question 2: "Only the plants, not the notes"'), shown);
+    const after = rebased(written, moved, "s4");
+    assert.deepEqual(after.picks, {}, "the pick is not carried to a question the person did not see");
+    assert.equal(wordsShown(after, changedQuestion), "Only the plants, not the notes");
   });
 
   it("sends letters and words with the round and revision it was written at", () => {

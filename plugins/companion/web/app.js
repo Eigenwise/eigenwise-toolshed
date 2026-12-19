@@ -1,22 +1,32 @@
 // The page: reads the workspace, draws it, and redraws in place when the companion says something changed. Served by
 // the companion it talks to it over HTTP; drawn inside an MCP host it talks to the host instead, and the views are the
-// same either way. Three levels, always named: the project, the parent (a feature or ticket), and that parent's agent
-// tasks. A visit lands on the board of the parent last chosen in the project last open.
+// same either way. Three levels: the project, the parent (a feature or ticket), and that parent's agent tasks. Every
+// screen sits in one frame, with Overview and a Back that names where it goes, and every screen of a feature under one
+// header with its tabs. A visit lands on the view last open in the project last open, else on the overview. Where the
+// person was is kept in one store (places.js): a change read in the background redraws in place and never moves the
+// route, the focus, the scroll or a draft.
+import { projectAttention, workspaceAttention } from "./attention.js";
 import { draw, h } from "./dom.js";
-import { blankDraft, draftFromHandoff, draftKey, dropDraft, readDraft, rebased, refusalOfMovedSend, saveDraft, sendBodyOf, withNote, withPick, withWords, withYes } from "./drafts.js";
+import { blankDraft, draftFromHandoff, draftKey, dropDraft, hasAnything, readDraft, rebased, refusalOfMovedSend, saveDraft, sendBodyOf, withNote, withPick, withWords, withYes } from "./drafts.js";
 import { defaultParent, isParentOn, parentIdOf } from "./board.js";
+import { createDiscussing } from "./discussing.js";
+import { planPartDiscussedAt } from "./plan-discussion.js";
+import { discussControl } from "./views/discuss.js";
 import { followInputMode } from "./input-mode.js";
-import { changedProjects, defaultProjectId, findPlan, findProject, findTicket, pickupLine, projectKeyOf } from "./model.js";
-import { readLastProject, readPlace, rememberLastProject, rememberPlace } from "./places.js";
+import { changedProjects, findPlan, findProject, findTicket, pickupLine, projectIdsMoved, projectKeyOf } from "./model.js";
+import { parentName } from "./parents.js";
+import { lookKey, previousOf, readLastProject, readPlace, rememberLastProject, rememberPlace, sectionNames, startTrail, trailAfter, trailRenamed, trailReplaced } from "./places.js";
 import { applyTheme, readThemeChoice, saveThemeChoice, themeChoices } from "./theme.js";
-import { fetchWorkspace, listenForChanges, sendAnswer, withdrawAnswer } from "./transport-http.js";
+import { fetchWorkspace, listenForChanges, sendAnswer, sendDiscussion, withdrawAnswer } from "./transport-http.js";
 import { createMcpAppTransport } from "./transport-mcp-app.js";
 import { boardScreen } from "./views/board.js";
+import { currentTab, featureHead, featureTabs } from "./views/feature.js";
+import { nameOfRoute, rail, repeatedNames, skipLink, topLine } from "./views/frame.js";
 import { projectOverview } from "./views/overview.js";
-import { isOpenedView, parseRoute, routeHref } from "./views/parts.js";
+import { OVERVIEW_HREF, hrefMoved, isOpenedView, parseRoute, routeAbove, routeHref } from "./views/parts.js";
 import { aboutView, missingPlan, planView } from "./views/plan.js";
-import { topLine } from "./views/settings.js";
 import { missingTicket, ticketDetail } from "./views/ticket-detail.js";
+import { workspaceOverview } from "./views/workspace-overview.js";
 
 /**
  * @typedef {import("./model.js").Workspace} Workspace
@@ -29,36 +39,39 @@ import { missingTicket, ticketDetail } from "./views/ticket-detail.js";
  * @typedef {import("./views/answer.js").SendStatus} SendStatus
  * @typedef {import("./theme.js").ThemeChoice} ThemeChoice
  * @typedef {import("./board.js").ColumnKey} ColumnKey
- * @typedef {{ text: string, button?: { label: string, press: () => void } }} Notice
+ * @typedef {import("./places.js").Trail} Trail
+ * @typedef {import("./places.js").ViewLook} ViewLook
+ * @typedef {{ text: string, button?: { label: string, press: () => void }, isHeld?: boolean }} Notice
  * @typedef {{
  *   workspace?: Workspace, pending?: Workspace, error?: string, route: Route,
  *   sending: Record<string, SendStatus>, theme: ThemeChoice,
- *   notice?: Notice, connection: 'sample' | 'live' | 'lost' | 'connecting',
+ *   notice?: Notice, connection: 'live' | 'lost' | 'connecting',
  *   expanded: Record<string, Partial<Record<ColumnKey, boolean>>>, filter: string, steps: Record<string, number>,
- *   hasRestored: boolean, offeredHere: Set<string>, askedHere: Set<string>
+ *   hasRestored: boolean, offeredHere: Set<string>, askedHere: Set<string>, announcement: string
  * }} PageState
  */
 
 const isInMcpHost = document.querySelector('meta[name="companion-host"]')?.getAttribute("content") === "mcp-app";
-const isFixture = !isInMcpHost && new URLSearchParams(location.search).has("fixture");
 const root = /** @type {HTMLElement} */ (document.getElementById("app"));
 const mcpApp = isInMcpHost ? createMcpAppTransport() : undefined;
-const transport = mcpApp ?? { fetchWorkspace, listenForChanges, sendAnswer, withdrawAnswer };
+const transport = mcpApp ?? { fetchWorkspace, listenForChanges, sendAnswer, sendDiscussion, withdrawAnswer };
 /** A companion started read-only says so in its page and in its inline document; then the view offers no Send. */
 const isReadOnly = document.querySelector('meta[name="companion-read-only"]')?.getAttribute("content") === "yes";
 
 /** @type {PageState} */
 const state = {
-  route: { view: "board" }, sending: {}, theme: readThemeChoice(), connection: isFixture ? "sample" : "connecting",
-  expanded: {}, filter: "", steps: {}, hasRestored: false, offeredHere: new Set(), askedHere: new Set(),
+  route: { view: "board" }, sending: {}, theme: readThemeChoice(), connection: "connecting",
+  expanded: {}, filter: "", steps: {}, hasRestored: false, offeredHere: new Set(), askedHere: new Set(), announcement: "",
 };
-/** Routes visited in this page, so Back can step back inside it instead of leaving. */
-const visited = /** @type {string[]} */ ([]);
-const scrollByRoute = new Map();
-const focusByRoute = new Map();
+/** The page's own half of the store: the addresses visited, as the history holds them, and how each view was left. */
+const navigation = { trail: startTrail(""), looks: /** @type {Map<string, ViewLook>} */ (new Map()) };
+/** A Back pressed where the history cannot be used: the next address is a step back on the trail, not a new entry. */
+let isSteppingBack = false;
+/** A tab pressed: once it is drawn, focus stays on the tab bar, on the tab now open. */
+let isTabPressed = false;
 let pointerOverContent = false;
 
-/** @param {Route} route */
+/** The address of a route, written the same however it was reached. @param {Route} route */
 function routeKey(route) {
   return routeHref(route.projectId ?? "", route.view, route.id);
 }
@@ -90,8 +103,13 @@ function newSendId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** @param {Route} route */
+function projectOf(route) {
+  return state.workspace ? findProject(state.workspace, route.projectId) : undefined;
+}
+
 function currentProject() {
-  return state.workspace ? findProject(state.workspace, state.route.projectId) : undefined;
+  return projectOf(state.route);
 }
 
 /** A draft belongs to the project's own key and the plan: never to the project's place in the list. @param {Plan} plan */
@@ -199,7 +217,24 @@ function planOnScreen() {
   return state.route.view === "plan" ? state.route.id : undefined;
 }
 
+/** A plan can be discussed from its decision and from its reading. */
+function planReadOnScreen() {
+  return state.route.view === "plan" || state.route.view === "about" ? state.route.id : undefined;
+}
+
+const discussing = createDiscussing({
+  storage, sendDiscussion: transport.sendDiscussion, conversation: mcpApp, projectNow: currentProject, planIdOnScreen: planReadOnScreen, newSendId,
+  render: () => render(), refreshSoon: () => refreshSoon(),
+});
+
 const actions = {
+  ...discussing,
+  /** @param {Plan} plan @param {string} key */
+  sectionControl(plan, key) {
+    const target = planPartDiscussedAt(key);
+    const project = currentProject();
+    return target && project ? discussControl({ project, plan, target, readOnly: isReadOnly, actions }) : null;
+  },
   /** @param {Plan} plan @param {Question} question @param {string} letter */
   pick(plan, question, letter) {
     editDraft(plan, (draft, sendId) => withPick(draft, question, letter, sendId));
@@ -223,7 +258,7 @@ const actions = {
   /**
    * Sends what was shown above Send, and only that: a project or plan that changed under the form refuses the send
    * and keeps the draft where it was written.
-   * @param {Plan} plan @param {{ projectKey: string, planId: string }} shown
+   * @param {Plan} plan @param {{ projectKey: string, planId: string, ownerKey: string }} shown
    */
   async send(plan, shown) {
     const project = currentProject();
@@ -234,7 +269,7 @@ const actions = {
     if (moved) return setSending(key, { phase: "refused", message: moved });
     setSending(key, { phase: "sending" });
     try {
-      receiveSendReply(key, (await transport.sendAnswer(sendBodyOf(project.id, draft, projectKeyOf(project)))).reply);
+      receiveSendReply(key, (await transport.sendAnswer(sendBodyOf(project.id, draft, projectKeyOf(project), shown.ownerKey))).reply);
     } catch {
       setSending(key, { phase: "failed", message: UNREACHABLE });
     }
@@ -263,22 +298,44 @@ const actions = {
       render();
     }
   },
-  /** Back to where the person came from inside this page, else to the board of the parent on screen. */
+  /**
+   * Back to the view the person came from inside this page, through the browser's own history where it can be used;
+   * in a host frame, or with nothing before it, by the page's own trail, else one level up.
+   */
   back() {
-    const project = currentProject();
-    if (visited.length > 1) return history.back();
-    const parentId = project ? parentOfRoute(project, state.route) : undefined;
-    location.hash = routeHref(state.route.projectId ?? "", "board", parentId);
+    const target = backTarget();
+    if (!target) return;
+    if (target.isPrevious && !mcpApp) return history.back();
+    isSteppingBack = target.isPrevious;
+    location.hash = target.href;
   },
-  /** A project opens on the board of the parent last chosen in it. @param {string} projectId */
+  /** A project opens on the view last open in it. @param {string} projectId */
   selectProject(projectId) {
-    location.hash = routeHref(projectId);
+    const project = state.workspace ? findProject(state.workspace, projectId) : undefined;
+    location.hash = project ? placeHrefOf(project) : routeHref(projectId);
   },
   /** @param {Plan} plan @param {number} step */
   goTo(plan, step) {
     state.steps = { ...state.steps, [keyOf(plan)]: step };
     render();
-    /** @type {HTMLElement | null} */ (document.querySelector("[aria-live]"))?.focus?.({ preventScroll: true });
+    /** @type {HTMLElement | null | undefined} */ (document.getElementById("main")?.querySelector("[aria-live]"))?.focus?.({ preventScroll: true });
+  },
+  /**
+   * A tab switches the feature's screen in place: it replaces the address rather than adding a step, so Back leaves the
+   * feature for where the person came from, and comes back to the tab, scroll and draft left. A press that asks for a
+   * new window is the browser's. @param {Event} event @param {string} href
+   */
+  openTab(event, href) {
+    const press = /** @type {MouseEvent} */ (event);
+    if (press.ctrlKey || press.metaKey || press.shiftKey) return;
+    event.preventDefault?.();
+    isTabPressed = true;
+    moveInPlace(href);
+  },
+  /** Past the frame to the screen's own title, without changing the address. @param {Event} event */
+  skipToContent(event) {
+    event.preventDefault();
+    /** @type {HTMLElement | null} */ (document.getElementById("work-title") ?? document.getElementById("main"))?.focus();
   },
   /** @param {ColumnKey} lane @param {boolean} shown */
   expandLane(lane, shown) {
@@ -354,27 +411,121 @@ function pageFor(workspace, project) {
 /** A read that failed after one that worked: the last read stays drawn, and the line says what failed. */
 function readErrorLine() {
   if (!state.error || !state.workspace) return null;
-  return h("p", { class: "read-error", role: "alert" }, `The last read failed: ${state.error}. Showing the read before it.`);
+  return h("p", { class: "read-error", role: "alert", key: "read-error" }, `The last read failed: ${state.error}. Showing the read before it.`);
 }
 
 function plainState() {
-  if (state.error) return h("main", { class: "plain", id: "main" }, h("h1", { class: "work-title" }, "The workspace could not be read"), h("p", null, state.error), h("p", { class: "quiet" }, "This page tries again when the companion says something changed. Reload to try now."));
-  if (!state.workspace) return h("main", { class: "plain", id: "main" }, h("p", { class: "quiet" }, "Reading the workspace..."));
-  return h("main", { class: "plain", id: "main" }, h("h1", { class: "work-title" }, "No projects selected"), h("p", null, "The companion was started without a project. Start it again with the folders of the projects to show."));
+  const main = (/** @type {import("./dom.js").Nested[]} */ ...content) => h("main", { class: "plain", id: "main", key: "main-plain", tabindex: "-1" }, content);
+  if (state.error) return main(h("h1", { class: "work-title" }, "The workspace could not be read"), h("p", null, state.error), h("p", { class: "quiet" }, "This page tries again when the companion says something changed. Reload to try now."));
+  if (!state.workspace) return main(h("p", { class: "quiet" }, "Reading the workspace..."));
+  return main(h("h1", { class: "work-title" }, "No projects selected"), h("p", null, "The companion was started without a project. Start it again with the folders of the projects to show."));
 }
 
 function noticeLine() {
   const notice = state.notice;
   const content = notice ? [h("span", null, notice.text), notice.button ? h("button", { type: "button", onclick: notice.button.press }, notice.button.label) : null] : [];
-  return h("div", { class: notice ? "notice is-shown" : "notice", role: "status" }, content);
+  return h("div", { class: notice ? "notice is-shown" : "notice", role: "status", "aria-live": "polite", key: "notice" }, content);
+}
+
+/** What a step of the person's says out loud, quietly, such as a draft kept when they left it. */
+function announcer() {
+  return h("p", { class: "visually-hidden", "aria-live": "polite", key: "announcer" }, state.announcement);
+}
+
+/** The feature a route shows: the one it names, the one its task or plan belongs to, or the one last chosen. @param {Route} route */
+function parentShownBy(route) {
+  const project = projectOf(route);
+  return project ? parentOfRoute(project, route) : undefined;
+}
+
+/** What a view is kept under in the store: the project's key, the view and the feature or item it shows. @param {Route} route */
+function lookKeyOf(route) {
+  const project = projectOf(route);
+  if (!project) return lookKey("", route.view);
+  return lookKey(projectKeyOf(project), route.view, route.view === "board" ? parentOfRoute(project, route) : route.id);
+}
+
+/** Where Back goes: the view the person came from, else one level up; nothing on the overview reached first. */
+function backTarget() {
+  const previous = previousOf(navigation.trail);
+  if (previous) return { href: previous, isPrevious: true };
+  const above = routeAbove(state.route, parentShownBy(state.route));
+  return above ? { href: above, isPrevious: false } : undefined;
+}
+
+/** @param {string} href */
+function nameOfAddress(href) {
+  const route = parseRoute(href);
+  return nameOfRoute(state.workspace, route, parentShownBy(route));
+}
+
+/** The address a project's line in the rail leads to: the view last open in it, while it is still on its board. @param {Project} project */
+function placeHrefOf(project) {
+  const place = readPlace(storage, projectKeyOf(project));
+  const isOn = place?.view ? placeIsOn[place.view]?.(project, place.id ?? "") : false;
+  return isOn ? routeHref(project.id, /** @type {Route["view"]} */ (place?.view), place?.id) : routeHref(project.id);
+}
+
+/** @type {Record<string, (project: Project, id: string) => boolean>} */
+const placeIsOn = {
+  board: (project, id) => isParentOn(project, id),
+  parents: () => true,
+  plan: (project, id) => Boolean(findPlan(project, id)),
+  about: (project, id) => Boolean(findPlan(project, id)),
+  ticket: (project, id) => Boolean(findTicket(project, id)),
+};
+
+function railView() {
+  const workspace = state.workspace;
+  const projects = workspace?.projects ?? [];
+  const waiting = workspace ? workspaceAttention(workspace).waiting : undefined;
+  return { isOverview: state.route.view === "overview", waiting, projects: projects.map((project) => ({ project, href: placeHrefOf(project), isCurrent: project.id === state.route.projectId, waiting: projectAttention(project).waiting, unavailable: project.boardUnreadable !== undefined })) };
+}
+
+/** The overview names itself and offers no Back; every other screen offers one, named for where it goes. */
+function topLineView() {
+  const isOverview = state.route.view === "overview";
+  const target = isOverview ? undefined : backTarget();
+  const settings = { theme: state.theme, themeChoices, connection: state.connection, readOnly: isReadOnly, project: currentProject(), now: state.workspace?.generatedAt };
+  return { isOverview, back: target ? { name: nameOfAddress(target.href) } : undefined, settings };
+}
+
+/** The feature whose screen the route shows, when it is on its project's board; none for a project's own page. @param {Project} project */
+function featureOnScreen(project) {
+  if (!project.boardFound || state.route.view === "parents") return undefined;
+  const parentId = parentOfRoute(project, state.route);
+  return isParentOn(project, parentId) ? parentId : undefined;
+}
+
+/** The one header of a feature's screens, its tabs, and whether an unsent answer is kept for it. @param {Workspace} workspace @param {Project} project @param {string} parentId */
+function featureHeadOf(workspace, project, parentId) {
+  const tabs = featureTabs(project, parentId);
+  const isNameShared = repeatedNames(workspace.projects.map((each) => ({ project: each }))).has(project.name);
+  const draftKept = hasAnything(readDraft(storage, draftKey(projectKeyOf(project), parentId)));
+  return featureHead({ project, parentId, isNameShared, tabs, current: currentTab(tabs, state.route, routeKey(state.route)), draftKept, openTab: actions.openTab });
+}
+
+/** @param {Workspace} workspace */
+function screenOf(workspace) {
+  if (state.route.view === "overview") return workspaceOverview(workspace);
+  const project = currentProject();
+  if (!project) return undefined;
+  const parentId = featureOnScreen(project);
+  const screen = pageFor(workspace, project);
+  return parentId ? [featureHeadOf(workspace, project, parentId), h("div", { class: "tab-panel", key: "tab-panel" }, screen)] : screen;
+}
+
+/** The screen, kept under the view it shows, so a read in the background redraws it in place and a move draws it anew. */
+function mainPart() {
+  const workspace = state.workspace;
+  const screen = workspace && workspace.projects.length > 0 ? screenOf(workspace) : undefined;
+  return screen ? h("main", { class: "page", id: "main", tabindex: "-1", key: `main-${lookKeyOf(state.route)}` }, screen) : plainState();
 }
 
 function pageContent() {
-  const workspace = state.workspace;
-  const project = currentProject();
-  const top = topLine({ theme: state.theme, themeChoices, connection: state.connection, readOnly: isReadOnly, project, now: workspace?.generatedAt }, actions);
-  const main = workspace && project ? h("main", { class: "page", id: "main", key: `main-${state.route.view}` }, pageFor(workspace, project)) : plainState();
-  return [top, readErrorLine(), main, noticeLine()];
+  const work = h("div", { class: "work", key: "work" }, topLine(topLineView(), actions), readErrorLine(), mainPart());
+  const shell = h("div", { class: "shell", key: "shell" }, rail(railView()), work);
+  return [skipLink(actions), shell, noticeLine(), announcer()];
 }
 
 function render() {
@@ -384,38 +535,54 @@ function render() {
   mcpApp?.reportSize(document.documentElement.scrollWidth, document.documentElement.scrollHeight);
 }
 
-/** Changes the address without a history entry. @param {string} href */
+/** Changes the address without a history entry, keeping the entry's place on the trail. @param {string} href */
 function replaceAddress(href) {
+  navigation.trail = trailReplaced(navigation.trail, href);
   try {
-    history.replaceState(null, "", href);
+    history.replaceState({ companionIndex: navigation.trail.position }, "", href);
   } catch {
     // A document a host drew from text may refuse a new address; the route still settles.
   }
 }
 
-/** The project a visit that names none, or one no longer here, lands in: the one last open, else the first that needs the person. @param {Workspace} workspace */
-function landingProjectId(workspace) {
-  const lastKey = readLastProject(storage);
-  return workspace.projects.find((project) => projectKeyOf(project) === lastKey)?.id ?? defaultProjectId(workspace);
+/** Which entry of the history the browser is on, as this page marked it; none on an entry it has not marked yet. */
+function historyIndex() {
+  try {
+    const index = history.state?.companionIndex;
+    return typeof index === "number" ? index : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
-/** Settles the route on a project that exists, without adding a history entry. */
+/** The project a visit that names none, or one no longer here, lands in: the one last open, if one was kept. @param {Workspace} workspace */
+function landingProject(workspace) {
+  const lastKey = readLastProject(storage);
+  return workspace.projects.find((project) => projectKeyOf(project) === lastKey);
+}
+
+/**
+ * Settles the route on a project that exists, at the view last open in it; with no place kept, on the overview. It
+ * adds no history entry.
+ */
 function settleRoute() {
   const workspace = state.workspace;
-  if (!workspace || findProject(workspace, state.route.projectId)) return;
-  const fallback = landingProjectId(workspace);
-  if (!fallback) return;
-  replaceAddress(routeHref(fallback));
-  state.route = { projectId: fallback, view: "board" };
+  if (!workspace || state.route.view === "overview" || findProject(workspace, state.route.projectId)) return;
+  const landing = landingProject(workspace);
+  const href = landing ? placeHrefOf(landing) : OVERVIEW_HREF;
+  replaceAddress(href);
+  state.route = parseRoute(href);
 }
 
-/** Keeps the project and the parent on screen, so a later visit lands there. @param {Route} route */
+/** Keeps the project and the view on screen with its feature, so a later visit, or the project's line, leads there. @param {Route} route */
 function rememberRoute(route) {
-  const project = state.workspace ? findProject(state.workspace, route.projectId) : undefined;
+  const project = projectOf(route);
   if (!project) return;
-  rememberLastProject(storage, projectKeyOf(project));
+  const key = projectKeyOf(project);
+  rememberLastProject(storage, key);
   const parentId = parentOfRoute(project, route);
-  if (parentId && isParentOn(project, parentId)) rememberPlace(storage, projectKeyOf(project), { parentId });
+  const kept = isParentOn(project, parentId) ? parentId : readPlace(storage, key)?.parentId;
+  rememberPlace(storage, key, { parentId: kept, view: route.view, id: route.view === "board" ? parentId : route.id });
 }
 
 /** What the tool call that opened the view asked for: one plan or ticket by id, or the overview. */
@@ -434,15 +601,32 @@ function openAskedItem(workspace) {
   const href = askedToOpen ? addressAskedFor(workspace, askedToOpen) : undefined;
   askedToOpen = undefined;
   if (!href) return;
+  // The item the view was opened on is where it starts, not a step the person took, so it adds no history entry.
   state.route = parseRoute(href);
-  location.hash = href;
+  replaceAddress(href);
+}
+
+/**
+ * A server started again with the folders in another order numbers the projects anew: the route and the trail follow
+ * each project by its key to its new id, so the screen stays on the same project and never shows another's.
+ * @param {Map<string, string | undefined>} moved
+ */
+function followMovedProjects(moved) {
+  if (moved.size === 0) return;
+  const rename = (/** @type {string} */ href) => hrefMoved(href, moved);
+  navigation.trail = trailRenamed(navigation.trail, rename);
+  const href = rename(routeKey(state.route));
+  state.route = parseRoute(href);
+  replaceAddress(href);
 }
 
 /** @param {Workspace} next @param {Project[]} changed */
 function apply(next, changed) {
+  const before = state.workspace;
   state.workspace = next;
   state.pending = undefined;
   state.error = undefined;
+  if (before) followMovedProjects(projectIdsMoved(before, next));
   openAskedItem(next);
   settleRoute();
   if (!state.hasRestored) {
@@ -450,7 +634,9 @@ function apply(next, changed) {
     rememberRoute(state.route);
   }
   const elsewhere = changed.filter((project) => project.id !== state.route.projectId && project.needsYou.length > 0);
-  state.notice = elsewhere.length > 0 ? noticeElsewhere(elsewhere[0]) : state.notice;
+  // A read held under the pointer is applied now, so its Show would only bring back an older one.
+  const kept = state.notice?.isHeld ? undefined : state.notice;
+  state.notice = elsewhere.length > 0 ? noticeElsewhere(elsewhere[0]) : kept;
   render();
 }
 
@@ -468,13 +654,13 @@ function receive(next) {
   // A list that grows under the pointer would move what the person is about to press: hold it.
   state.pending = next;
   const press = () => apply(next, changed);
-  state.notice = { text: `New on the board in ${changed.map((project) => project.name).join(", ")}.`, button: { label: "Show", press } };
+  state.notice = { text: `New on the board in ${changed.map((project) => project.name).join(", ")}.`, button: { label: "Show", press }, isHeld: true };
   render();
 }
 
 async function refresh() {
   try {
-    receive(isFixture ? await fetchWorkspace(new URL("assets/fixtures/workspace.json", document.baseURI)) : await transport.fetchWorkspace());
+    receive(await transport.fetchWorkspace());
     state.error = undefined;
   } catch (error) {
     state.error = error instanceof Error ? error.message : String(error);
@@ -505,37 +691,111 @@ function focusedLink() {
   return href ? { href, index: linksTo(href).indexOf(/** @type {Element} */ (document.activeElement)) } : undefined;
 }
 
-/**
- * An opened page starts at its top with focus on its title; on the way back the board is where it was, with focus on
- * the card that opened it.
- * @param {Route} route @param {Route} left
- */
-function restoreView(route, left) {
-  window.scrollTo(0, scrollByRoute.get(routeKey(route)) ?? 0);
-  const title = /** @type {HTMLElement | null} */ (document.getElementById("work-title"));
-  /** @type {HTMLElement | undefined | null} */ (isOpenedView(route.view) ? title : focusOnReturn(route, left) ?? title)?.focus({ preventScroll: true });
+/** The screen's foldable sections, each with the name the store keeps it under. */
+function sectionsOnScreen() {
+  const sections = [...(document.getElementById("main")?.querySelectorAll("details") ?? [])];
+  const names = sectionNames(sections.map((section) => section.getAttribute("class") ?? ""));
+  return sections.map((section, index) => ({ section, name: names[index] }));
 }
 
-/** The card that had focus on the way out of this board, else the one that opened the page just left. @param {Route} route @param {Route} left */
-function focusOnReturn(route, left) {
-  const link = focusByRoute.get(routeKey(route));
+/** How the view looks as the person leaves it: where it was scrolled, which sections were open, which link had focus. @returns {ViewLook} */
+function lookNow() {
+  const opened = sectionsOnScreen().filter(({ section }) => section.getAttribute("open") !== null).map(({ name }) => name);
+  return { scroll: window.scrollY, opened, focus: focusedLink() };
+}
+
+/** @param {string[]} opened */
+function openSections(opened) {
+  for (const { section, name } of sectionsOnScreen()) if (opened.includes(name)) section.setAttribute("open", "");
+}
+
+/** The link that had focus on the way out of this view, else the one that opened the page just left. @param {ViewLook | undefined} look @param {Route} left */
+function focusOnReturn(look, left) {
+  const link = look?.focus;
   const returning = link ? linksTo(link.href)[link.index] : undefined;
   return returning ?? linksTo(routeKey(left))[0];
 }
 
-function onRouteChange() {
-  const left = state.route;
-  const leaving = routeKey(left);
-  scrollByRoute.set(leaving, window.scrollY);
-  focusByRoute.set(leaving, focusedLink());
-  state.route = parseRoute(location.hash);
-  const key = routeKey(state.route);
-  if (visited[visited.length - 2] === key) visited.pop();
-  else visited.push(key);
+/** The screen's own title: a task's under its feature's header, else the screen's. */
+function titleOnScreen() {
+  return document.getElementById("task-title") ?? document.getElementById("work-title");
+}
+
+/**
+ * Where focus goes after a move: the tab now open when a tab was pressed; on a step back or forward through the
+ * history, the link that had it when the view was left; on any move ahead, the new screen's title.
+ * @param {Route} route @param {ViewLook | undefined} look @param {Route} left @param {boolean} isReturn
+ */
+function focusAfterMove(route, look, left, isReturn) {
+  const tab = isTabPressed ? root.querySelector('a[aria-current="page"]') : null;
+  isTabPressed = false;
+  if (tab) return tab;
+  return isReturn && !isOpenedView(route.view) ? focusKeptOrTitle(look, left) : titleOnScreen();
+}
+
+/** @param {ViewLook | undefined} look @param {Route} left */
+function focusKeptOrTitle(look, left) {
+  return focusOnReturn(look, left) ?? titleOnScreen();
+}
+
+/**
+ * After a move the person made, the view looks as they left it: its sections, its scroll, and focus on the link that
+ * had it, else on the screen's title. An opened page starts with focus on its title.
+ * @param {Route} route @param {Route} left @param {boolean} isReturn
+ */
+function restoreLook(route, left, isReturn) {
+  const look = navigation.looks.get(lookKeyOf(route));
+  openSections(look?.opened ?? []);
+  window.scrollTo(0, look?.scroll ?? 0);
+  const focused = focusAfterMove(route, look, left, isReturn);
+  if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+}
+
+/** Said quietly when the person leaves a decision with an unsent answer: it is kept. @param {Route} route */
+function draftKeptWords(route) {
+  const project = projectOf(route);
+  if (route.view !== "plan" || !project || !route.id) return "";
+  return hasAnything(readDraft(storage, draftKey(projectKeyOf(project), route.id))) ? `Draft kept for ${parentName(project, route.id)}.` : "";
+}
+
+/** The history entry the browser moved to, or a step back the page took by itself; none for a new entry. */
+function arrivedIndex() {
+  const index = historyIndex() ?? (isSteppingBack ? navigation.trail.position - 1 : undefined);
+  isSteppingBack = false;
+  return index;
+}
+
+/** Keeps how the view looked as the person leaves it, and says so when an unsent answer stays behind. @param {Route} left */
+function leave(left) {
+  navigation.looks.set(lookKeyOf(left), lookNow());
+  state.announcement = draftKeptWords(left);
+}
+
+/** Draws the route arrived at and puts its view back as it was left. @param {Route} left @param {boolean} isReturn */
+function arrive(left, isReturn) {
   settleRoute();
   rememberRoute(state.route);
   render();
-  restoreView(state.route, left);
+  restoreLook(state.route, left, isReturn);
+}
+
+function onRouteChange() {
+  const left = state.route;
+  leave(left);
+  state.route = parseRoute(location.hash);
+  const index = arrivedIndex();
+  navigation.trail = trailAfter(navigation.trail, routeKey(state.route), index);
+  replaceAddress(routeKey(state.route));
+  arrive(left, index !== undefined);
+}
+
+/** A move that takes the place of the current one on the trail and in the history: a tab of the same feature. @param {string} href */
+function moveInPlace(href) {
+  const left = state.route;
+  leave(left);
+  state.route = parseRoute(href);
+  replaceAddress(routeKey(state.route));
+  arrive(left, false);
 }
 
 const TEXT_INPUT_TYPES = ["text", "search"];
@@ -545,9 +805,10 @@ function isTypingInField(target) {
   return target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && TEXT_INPUT_TYPES.includes(target.type));
 }
 
-/** Escape steps back from what was opened, unless the person is typing in a field there. @param {KeyboardEvent} event */
+/** Escape steps back from what was opened, unless the person is typing there. @param {KeyboardEvent} event */
 function onKey(event) {
-  if (event.key !== "Escape" || !isOpenedView(state.route.view) || isTypingInField(event.target)) return;
+  if (event.key !== "Escape") return;
+  if (!isOpenedView(state.route.view) || isTypingInField(event.target)) return;
   event.preventDefault();
   actions.back();
 }
@@ -568,6 +829,7 @@ function openOutsideLink(event) {
 /** In a host: follow its theme, open outside links through it, and read the workspace again when the view shows again. */
 function startInHost() {
   if (!mcpApp) return;
+  document.documentElement.setAttribute("data-host", "mcp-app");
   mcpApp.followTheme(followHostTheme);
   mcpApp.followInput((input) => { askedToOpen = input; });
   root.addEventListener("click", openOutsideLink);
@@ -576,9 +838,21 @@ function startInHost() {
   });
 }
 
+/** The page puts each view back itself, so the browser's own scroll restoring would fight it. */
+function takeScrollRestoring() {
+  try {
+    history.scrollRestoration = "manual";
+  } catch {
+    // A frame that refuses it still restores the scroll from the store, a moment later.
+  }
+}
+
 function start() {
   state.route = parseRoute(location.hash);
-  visited.push(routeKey(state.route));
+  // A reload keeps the history's entries and their marks, so the trail starts at the entry the browser is on.
+  navigation.trail = startTrail(routeKey(state.route), historyIndex());
+  replaceAddress(routeKey(state.route));
+  takeScrollRestoring();
   followInputMode(document.documentElement);
   window.addEventListener("hashchange", onRouteChange);
   window.addEventListener("keydown", onKey);
@@ -590,8 +864,7 @@ function start() {
   render();
   startInHost();
   refresh();
-  if (!isFixture) transport.listenForChanges(refreshSoon, onConnection);
-  if (isFixture) Object.assign(window, { companionSample: { receive } });
+  transport.listenForChanges(refreshSoon, onConnection);
 }
 
 start();

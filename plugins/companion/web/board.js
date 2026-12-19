@@ -11,7 +11,7 @@ import { findPlan, statusWord } from "./model.js";
  * @typedef {import("./model.js").Plan} Plan
  * @typedef {import("./model.js").TicketLine} TicketLine
  * @typedef {import("./model.js").Blocker} Blocker
- * @typedef {'yours' | 'proposed' | 'waiting' | 'ready' | 'doing' | 'built' | 'to-fix' | 'passed' | 'unreviewed' | 'review' | 'done'} ColumnKey
+ * @typedef {'yours' | 'proposed' | 'waiting' | 'ready' | 'doing' | 'stopped' | 'built' | 'to-fix' | 'passed' | 'unreviewed' | 'review' | 'done'} ColumnKey
  * @typedef {{ key: ColumnKey, title: string, word: string, tickets: TicketLine[] }} Column
  */
 
@@ -25,6 +25,7 @@ export const COLUMNS = [
   { key: "waiting", title: "Waiting on another task", word: "waiting on another task" },
   { key: "ready", title: "Ready to start", word: "ready to start" },
   { key: "doing", title: "Being built", word: "being built" },
+  { key: "stopped", title: "Stopped", word: "stopped" },
   { key: "built", title: "Built", word: "built, awaiting one combined review" },
   { key: "to-fix", title: "Built, the review found something to fix", word: "built, the review found something to fix" },
   { key: "passed", title: "Built, review passed", word: "built, review passed" },
@@ -74,6 +75,8 @@ function waitsForItsPlansYes(project, ticket) {
  */
 export function columnOf(project, ticket) {
   if (waitsOnPerson(project, ticket)) return "yours";
+  // A run that ended interrupted, on an error or a refusal, with nothing started since, is not being built.
+  if (ticket.stopped === true) return "stopped";
   if (waitsForItsPlansYes(project, ticket)) return "proposed";
   if (project.ready.some((item) => item.id === ticket.id)) return "ready";
   if (isListedBlocked(project, ticket)) return "waiting";

@@ -1,6 +1,9 @@
 // The workspace as plain text, for a terminal and for a host that draws nothing: what you are working on, the next
 // action, what waits on you and for which checkout, what runs, what is blocked and why, and the answers queued by code.
-// Under a screen for the overview. Pure: the view model in, lines out.
+// Under a screen for the overview. What waits for the person is counted by the page's own rule, so the count is the
+// one the overview's heading gives. Pure: the view model in, lines out.
+import { UNASSIGNED } from "../../web/board.js";
+import { SIGNAL_WORDS, boardWords, observationWords, projectAttention, unavailableWords, unreadFilesWords, waitingWords, workspaceAttention } from "../../web/attention.js";
 
 const LIST_LIMIT = 5;
 const OPEN_HANDOFF_STATES = new Set(["queued", "taken", "stale"]);
@@ -30,9 +33,14 @@ const itemLine = (item) => `  ${item.title} (${item.id}): ${item.why} · ${owner
 
 const blockedLine = (item) => `  ${item.title} (${item.id}): ${item.why}`;
 
+/** A handoff as it is on file, in the page's words: queued is never called sent, since no session has it yet. */
+const HANDOFF_STATE_WORDS = { queued: "queued, not yet picked up", taken: "picked up", stale: "not picked up, and the plan changed since" };
+
 function handoffLine(plan, handoff) {
   const address = handoff.intendedOwner.known ? `for ${ownerWords(handoff.intendedOwner)}` : "owner not recorded, any checkout may take it";
-  return `  ${handoff.pickupCode} answers ${plan.title} (${plan.id}, ${handoff.state}), ${address}. Say: ${pickupLine(handoff.pickupCode)}`;
+  const state = HANDOFF_STATE_WORDS[handoff.state] ?? handoff.state;
+  const what = handoff.kind === "discussion" ? `discusses ${plan.title} (${plan.id}, ${state}) and answers nothing` : `answers ${plan.title} (${plan.id}, ${state})`;
+  return `  ${handoff.pickupCode} ${what}, ${address}. Say: ${pickupLine(handoff.pickupCode)}`;
 }
 
 const NO_FEATURE = "no plan";
@@ -81,23 +89,58 @@ function nextLines(project, readOnly) {
   return ["Next in this feature: nothing needs you", `Elsewhere in ${project.name}: ${nextWords(project, readOnly)}`];
 }
 
+/** A task listed as running whose run stopped, with nothing started since, is said as stopped, never as running. */
+const isStoppedItem = (project, item) => project.tickets.some((ticket) => ticket.id === item.id && ticket.stopped === true);
+
 function boardLines(project, readOnly) {
   return [
     `Working on: ${project.focus.objective ?? "nothing on file"}`,
     ...nextLines(project, readOnly),
     ...section("Waits on you", project.needsYou, itemLine),
-    ...section("Running", project.running, itemLine),
+    ...section("Running", project.running.filter((item) => !isStoppedItem(project, item)), itemLine),
+    ...section("Stopped, nothing asked", project.running.filter((item) => isStoppedItem(project, item)), blockedLine),
     ...builtLinesOf(project),
     ...section("Blocked", project.blocked, blockedLine),
-    ...section("Queued answers", openHandoffsOf(project), ({ plan, handoff }) => handoffLine(plan, handoff)),
+    ...section("Queued from the workspace", openHandoffsOf(project), ({ plan, handoff }) => handoffLine(plan, handoff)),
   ];
+}
+
+// Two features can carry the same title, so the text names each plan by its id too, as every other line here does.
+const featureWords = (feature) => (feature.id === UNASSIGNED ? feature.name : `${feature.name} (${feature.id})`);
+
+const namesWith = (attention, signal) => attention.features.filter((feature) => feature.signal === signal).map(featureWords);
+
+/** The features that wait for you and those that stopped, as the overview marks them, and Quartermaster's line apart. */
+function attentionLines(attention) {
+  const waiting = namesWith(attention, "waits");
+  const stopped = namesWith(attention, "stopped");
+  return [
+    waiting.length === 0 ? "No feature waits for you" : `${SIGNAL_WORDS.waits}: ${waiting.join(", ")}`,
+    ...(stopped.length === 0 ? [] : [`${SIGNAL_WORDS.stopped}, nothing asked: ${stopped.join(", ")}`]),
+    ...[unreadFilesWords(attention.project)].filter(Boolean),
+    ...(attention.observations === 0 ? [] : [observationWords(attention.observations)]),
+  ];
+}
+
+/** A project with no board to list: none there, or one that could not be read. */
+function withoutBoardText(heading, attention) {
+  const { project } = attention;
+  const why = attention.board === "unavailable" ? boardWords(attention) : `${project.name} has no board yet.`;
+  return [heading, why, ...(attention.observations === 0 ? [] : [observationWords(attention.observations)])].join("\n");
 }
 
 /** One project's overview. @param {Project} project @param {boolean} [readOnly] */
 export function projectText(project, readOnly = false) {
   const heading = `${project.name} (${project.id})${readOnly ? ", read-only" : ""}`;
-  if (!project.boardFound) return [heading, `${project.name} has no board yet.`].join("\n");
-  return [heading, ...boardLines(project, readOnly)].join("\n");
+  const attention = projectAttention(project);
+  if (!project.boardFound) return withoutBoardText(heading, attention);
+  return [heading, ...attentionLines(attention), ...boardLines(project, readOnly)].join("\n");
+}
+
+/** The overview's first line: the same count the page's heading gives, and the boards that went unread. */
+function countLine(workspace) {
+  const attention = workspaceAttention(workspace);
+  return [`${waitingWords(attention.waiting)}.`, unavailableWords(attention.unavailable)].filter(Boolean).join(" ");
 }
 
 const choiceLines = (question) => [
@@ -179,7 +222,7 @@ const projectsOf = (workspace, projectId) => workspace.projects.filter((project)
 export function workspaceText(workspace, selection = {}, mode = {}) {
   const projects = projectsOf(workspace, selection.projectId);
   if (projects.length === 0) return selection.projectId === undefined ? "No project folder was given." : `No project ${selection.projectId} in this workspace.`;
-  if (selection.id === undefined) return projects.map((project) => projectText(project, mode.readOnly)).join("\n\n");
+  if (selection.id === undefined) return [countLine({ ...workspace, projects }), ...projects.map((project) => projectText(project, mode.readOnly))].join("\n\n");
   const found = projects.map((project) => foundIn(project, selection.id)).filter((text) => text !== undefined);
   return found.length === 0 ? `No plan or ticket ${selection.id} on these boards.` : found.join("\n\n");
 }

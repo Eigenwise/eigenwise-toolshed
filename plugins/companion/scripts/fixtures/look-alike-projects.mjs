@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Three disposable sample projects for the three levels, with made-up names only. harbor-desk has three parents whose
+// Four disposable sample projects for the three levels, with made-up names only. harbor-desk has three parents whose
 // tasks look alike (the same task titles under each) with a decision waiting in two of them, a tracker key on one and
 // none on the others, and one task under no parent. lantern-notes has tasks under no parent only. meadow-site has one
 // parent whose task shares a title with harbor-desk's. harbor-desk and meadow-site each hold a Quartermaster proposal
-// with the same id. Run it with a folder to write them there for a look in the browser; the tests write them to a
+// with the same id. A fourth project, also named harbor-desk, sits in another folder with harbor-desk's phone app
+// feature under the same id and title. Run it with a folder to write them there for a look in the browser; the tests write them to a
 // temporary folder and remove it.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,6 +103,13 @@ const MEADOW = {
   "tickets/MS-1.md": ticket({ id: "MS-1", title: "Save the draft locally", status: "needs-you", story: "MS-S1", forYou: "Keep a half-written message for a day or a week?" }),
 };
 
+/** A second project of the same name in another folder, holding a feature with the same id, title and question. */
+const TWIN = {
+  "board.json": { version: 1, prefix: "HD", nextTicket: 7, nextStory: 3, settings: { worktrees: true } },
+  "stories/HD-S2.md": story({ id: "HD-S2", title: "Offline drafts: the phone app", goal: "the second copy keeps its own drafts.", question: "Where do drafts wait while offline?" }),
+  ...Object.fromEntries(lookAlikeTasks("HD-S2", 4, ["doing", "ready", "ready"])),
+};
+
 const PROPOSALS = {
   harbor: { "P-1.md": proposal({ id: "P-1", kind: "script", target: "Save the draft locally", status: "proposed", evidence: ["script:build-and-zip"] }) },
   lantern: {},
@@ -124,8 +132,9 @@ function writeProject(folder, files, proposals) {
 
 /** Writes the three sample projects under a folder and returns where each is. @param {string} parent */
 export function writeLookAlikeProjects(parent) {
-  const folders = { harbor: join(parent, "harbor-desk"), lantern: join(parent, "lantern-notes"), meadow: join(parent, "meadow-site") };
+  const folders = { harbor: join(parent, "harbor-desk"), lantern: join(parent, "lantern-notes"), meadow: join(parent, "meadow-site"), twin: join(parent, "elsewhere", "harbor-desk") };
   writeProject(folders.harbor, HARBOR, PROPOSALS.harbor);
+  writeProject(folders.twin, TWIN, {});
   writeProject(folders.lantern, LANTERN, PROPOSALS.lantern);
   writeProject(folders.meadow, MEADOW, PROPOSALS.meadow);
   return folders;

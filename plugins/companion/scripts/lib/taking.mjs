@@ -33,15 +33,18 @@ function alreadyOnTheBoard({ handoff, plan }) {
   return found === undefined ? undefined : found(handoff);
 }
 
+// A discussion answers nothing, so what was not taken is never called an answer.
+const asItIsNow = (handoff) => (handoff.kind === "discussion" ? "the person can ask again about the plan as it is now" : "answer the plan as it is now");
+
 const questionsMoved = ({ handoff, plan }) =>
   handoff.round === plan.round
     ? undefined
-    : refused(409, "questions-moved", `The questions of ${handoff.planId} changed since ${handoff.pickupCode} was queued. Nothing was taken: answer the plan as it is now.`);
+    : refused(409, "questions-moved", `The questions of ${handoff.planId} changed since ${handoff.pickupCode} was queued. Nothing was taken: ${asItIsNow(handoff)}.`);
 
 const scopeMoved = ({ handoff, plan }) =>
   handoff.revision === plan.revision
     ? undefined
-    : refused(409, "scope-moved", `The questions of ${handoff.planId} are the same, but what the plan would start changed since ${handoff.pickupCode} was queued. Nothing was taken: answer the plan as it is now.`);
+    : refused(409, "scope-moved", `The questions of ${handoff.planId} are the same, but what the plan would start changed since ${handoff.pickupCode} was queued. Nothing was taken: ${asItIsNow(handoff)}.`);
 
 function otherCheckout({ handoff, here }) {
   const owner = handoff.intendedOwner;

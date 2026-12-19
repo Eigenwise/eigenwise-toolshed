@@ -6,6 +6,7 @@ import { handoffStateOf } from "./handoffs.mjs";
 import { logEntryOf, newestLogEntryOf, ownerOfPlan, ownerOfTicket } from "./ownership.mjs";
 import { revisionOf, roundOf } from "./plan-revision.mjs";
 import { presentationOf } from "./presentation.mjs";
+import { isStopped } from "./stopped-work.mjs";
 import { REVIEW_NOTE, doneWhenItemsOf, evidenceOf, historyOf, lastReviewNoteOf, stagesOf, whatOf } from "./task-facts.mjs";
 import { hasPassedReviewInTheCheckout } from "./where-builds-ran.mjs";
 
@@ -21,7 +22,7 @@ import { hasPassedReviewInTheCheckout } from "./where-builds-ran.mjs";
  *   lastLog?: { at: string, text: string }, doneWhen?: string, issue?: string, reviewedWithStory?: true, reviewEnded?: "passed" | "found-problems" | "skipped",
  *   delivery?: import("./delivery-facts.mjs").DeliveryFacts, what?: import("./task-facts.mjs").Span[], doneWhenItems?: import("./task-facts.mjs").Span[][],
  *   evidence: import("./task-facts.mjs").Evidence[], stages: import("./task-facts.mjs").Stage[], history?: { at?: string, text: string }[],
- *   whatFiled?: string, presented?: import("./presentation.mjs").PresentedTask
+ *   whatFiled?: string, presented?: import("./presentation.mjs").PresentedTask, stopped?: true
  * }} TicketLine
  */
 /**
@@ -30,14 +31,14 @@ import { hasPassedReviewInTheCheckout } from "./where-builds-ran.mjs";
  *   state: "questions" | "awaits-yes" | "in-flight" | "done", owner: Owner, round: string,
  *   revision: string, answerSentFromBoard?: true, inShort: string, questions: import("./story-parts.mjs").Question[],
  *   decided: { question: string, answer: string, decidedBy: string }[], tickets: TicketLine[], path: string[],
- *   excerpts: import("./story-parts.mjs").Excerpt[], analysis: string,
+ *   excerpts: import("./story-parts.mjs").Excerpt[], analysis: string, destination?: string, outOfScope?: string,
  *   handoffs: (import("./handoffs.mjs").HandoffView & { file: string })[],
  *   presentation?: import("./presentation.mjs").Presentation, presentationNote?: import("./presentation.mjs").PresentationNote
  * }} Plan
  */
 /**
  * @typedef {{
- *   id: string, key: string, name: string, boardFound: boolean, prefix?: string,
+ *   id: string, key: string, name: string, boardFound: boolean, boardUnreadable?: string, boardUnreadFiles?: string[], prefix?: string,
  *   plugins: { sidequest: Availability, quartermaster: Availability, observability: Availability, liveRules: Availability },
  *   focus: { objective: string | null, plan?: string, nextAction: Action | null },
  *   needsYou: Item[], running: Item[], ready: Item[], blocked: Item[], recent: Change[], plans: Plan[], tickets: TicketLine[],
@@ -107,6 +108,8 @@ const reviewEndedOf = (ticket) => (hasOwnReview(ticket) ? REVIEW_ENDINGS[REVIEW_
 
 const reviewEndedPartOf = (ticket) => (reviewEndedOf(ticket) === undefined ? {} : { reviewEnded: reviewEndedOf(ticket) });
 
+const stoppedPartOf = (ticket) => (isStopped(ticket) ? { stopped: true } : {});
+
 const reviewedWithStoryOf = (ticket) => (isReviewedWithStory(ticket) ? { reviewedWithStory: true } : {});
 
 const isBlockerMet = (blocker, settings) =>
@@ -153,6 +156,7 @@ function ticketLineOf(ticket, context) {
     ...onlyPresent(ticket, ["id", "title", "status", "kind", "mode", "category", "story", "branch", "issue", "pullRequest"]),
     ...reviewedWithStoryOf(ticket),
     ...reviewEndedPartOf(ticket),
+    ...stoppedPartOf(ticket),
     blockedBy: ticket.blockedBy.map((id) => blockerOf(id, context)),
     ...waitsOnOf(ticket, context),
     owner: ownerOfTicket(ticket, context.worktrees),
@@ -243,8 +247,12 @@ function askedOf(story, context) {
     path: story.path,
     excerpts: story.excerpts,
     analysis: story.analysis,
+    ...writtenParts(story),
   };
 }
+
+/** What the plan says it ends in and what it leaves out, each only when its file has the section. */
+const writtenParts = (story) => Object.fromEntries([["destination", story.destination], ["outOfScope", story.outOfScope]].filter(([, text]) => Boolean(text)));
 
 function whyPlanWaits(story, plan) {
   if (plan.state === "questions" && story.decisionPicksSent === undefined) return countWords(story.questions.length, "open question");
@@ -412,11 +420,20 @@ function quartermasterOf(read, tickets) {
   return { quartermaster: { ...read.quartermaster, proposals } };
 }
 
+const isBoardReadable = (board) => board.found && board.unreadable === undefined;
+
+// A board that is there but could not be read shows no board and says why, so it never reads as one with nothing on it.
+const unreadablePartOf = (board) => (board.unreadable === undefined ? {} : { boardUnreadable: board.unreadable });
+
+// A file cut off inside its own header is named, so the rest of the board is read and never taken for the whole.
+const unreadFilesPartOf = (board) => ((board.damagedFiles ?? []).length === 0 ? {} : { boardUnreadFiles: board.damagedFiles });
+
 /** One project as the workspace shows it, under the id its place in the list gives it. @returns {Project} */
 export function projectOf(read, index) {
-  const view = read.board.found ? boardViewOf(boardContextOf(read)) : structuredClone(NO_BOARD_VIEW);
+  const view = isBoardReadable(read.board) ? boardViewOf(boardContextOf(read)) : structuredClone(NO_BOARD_VIEW);
   const evidence = { ...onlyPresent(read, ["usage", "rules"]), ...quartermasterOf(read, view.tickets) };
-  return { id: `p${index + 1}`, key: projectKeyOf(read), name: read.name, boardFound: read.board.found, plugins: read.plugins, ...evidence, ...view };
+  const board = { boardFound: isBoardReadable(read.board), ...unreadablePartOf(read.board), ...unreadFilesPartOf(read.board) };
+  return { id: `p${index + 1}`, key: projectKeyOf(read), name: read.name, ...board, plugins: read.plugins, ...evidence, ...view };
 }
 
 /**

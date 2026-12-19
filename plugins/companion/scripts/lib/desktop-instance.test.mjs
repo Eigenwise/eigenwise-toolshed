@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
 import { startCompanion } from "../companion.mjs";
 import { copyOfOrchard, readingOptionsFor } from "../fixtures/fixture-boards.mjs";
+import { answersAsInstance, spawnNode, waitFor, within } from "../fixtures/spawned-process.mjs";
 import {
   findInstanceFor,
   findInstanceOnPort,
@@ -72,6 +72,16 @@ describe("an instance file", () => {
     assert.equal(await findInstanceOnPort(folder, 4811, ALWAYS_LIVE), undefined);
   });
 
+  it("is a read-only viewer for a start that needs answers: it is found for a read-only start only, and a writable one beside it is found for both", async () => {
+    const folder = freshFolder();
+    writeInstance(folder, instanceRecordOf({ port: 4820, instanceId: "viewer", roots: ["/a"], kind: "terminal", readOnly: true }));
+    assert.equal((await findInstanceFor(folder, ["/a"], ALWAYS_LIVE))?.instanceId, "viewer");
+    assert.equal((await findInstanceFor(folder, ["/a"], ALWAYS_LIVE, { needsAnswers: false }))?.instanceId, "viewer");
+    assert.equal(await findInstanceFor(folder, ["/a"], ALWAYS_LIVE, { needsAnswers: true }), undefined);
+    writeInstance(folder, instanceRecordOf({ port: 4821, instanceId: "writer", roots: ["/a"], kind: "terminal", readOnly: false }));
+    assert.equal((await findInstanceFor(folder, ["/a"], ALWAYS_LIVE, { needsAnswers: true }))?.instanceId, "writer");
+  });
+
   it("compares folders as the system does", () => {
     assert.equal(sameRoots(["C:\\Work\\A"], ["c:\\work\\a"], "win32"), true);
     assert.equal(sameRoots(["/work/A"], ["/work/a"], "linux"), false);
@@ -84,13 +94,13 @@ describe("an instance file", () => {
 });
 
 describe("a running companion's instance", () => {
-  it("is on file while it runs, answers GET /api/instance with its id, and is gone after closing", async () => {
+  it("is on file while it runs, answers GET /api/instance with its id and the pages open on it, and is gone after closing", async () => {
     const copy = copyOfOrchard();
     const folder = freshFolder();
     const running = await startCompanion({ roots: [copy.folder], port: 0, readOnly: true, readingOptions: readingOptionsFor(copy.folder), instanceFolder: folder });
     try {
       const answer = await fetch(`http://127.0.0.1:${running.port}/api/instance`);
-      assert.deepEqual(await answer.json(), { instanceId: running.instanceId });
+      assert.deepEqual(await answer.json(), { instanceId: running.instanceId, pagesOpen: 0 });
       assert.equal(answer.headers.get("access-control-allow-origin"), null);
       const found = await findInstanceFor(folder, [copy.folder]);
       assert.equal(found?.port, running.port);
@@ -138,23 +148,64 @@ describe("a running companion's instance", () => {
 });
 
 describe("a second plain start for the same folders", () => {
-  it("prints the running address and starts no second server", async () => {
+  // Every child a test starts is stopped by its process id and proven gone, whatever the test did, and its folder removed.
+  const children = [];
+  const copies = [];
+
+  after(async () => {
+    for (const child of children.splice(0)) await child.stop();
+    for (const copy of copies.splice(0)) copy.remove();
+  });
+
+  function startPlain(copy, ownTemporary) {
+    const environment = { ...process.env, TEMP: ownTemporary, TMP: ownTemporary, TMPDIR: ownTemporary };
+    const second = spawnNode([COMPANION, "--root", copy.folder, "--port", "0"], environment);
+    children.push(second);
+    return second;
+  }
+
+  const freshProject = () => {
     const copy = copyOfOrchard();
-    const ownTemporary = mkdtempSync(join(temporary, "temp-"));
-    const first = await startCompanion({ roots: [copy.folder], port: 0, readOnly: true, readingOptions: readingOptionsFor(copy.folder), instanceFolder: instanceFolderIn(ownTemporary) });
+    copies.push(copy);
+    return { copy, ownTemporary: mkdtempSync(join(temporary, "temp-")) };
+  };
+
+  it("prints the running address and starts no second server, when the first takes answers", async () => {
+    const { copy, ownTemporary } = freshProject();
+    const first = await startCompanion({ roots: [copy.folder], port: 0, readingOptions: readingOptionsFor(copy.folder), instanceFolder: instanceFolderIn(ownTemporary) });
     try {
-      const environment = { ...process.env, TEMP: ownTemporary, TMP: ownTemporary, TMPDIR: ownTemporary };
-      const second = spawn(process.execPath, [COMPANION, "--root", copy.folder, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env: environment });
-      let output = "";
-      second.stdout.setEncoding("utf8").on("data", (text) => (output += text));
-      const [code] = await new Promise((resolveExit) => second.once("exit", (...exit) => resolveExit(exit)));
-      assert.equal(code, 0, output);
-      assert.match(output, /already running from a terminal/);
-      assert.deepEqual(output.match(/http:\/\/127\.0\.0\.1:\d+\//g), [`http://127.0.0.1:${first.port}/`]);
+      const second = startPlain(copy, ownTemporary);
+      const code = await within(20000, "the second start to print the running address and exit", second.exited);
+      assert.equal(code, 0, second.printed.out + second.printed.err);
+      assert.match(second.printed.out, /already running from a terminal/);
+      assert.deepEqual(second.printed.out.match(/http:\/\/127\.0\.0\.1:\d+\//g), [`http://127.0.0.1:${first.port}/`]);
       assert.equal(instanceFilesIn(instanceFolderIn(ownTemporary)).length, 1);
     } finally {
       await first.close();
-      copy.remove();
+    }
+  });
+
+  it("starts its own server on another port beside a read-only viewer, and leaves the viewer running", async () => {
+    const { copy, ownTemporary } = freshProject();
+    const viewer = await startCompanion({ roots: [copy.folder], port: 0, readOnly: true, readingOptions: readingOptionsFor(copy.folder), instanceFolder: instanceFolderIn(ownTemporary) });
+    try {
+      const second = startPlain(copy, ownTemporary);
+      const writer = await waitFor(
+        "a second instance file whose port answers as itself",
+        async () => {
+          const record = instanceFilesIn(instanceFolderIn(ownTemporary)).map((file) => file.record).find((each) => each?.instanceId !== viewer.instanceId);
+          return record !== undefined && (await answersAsInstance(record.port, record.instanceId)) ? record : undefined;
+        },
+        { child: second },
+      );
+      assert.equal(writer.readOnly, false);
+      assert.notEqual(writer.port, viewer.port);
+      assert.equal(await answersAsInstance(viewer.port, viewer.instanceId), true, "the viewer still answers");
+      assert.match(second.printed.out, /An answer sent from the page is queued/);
+      await second.stop();
+      assert.equal(await answersAsInstance(writer.port, writer.instanceId), false, "nothing the test started is left");
+    } finally {
+      await viewer.close();
     }
   });
 });

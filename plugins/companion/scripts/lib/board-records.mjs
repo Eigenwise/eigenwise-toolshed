@@ -13,7 +13,7 @@ import { decisionsRead, excerptsFrom, openQuestionsFrom, pathStepsFrom } from ".
 /**
  * @typedef {{
  *   id: string, title: string, updated: string, awaitsYes?: true, agreedOn?: string, playbackAnswerSent?: string,
- *   decisionPicksSent?: string[], destination: string, inShort: string, analysis: string,
+ *   decisionPicksSent?: string[], destination: string, inShort: string, analysis: string, outOfScope: string,
  *   questions: import("./story-parts.mjs").Question[], decisions: import("./story-parts.mjs").Decided[],
  *   path: string[], excerpts: import("./story-parts.mjs").Excerpt[], isDamaged?: true
  * }} StoryRecord
@@ -127,6 +127,7 @@ export function readStory(text) {
     decisions: decisionsRead(sectionText(sections, "Decisions")),
     path: pathStepsFrom(sectionText(sections, "Path")),
     excerpts: excerptsFrom(sectionText(sections, "Excerpts")),
+    outOfScope: sectionText(sections, "Out of scope"),
     ...damageOf(document),
   };
 }

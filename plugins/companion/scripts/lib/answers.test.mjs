@@ -247,9 +247,10 @@ describe("the state of a queued answer, read from the board", () => {
     await wait(100);
   });
 
+  // A setup that failed half way has no stream to stop; the server still has to close or the run never ends.
   after(async () => {
-    events.stop();
-    await run.stop();
+    events?.stop();
+    await run?.stop();
   });
 
   it("stays queued when an unrelated decision is recorded", async () => {
