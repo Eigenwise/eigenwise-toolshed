@@ -490,9 +490,14 @@ const awaitsYesOf = (awaitsYes: boolean | undefined): Pick<Story, 'awaitsYes'> =
 
 const agreedOnOf = (minute: string | undefined): Pick<Story, 'agreedOn'> => (minute === undefined || minute === '' ? {} : { agreedOn: minute })
 
-// A write that ends the wait for the yes is the yes; a playback asked again waits for a new one.
+const endsTheWaitForTheYes = (before: Story, patch: StoryPatch): boolean => before.awaitsYes === true && patch.awaitsYes === false
+
+const hasNoQuestionOpen = (before: Story, after: Story): boolean => before.questions.length === 0 && after.questions.length === 0
+
+// A write that ends the wait for the yes is the yes; a playback asked again waits for a new one. The yes is asked on
+// its own, after the questions, so a write on a plan that had a question open before it, or still has one, stamps none.
 export const withAgreementOf = (before: Story, after: Story, patch: StoryPatch, stamp: string): Story => {
-  if (before.awaitsYes === true && patch.awaitsYes === false) return { ...after, agreedOn: stamp }
+  if (endsTheWaitForTheYes(before, patch) && hasNoQuestionOpen(before, after)) return { ...after, agreedOn: stamp }
 
   return patch.awaitsYes === true ? withoutAgreement(after) : after
 }
@@ -736,6 +741,16 @@ const questionsAndPicksAfter = (story: Story, patch: StoryPatch): QuestionsAndPi
   }
 }
 
+const readsTheSame = (open: OpenQuestion, question: string): boolean => questionWords(open.question) === questionWords(question)
+
+const isKeptOrAnswered = (open: OpenQuestion, patch: StoryPatch): boolean =>
+  (patch.questions ?? []).some(kept => readsTheSame(open, kept.question)) || (patch.decisions ?? []).some(decision => readsTheSame(open, decision.question))
+
+// A decision takes its question off the list. A list written again without it, and with no decision for it, makes the
+// question vanish: seen in a review, that cleared the hold on a plan's tickets with nothing recorded.
+export const questionsLeftUnanswered = (story: Story, patch: StoryPatch): OpenQuestion[] =>
+  patch.questions === undefined ? [] : story.questions.filter(open => !isKeptOrAnswered(open, patch))
+
 export const applyStoryPatch = (story: Story, patch: StoryPatch, stamp: string): Story => {
   const { decisions, awaitsYes, ...replacements } = patch
   const { questions, sent } = questionsAndPicksAfter(story, patch)
@@ -753,3 +768,14 @@ export const applyStoryPatch = (story: Story, patch: StoryPatch, stamp: string):
   }
 }
 
+// Seen in two reviews: with a playback waiting and questions open, a typed yes, or a write that answered or emptied
+// them, cleared the wait and stamped the plan as agreed, which lifted the refusal to start its tickets. The answer to
+// the last question is not the yes to build: the wait ends only in a write with no question open before or after it,
+// nor earlier in the turn.
+export const withYesWaitKeptOverOpenQuestions = (story: Story, patch: StoryPatch, stamp: string, wasAskingThisTurn = false): StoryPatch => {
+  if (!endsTheWaitForTheYes(story, patch) || (!wasAskingThisTurn && hasNoQuestionOpen(story, applyStoryPatch(story, patch, stamp)))) return patch
+  const kept = { ...patch }
+  delete kept.awaitsYes
+
+  return kept
+}

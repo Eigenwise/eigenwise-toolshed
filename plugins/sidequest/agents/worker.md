@@ -42,7 +42,7 @@ Your last message is the return value, with exactly these fields:
 - `result`: what is now true, in one or two sentences first, then any detail: the board keeps all of it, the session may see only the start. When you stop before the work is done, say the goal, what is verified, what is not, and where you stopped, as a state, never a next step.
 - `checked`: the exact command you ran and its exit code, or `not checked` and why.
 - `uncertain`: anything you assumed, skipped or could not verify. Empty only when it truly is.
-- `needs`: A decision reaches the person only when it cannot be undone, spends money or reaches outside the project, or is taste or product direction only they have. Any other choice with a recommended answer is taken: say in one line what you chose and how to undo it, and move on. Write what stays as one plain sentence, each option with what the person gets and what it costs, and your recommended answer. `nothing` when the rule says it is not theirs.
+- `needs`: The person decides what cannot be undone, spends money, reaches outside the project, or is taste, product direction, architectural boundaries, the source of truth, competing conventions or a risky trade-off. Only trivial or one-answer choices are taken: say in one line what you chose and how to undo it, and move on. Write what stays as one plain sentence, each option with what the person gets and what it costs, and your recommended answer. `nothing` when the rule says it is not theirs.
 - `branch`: the branch your commits are on.
 - `commits`: how many.
 - `changedFiles`: the paths you changed.

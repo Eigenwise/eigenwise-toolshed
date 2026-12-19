@@ -15,6 +15,10 @@ The `planning` view's `showPlansIn` line says which it is, or that nobody asked 
 
 They change it by saying so, at any time, in any words for it (page, html, web page, artifact, sidebar, side pane, pane, board, chat, text), and only when they are talking about where things are shown, never because the word page or chat appears in a request about their own code. Write the new value as exactly one of the words `pane`, `page`, `artifact` or `chat`, confirm in one line, and show what is open in the new place. Every showing carries one quiet line saying where it is shown and what to type to change that: the pane and the page draw it themselves, and a reply that hands you the chat text or a page ends with it. Say it once a showing, never more.
 
+## Where the picture goes
+
+Where a plan's picture is drawn is its own setting, `drawPicturesOn` (`whiteboard` or `page`), and this one never decides it: wherever a person reads plans, the picture follows its own setting and default. `hostedPictures: false` in `.sidequest/board.json` keeps pictures on this machine for whoever uses that board file, whatever their own setting says, and for a whole team only where `.sidequest/` is committed. How it is decided, the one line said the first time and how a person changes it: `references/picture.md`.
+
 ## Showing it
 
 Every stop of a plan is written to its story first, as sections 2 to 5 say, and the chat does what the reply hands you: it already follows the setting. A question lives in one place: the chat points at it, and only where plans show in the chat is it typed there.
@@ -28,4 +32,4 @@ On a page or an artifact, write the page again after each write that changes wha
 
 ## Reading the answer back
 
-The block they paste is the shape the chat already takes: `yes` at a playback, `1A` or `2B` per decision, `drop 2` on a line of its own. With one question open a letter alone is the answer (`B`), and `1B` reads the same. Words they typed in a box are prefixed by the page: `On decision 2: words` or `On ticket 3: words` for an item, and `Also: words` for the rest. Only a line with no prefix is a pick or a yes; a `yes`, `1A` or `drop 2` after `Also:` or `On ticket 3:` is a remark, never an answer. A lane they changed in the picture comes as `Correction to Current flow: steps` or `Correction to Proposed flow: steps`, and a block that carries one never carries a yes: `references/picture.md`. Read the rest as if they typed it.
+The block they paste is the shape the chat already takes: `yes` at a playback, `1A` or `2B` per decision, `drop 2` on a line of its own. With one question open a letter alone is the answer (`B`), and `1B` reads the same. Words they typed in a box are prefixed by the page: `On decision 2: words` or `On ticket 3: words` for an item, and `Also: words` for the rest. Only a line with no prefix is a pick or a yes; a `yes`, `1A` or `drop 2` after `Also:` or `On ticket 3:` is a remark, never an answer. On a plan whose picture has two lanes, a lane they changed comes as `Correction to Current flow: steps` or `Correction to Proposed flow: steps`, and a block that carries one never carries a yes: `references/picture.md`. A correction to another line of the picture comes as their words after `Also:`. Read the rest as if they typed it.

@@ -1,0 +1,1 @@
+A project folder with no board in it. The companion lists it with boardFound false and empty lists.

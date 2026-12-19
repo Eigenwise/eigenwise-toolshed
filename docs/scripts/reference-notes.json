@@ -169,6 +169,10 @@
         "what": "Lists the boards on this machine with counts and last change. Removes one only with `--remove=<project folder>`."
       },
       {
+        "file": "scripts/open-whiteboard.mjs",
+        "what": "Opens a plan's whiteboard once in the default browser. `<plan id> [project folder]`. It reads the link from the plan's `- Whiteboard: ` line and launches only a Claude artifact page, with the system's own opener and no shell; in a CI, remote or display-less host it launches nothing and says why in one line. A marker in `.sidequest/pages/` keeps it from opening the same link twice."
+      },
+      {
         "file": "scripts/plan-page.mjs",
         "what": "Writes a plan as one page a person answers on: picks, their own words, and a block to paste back into the chat. `<story id> [project folder] [--artifact]`. Writes into `.sidequest/pages/` and prints the path; it never publishes anything."
       },
@@ -229,6 +233,24 @@
       {
         "file": "scripts/summarize.mjs",
         "what": "Reads a project's usage ledger and prints cost and tokens by day, model, category, ticket or routing, or the costliest turns, as a small JSON table."
+      }
+    ],
+    "companion": [
+      {
+        "file": "scripts/companion.mjs",
+        "what": "Serves a view of the boards of the project folders it is given on 127.0.0.1, with a stream that says when a board file or a queued answer changed. Writes no board file: an answer to a plan is queued in the project's .claude/companion/handoffs/ for its main session. While it runs it keeps one small instance file under toolshed-companion/instances/ in the system's temporary folder, removed on stop, and read-only writes nothing else: no handoffs folder and nothing in the project. With --text it prints the same summary once and starts nothing. Started by hand; stops on Ctrl+C."
+      },
+      {
+        "file": "scripts/desktop.mjs",
+        "what": "Opens the same view in its own window, with a tray icon, over the server companion.mjs starts. Needs Electron installed once inside plugins/companion/desktop/ (npm ci, then npx --no install-electron) and prints the browser command when it is missing. Started by hand; installs nothing, starts nothing at login and writes no shortcut. It keeps one small settings file of its own, desktop.json (the remembered port and page), in the window's data folder. Quit stops only the window and its own server."
+      },
+      {
+        "file": "scripts/desktop-check.mjs",
+        "what": "Checks the desktop window on the system it runs on, over a sample project made in a temporary folder and never a real board: start, start again, close and reopen from the tray, quit, start once more. Prints one line per step, seen or not seen, and the system it ran on. Needs the desktop window installed."
+      },
+      {
+        "file": "scripts/mcp-server.mjs",
+        "what": "The same view as a stdio MCP server, added to a host by hand: a workspace tool drawn inline where the host draws MCP Apps and answered in text where it does not, and take_answer, which takes one queued answer by its pickup code, once, for the session to record on the board itself. Opens no port; --read-only takes no answers."
       }
     ]
   }

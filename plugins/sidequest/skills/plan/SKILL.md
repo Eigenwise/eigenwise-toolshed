@@ -1,11 +1,11 @@
 ---
 name: plan
-description: Use for a feature, a reported problem or a new project that needs the human's decisions, or when they ask for a step of their own before anything is built (a written plan, a design note). Reads the whole request and the code, opens with their goal and the actual problem, talks it through in grouped questions on the board where the person reads plans, draws today beside the proposal when asked, then files tickets.
+description: Use for a feature, a reported problem or a new project that needs the human's decisions, or when they ask for a step of their own before anything is built (a written plan, a design note). Reads the whole request and the code, opens with their goal and the actual problem, talks it through in grouped questions on the board where the person reads plans, draws a diagram where relationships carry the decision or when asked, then files tickets.
 ---
 
 # Plan
 
-Turn a request into a plan the human agreed to, then into tickets. It is a discussion they steer, back and forth. The stops, one message each: a reproduction's go-ahead, if any; their goal, the actual problem and the weakest assumption, the picture of today beside a provisional way forward, and the first round of questions grouped by topic; each next round, after what their answers changed was looked into; the approaches side by side; the rounds that hang off the pick; the plan and the tickets, for one yes. A correction is folded in first and is never the yes.
+Turn a request into a plan the human agreed to, then into tickets. It is a discussion they steer, back and forth. The stops, one message each: a reproduction's go-ahead, if any; their goal, the actual problem and the weakest assumption, a picture where the question needs one, and the first round, one coherent topic; each next round, one topic again, after what their answers changed was looked into; the approaches side by side; the rounds that hang off the pick; the plan and the tickets, for one yes. A correction is folded in first and is never the yes.
 
 **Talk first.** When they say to talk it through first, to hold on, or to stop and discuss, that comes before every step here. Answer what they raise, in the chat. Write nothing to the board, draw nothing, file nothing and start nothing until they say to go on; agents already running may finish. Then return to the open point with what they said folded in, and say what it changed. Going on is never the yes.
 
@@ -42,19 +42,22 @@ What the team would see, or closing this conversation would not undo (a tracker 
 Two things, in this order, both before your first message:
 
 1. **The story.** After reading, create the story (`mcp__sidequest__ticket`, `story`): `inShort`, opening with their goal and one example of done they can check, then the actual problem and the weakest assumption (`references/rounds.md`); the `analysis` so far. For existing code put the tracker key in the title when available. Put a plain explanation in `inShort`. Show the decisive lines before asking. Save `path` steps with file, line, what and note, plus matching short `excerpts` with file, firstLine and lines. Trace input, handoffs, response and consequence in their words. Follow evidence the person brings or investigate yourself. Do not copy secrets. Include the small choices you took as decisions decided by `default`; and the first round as `questions` (section 3). The story is written before a question is asked, however open the request: a question asked only in the chat is on no board, and nothing can show it, count it or keep its answer.
-2. **The picture, by default and unasked.** A plan with a question for the person starts with one. Only a change in one place with nothing to choose, or a person who said text or code only, goes without. In that same call the `analysis` ends with these lines, yours in place of the words in brackets:
+2. **The picture, where relationships carry the decision.** Draw one only when the decision turns on how parts relate: who owns which data, what passes between which parts and when, where two changes can conflict, what happens when a step fails, a boundary that moves. A choice of rule, wording or layout gets none: its choices are shown by their own previews. A person who asks for a picture gets one; one who said text or code only gets none. You judge this from what you read, and nothing reminds you. The question picks the representation: a real journey with a disputed handoff gets one simple annotated flow of that case as it runs today; on the board, starting from that verified case, zoom in only when the question warrants it, with a context diagram for who owns what, a sequence for ordering and retries, or a state machine for which transitions are allowed. A question of behaviour gets a counterexample and one of a screen a preview, neither a diagram. Label each thing known, proposed or unresolved. No fixed template, and not a diagram for everything. When there is one, in that same call the `analysis` ends with these lines, yours in place of the words in brackets, each left out when it has nothing to say:
 
    ```markdown
    ### Canvas
-   - Current: [today's path as you traced it, steps separated by ->]
-   - Proposed: [one possible way forward, steps separated by ->]
-   - Provisional: one way it could go, nothing is chosen yet.
+   - Journey: [the one case as it runs today, steps separated by ->]
+   - Parts: [the things involved and what each owns, separated by ;]
+   - Relations: [what passes between which parts and when, each as a -> b: what, separated by ;]
+   - Conflict: [where two changes can meet]
+   - Failure: [what happens when a step fails]
    - Example: [one real case]
    - Evidence: [what you saw, and where]
    - Unknown: [what nobody has seen yet]
+   - Rollback: [how it is undone]
    ```
 
-   Look for the editable Whiteboards template when hosted work is allowed and they chose artifacts or asked to whiteboard together. Use that board for the picture if available, including from the terminal (`references/picture.md`). Otherwise write the page (`references/where-plans-show.md`, `page`) and give its path as a link in your message, even when the questions stay in the pane or chat. It is there to be discussed and redrawn with them before any approach is chosen. The other lines, a whiteboard and their corrections: `references/picture.md`.
+   That write's reply says where it is drawn: on Claude's editable whiteboard where the session has the template tools and the board store's write tool and nobody kept pictures local, after one line the first time; otherwise write the page (`references/where-plans-show.md`, `page`) and give its path as a link, even when the questions stay in the pane or chat. It is there to be discussed and redrawn with them before any approach is chosen. While you are still finding out what is true (section 1) there is no picture: it starts with the design discussion, from what was verified, before an approach is settled, a ticket is filed or code is written. Where to draw, the other lines and their corrections: `references/picture.md`.
 
 When `showPlansIn` is not asked yet, do what the view's line says.
 
@@ -62,7 +65,7 @@ Larger than one ticket with questions: run `references/blind-passes.md` first.
 
 ## 3. Clarify what is theirs, in grouped rounds
 
-Read `references/rounds.md` before the first round. Ask what is theirs to decide in rounds, related questions together under their topic, each with short labelled answers, what each gets and costs, your recommendation and room for their own words. Then wait, say back what their answers changed, look into it, and go deeper where the design moved. A question they left unanswered stays open. Smaller choices that are cheap to undo are taken at their recommended answer and listed where the person can override them; what the code or the request already answers is read, never asked. An answer settles the questions and nothing else: "ok go on" is never the yes.
+Read `references/rounds.md` before the first round. Each round is one coherent topic: questions that share context and can each be answered without the others, and the upstream one first and alone when one answer could change another. Each question gives the assumption it rests on, the evidence, what each answer leads to, short labelled answers with what each gets and costs, your recommendation, and an invitation to challenge it in their own words. Then wait, say back what their answers changed, look into it, and go deeper where the design moved. A question they left unanswered stays open. After every full or partial reply, drop what it made pointless, rewrite what it changed, and add what it opened. A yes covers one question shown alone; on a group a reply settles a question only when their words point at it (its number, or a word of their answer), and only this round's phrase, said on its own, takes its recommended answers. Only trivial choices and what the code or the request leaves one answer for are taken at their recommended answer and listed where the person can override them; product direction, an architectural boundary, the source of truth, a convention with competing precedents and a risky trade-off are asked even when they could be undone. What the code or the request already answers is read, never asked. An answer settles the questions and nothing else: "ok go on" is never the yes.
 
 The picture is redrawn as the discussion moves, and their corrections to it are kept: `references/picture.md`.
 
@@ -88,4 +91,4 @@ Complete the story: the **destination** (what is true when this is done), the **
 
 ## 8. Play back, then publish
 
-Read `references/playback.md` first. The playback is never skipped and carries no open question. It ends with one question, whether the plan and slicing are right, and that yes is the only one: no ticket starts before it, and a yes that took a round's recommended answers, a reply that corrects the plan, or "you decide" is not it. The story is patched `awaitsYes: true` with the tickets filed under it; the yes publishes them and loads `run`. After it, never ask a go-ahead question again.
+Read `references/playback.md` first. The playback is never skipped and carries no open question. It ends with one question, whether the plan and slicing are right, asked on its own once no question is open, and that yes is the only one: no ticket starts before it, and words that took a round's recommended answers, a reply that corrects the plan, or "you decide" is not it. The story is patched `awaitsYes: true` with the tickets filed under it; the yes publishes them and loads `run`. After it, never ask a go-ahead question again.

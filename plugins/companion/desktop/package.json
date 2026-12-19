@@ -1,0 +1,13 @@
+{
+  "name": "toolshed-companion-desktop",
+  "productName": "Toolshed Companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The companion workspace in its own window with a tray icon. Started with node plugins/companion/scripts/desktop.mjs.",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.mjs",
+  "dependencies": {
+    "electron": "45.8.1"
+  }
+}

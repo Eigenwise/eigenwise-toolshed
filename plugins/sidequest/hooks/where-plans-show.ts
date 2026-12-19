@@ -11,18 +11,71 @@ export type { PlanPlace }
 export const SHOW_PLANS_IN = 'showPlansIn'
 
 // What this session can do, read from the session and never from the board's files.
-export type SessionCan = { drawPane: boolean; publish: boolean; templates?: boolean }
+export type SessionCan = { drawPane: boolean; publish: boolean; templates?: boolean; presentationTool?: string }
 
-// This identifies the template tools, not which templates the account can use or what the person agreed to share.
-export const hasArtifactTemplates = (names: readonly string[]): boolean =>
-  names.includes('mcp__claude-artifacts__describe_type') && names.includes('mcp__claude-artifacts__create_from_type')
+// A whiteboard keeps its content in the board's own store, so making one needs the type tools and the store's write tool
+// and no publishing tool. This identifies those tools, not which templates the account can use or what the person agreed
+// to share.
+const WHITEBOARD_TOOLS = ['mcp__claude-artifacts__describe_type', 'mcp__claude-artifacts__create_from_type', 'mcp__claude-artifacts__db_write']
+
+export const hasArtifactTemplates = (names: readonly string[]): boolean => WHITEBOARD_TOOLS.every(tool => names.includes(tool))
+
+// Where a plan's picture is drawn, apart from where the plan is read: Claude's editable whiteboard, or the local page.
+export const PICTURE_PLACES = ['whiteboard', 'page'] as const
+export type PicturePlace = (typeof PICTURE_PLACES)[number]
+
+export const DRAW_PICTURES_ON = 'drawPicturesOn'
+
+// `hostedPictures: false` is the project's switch, and wins over the person's own setting. `whiteboardNoticeShown`
+// marks that the one line about the hosted whiteboard was said.
+export type PictureSettings = { drawPicturesOn?: PicturePlace; hostedPictures?: boolean; whiteboardNoticeShown?: boolean }
+
+export const picturePlaceOf = (value: unknown): PicturePlace | undefined => {
+  const words = typeof value === 'string' ? value.trim().toLowerCase() : ''
+
+  return PICTURE_PLACES.find(place => place === words)
+}
+
+// Where plans are read never decides where the picture is drawn. The session needs the whiteboard's own tools, and being
+// able to publish a page decides nothing here.
+export type PictureFacts = { hasCanvas: boolean; sessionCan: SessionCan; settings: PictureSettings }
+
+// The first-use line only informs, it permits nothing. It comes before the first board is made, so until the person has
+// seen it the picture is still drawn on the page.
+export type PictureDrawnOn = 'whiteboard' | 'page' | 'page, first use'
+
+const canDrawAWhiteboard = (sessionCan: SessionCan): boolean => sessionCan.templates === true
+
+// Nothing forbids it: the project's switch is not off and the person did not keep pictures local.
+const isWhiteboardAllowed = (settings: PictureSettings): boolean => settings.hostedPictures !== false && settings.drawPicturesOn !== 'page'
+
+const isWhiteboardOffered = (facts: PictureFacts): boolean => facts.hasCanvas && canDrawAWhiteboard(facts.sessionCan) && isWhiteboardAllowed(facts.settings)
+
+const knowsOfTheWhiteboard = (settings: PictureSettings): boolean => settings.whiteboardNoticeShown === true || settings.drawPicturesOn === 'whiteboard'
+
+export const wherePictureIsDrawn = (facts: PictureFacts): PictureDrawnOn => {
+  if (!isWhiteboardOffered(facts)) return 'page'
+
+  return knowsOfTheWhiteboard(facts.settings) ? 'whiteboard' : 'page, first use'
+}
+
+// What another plugin follows: the project's switch reads as page, else the person's own setting, else nothing yet.
+export const picturePlacePublished = (settings: PictureSettings): PicturePlace | null =>
+  settings.hostedPictures === false ? 'page' : (settings.drawPicturesOn ?? null)
 
 // What a board read knows of the session; unknown reads as able, how the board behaved before either was asked.
-export const sessionCanOf = (files: { canDrawPane?: boolean; canPublish?: boolean; hasArtifactTemplates?: boolean }): SessionCan => ({
+export const sessionCanOf = (files: { canDrawPane?: boolean; canPublish?: boolean; hasArtifactTemplates?: boolean; presentationTool?: string }): SessionCan => ({
   drawPane: files.canDrawPane ?? true,
   publish: files.canPublish ?? true,
   templates: files.hasArtifactTemplates === true,
+  presentationTool: files.presentationTool,
 })
+
+const TOOL_NAME = /^[A-Za-z0-9_-]{1,100}$/
+
+// The name goes into text the session reads, so only something that looks like a tool name counts; anything else reads
+// as not published.
+export const presentationToolOf = (value: unknown): string | undefined => (typeof value === 'string' && TOOL_NAME.test(value) ? value : undefined)
 
 type PlaceKnown = { config: { settings: { showPlansIn?: PlanPlace } }; placeFollowed?: PlanPlace }
 
@@ -126,11 +179,12 @@ const NO_PUBLISHING_TOOL = 'This session has no tool to publish with, so the art
 
 const sameEitherWay = (text: string): ChatEnding => ({ withBoardPlaced: text, withNoBoard: text })
 
-// What a plan write's reply can end with: the ending for the pane, and the whole text for the chat.
-export type PlanEndings = { forThePane: ChatEnding; inTheChat: string; notes: string; storyId: string }
+// What a plan write's reply can end with: the ending for the pane, and the whole text for the chat. `pictureElsewhere`
+// is what to do about a picture drawn apart from the plan page, which a plan read on a page still needs.
+export type PlanEndings = { forThePane: ChatEnding; inTheChat: string; notes: string; storyId: string; pictureElsewhere?: string }
 
 const pageEnding = (endings: PlanEndings, chosen: PlanPlace | undefined, canDrawPane: boolean): ChatEnding =>
-  sameEitherWay(`${endings.notes}\n\n${chosen === 'artifact' ? `${NO_PUBLISHING_TOOL} ` : ''}${pageWords(endings.storyId, canDrawPane)}`)
+  sameEitherWay(`${endings.notes}\n\n${endings.pictureElsewhere ?? ''}${chosen === 'artifact' ? `${NO_PUBLISHING_TOOL} ` : ''}${pageWords(endings.storyId, canDrawPane)}`)
 
 // Away from the pane the reply carries the whole text, or the page's instructions, whether or not a pane was placed.
 export const endingForPlace = (endings: PlanEndings, chosen: PlanPlace | undefined, sessionCan: SessionCan): ChatEnding => {

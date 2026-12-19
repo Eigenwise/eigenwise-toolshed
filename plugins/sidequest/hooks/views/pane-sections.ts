@@ -5,7 +5,7 @@ import { finishedAgentAside, isJustFinished, newestReturnFirst } from './finishe
 import { sessionAside } from '../session-activity'
 import { isRunningElsewhereAt, quietWhileAtWork, RUNNING_IN_ANOTHER_SESSION, spokenAgo } from '../interrupted-work'
 import { handleUnder, OTHER_TICKETS_HEADING, pieceHeading, shortPieceName, titleWithoutKey } from '../pieces-of-work'
-import { isCardFromEarlierWork, isStoryWaitingOnThePerson, isWaitingCard } from './board-view'
+import { isCardFromEarlierWork, isStoryWaitingOnThePerson, isWaitingCard, isYesTheirsToGive } from './board-view'
 import { idNumber, spokenMinutes } from '../tickets'
 import { statusWords } from '../status-words'
 import { withTicketRef } from './running-agents'
@@ -636,7 +636,7 @@ const planWaitRows = (story: StoryToRead, isOneOfSeveral: boolean): SectionRow[]
   const aside = isOneOfSeveral ? story.title : ''
   const decisions = story.openQuestions > 0 ? [planWaitRow(decisionsWords(story.openQuestions), { opens: 'story-decisions', id: story.id }, aside)] : []
 
-  return story.awaitsYes ? [...decisions, planWaitRow(YES_ON_THE_PLAN, { opens: 'story-yes', id: story.id }, aside)] : decisions
+  return isYesTheirsToGive(story) ? [...decisions, planWaitRow(YES_ON_THE_PLAN, { opens: 'story-yes', id: story.id }, aside)] : decisions
 }
 
 const planDecisionsRows = (content: PaneContent): SectionRow[] => {

@@ -88,6 +88,9 @@ const TICKETS = [ticket("REPO-2", "Show the retry count", "REPO-1"), ticket("REP
 
 const page = () => renderPlanPage(planPageData(STORY, TICKETS));
 
+// The plan's yes is offered only once no question is open on it.
+const STORY_WITH_NOTHING_OPEN = STORY.replace(/## Decisions for you\n[\s\S]*?\n## Decisions\n/, "## Decisions\n");
+
 describe("the plan page from a story", () => {
   test("carries every number and text of the story, escaped", () => {
     const html = page();
@@ -107,15 +110,16 @@ describe("the plan page from a story", () => {
     assert.ok(page().includes("the retry starts here, from 1, when the upload fails"));
   });
 
-  test("shows the proposed tickets in id order and the plan's own yes", () => {
+  test("shows the proposed tickets in id order, and the plan's own yes once no question is open", () => {
     const html = page();
     assert.ok(html.indexOf("Retry in uploadFile") < html.indexOf("Show the retry count"));
-    assert.ok(html.includes("Yes, build it"));
+    assert.ok(!html.includes("Yes, build it"));
+    assert.ok(renderPlanPage(planPageData(STORY_WITH_NOTHING_OPEN, TICKETS)).includes("Yes, build it"));
   });
 
   test("gives every decision and ticket radio buttons with the recommended one marked and none picked, and a box for words", () => {
     const html = page();
-    assert.equal((html.match(/type="radio"/g) ?? []).length, 2 + 2 + 2 + 2 + 2);
+    assert.equal((html.match(/type="radio"/g) ?? []).length, 2 + 2 + 2 + 2);
     assert.ok(!/ checked/.test(html));
     assert.equal((html.match(/class="recommended">recommended</g) ?? []).length, 2);
     assert.equal((html.match(/<textarea id="(decision|ticket)-/g) ?? []).length, 4);
@@ -296,7 +300,7 @@ describe("what the page keeps in the browser", () => {
   });
 
   test("the yes to a plan is never kept and never put back", () => {
-    const html = pageIn(projectA);
+    const html = pageIn(projectA, STORY_WITH_NOTHING_OPEN);
     const world = pageWorld(html);
     const planRadios = world.radios.filter((radio) => radio.name === "plan-yes");
     planRadios.find((radio) => radio.value === "yes").checked = true;
@@ -346,6 +350,48 @@ test("lanes written as list lines draw as boxes, with the lines beside them kept
   assert.match(html, /<textarea[^>]*data-flow="Proposed"[^>]*>Viewer -&gt; Link check -&gt; Photo<\/textarea>/);
   assert.match(html, /<ul><li>Example: a private window opens the album<\/li><li>Rollback: switch link access off<\/li><\/ul>/);
   assert.match(html, /Your correction goes into the block at the bottom to paste back, and is never a yes\./);
+});
+
+test("a plan that records only the case as it runs today draws that one flow, with its other lines listed under it", () => {
+  for (const lane of ["- Journey: Viewer -> Membership check -> Photo", "- Current: Viewer -> Membership check -> Photo"]) {
+    const canvas = `### Canvas\n${lane}\n- Unknown: who checks the link (unresolved)\n- Example: a private window opens the album\n\n`;
+    const html = renderPlanPage(planPageData(STORY.replace("### Options", canvas + "### Options"), TICKETS));
+
+    assert.match(html, /<h2>The case as it runs<\/h2>/);
+    assert.match(html, /<ol class="flow"><li>Viewer<\/li><li>Membership check<\/li><li>Photo<\/li><\/ol>/);
+    assert.equal((html.match(/class="flow"/g) ?? []).length, 1);
+    assert.doesNotMatch(html, /Today and proposed/);
+    assert.match(html, /<ul><li>Unknown: who checks the link \(unresolved\)<\/li><li>Example: a private window opens the album<\/li><\/ul>/);
+  }
+});
+
+test("the yes to build is not offered on the page while a question is open", () => {
+  const html = renderPlanPage(planPageData(STORY, TICKETS));
+
+  assert.doesNotMatch(html, /name="plan-yes"/);
+  assert.match(html, /name="decision-1-/);
+});
+
+test("a picture of parts and relations with no lanes is listed a line a row, parts, relations, conflict and failure first, with no empty drawing", () => {
+  const canvas = [
+    "### Canvas",
+    "- Example: a private window opens the album",
+    "- Failure: a revoked link still served from a cache",
+    "- Relations: viewer -> link check: the token, on each request; link check -> photo store: a yes or no",
+    "- Unknown: which caches keep a copy <b>after</b> a revoke",
+    "- Parts: viewer; link check, owns the tokens; photo store, owns the photos",
+    "- Conflict: a revoke and an open of the same link at once",
+    "",
+    "",
+  ].join("\n");
+  const html = renderPlanPage(planPageData(STORY.replace("### Options", canvas + "### Options"), TICKETS));
+  const rows = [...html.matchAll(/<li class="picture-line"><strong>(\w+)<\/strong>/g)].map((match) => match[1]);
+
+  assert.deepEqual(rows, ["Parts", "Relations", "Conflict", "Failure", "Example", "Unknown"]);
+  assert.match(html, /<strong>Relations<\/strong><ul><li>viewer -&gt; link check: the token, on each request<\/li><li>link check -&gt; photo store: a yes or no<\/li><\/ul>/);
+  assert.match(html, /which caches keep a copy &lt;b&gt;after&lt;\/b&gt; a revoke/);
+  assert.doesNotMatch(html, /data-flow=|class="flow"|class="comparison"|Today and proposed/);
+  assert.match(html, /To correct a line, say so in Anything else\./);
 });
 
 test("the engineering choices get a section of their own, and none is drawn when the plan has none", () => {

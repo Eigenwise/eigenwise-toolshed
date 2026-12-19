@@ -6,6 +6,7 @@
     { "name": "quartermaster", "source": "./plugins/quartermaster" },
     { "name": "sidequest", "source": "./plugins/sidequest" },
     { "name": "live-rules", "source": "./plugins/live-rules" },
-    { "name": "observability", "source": "./plugins/observability" }
+    { "name": "observability", "source": "./plugins/observability" },
+    { "name": "companion", "source": "./plugins/companion" }
   ]
 }

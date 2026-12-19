@@ -1,0 +1,9 @@
+{
+  "name": "companion",
+  "version": "0.1.0",
+  "description": "An optional local workspace over the projects you pick: what you are working on, what changed, what waits on you and what is next, read from the files the other plugins keep. You start it yourself; it listens on 127.0.0.1 only and writes no board file.",
+  "license": "MIT",
+  "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
+  "author": { "name": "Eigenwise" },
+  "types": "./types/index.d.ts"
+}

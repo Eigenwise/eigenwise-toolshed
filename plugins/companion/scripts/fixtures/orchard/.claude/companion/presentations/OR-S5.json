@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "plan": "OR-S5",
+  "round": "73e5c5615e4822ad",
+  "name": "Card payments at the counter",
+  "questions": [
+    { "index": 1, "ask": "How should the amount reach the card reader?", "choices": [
+      { "letter": "A", "label": "Through the payment service", "consequence": "One place sends every amount, and the service has to keep running.",
+        "sketch": [{ "kind": "flow", "steps": ["Till", "Payment service", "Card reader"] }] },
+      { "letter": "B", "label": "Straight from the till", "consequence": "Nothing new to run, but each till needs its own driver.",
+        "sketch": [{ "kind": "flow", "steps": ["Till", "Cable driver", "Card reader"] }] }
+    ] }
+  ]
+}

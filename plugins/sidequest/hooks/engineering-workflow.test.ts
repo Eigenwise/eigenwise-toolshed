@@ -398,12 +398,15 @@ test('every common way of writing that it did not fail reads as nobody saw it fa
 test('taking a problem or an open decision off is said and logged, never silent', () => {
   const seen = writeOn(emptyBoard(), [FIX])
   const withoutProblem = writeOn(seen.board, [{ op: 'patch', id: 'SQ-1', problem: '' }])
-  const cleared = writeOn(planWithOneOpenQuestion(), [{ op: 'patch', id: 'ST-1', questions: [] }])
+  const cleared = writeOn(planWithOneOpenQuestion(), [{ op: 'patch', id: 'ST-1', questions: [] }], typedBy('the tag match is moot now, the tags are gone'))
+  const onABareYes = writeOn(planWithOneOpenQuestion(), [{ op: 'patch', id: 'ST-1', questions: [] }], typedBy('do it'))
   const answered = writeOn(planWithOneOpenQuestion(), [{ op: 'patch', id: 'ST-1', questions: [], decisions: [{ question: QUESTION, answer: 'Yes' }] }])
 
   expect(withoutProblem.reply).toContain('SQ-1: its problem was taken off, so nothing asks for a reproduction on it now.')
   expect(ticketOn(withoutProblem.board, 'SQ-1').log.some(line => line.endsWith('problem taken off'))).toBe(true)
   expect(cleared.reply).toContain(`An open decision left ST-1 with no answer recorded, first: "${QUESTION}".`)
+  expect(onABareYes.reply).toContain(`The questions of ST-1 stay as shown: the list written this turn left out 1 with no decision recorded, first: "${QUESTION}", and the person's words this turn point at none of them.`)
+  expect(onABareYes.board.stories[0]?.questions.map(open => open.question)).toEqual([QUESTION])
   expect(answered.reply).not.toContain('with no answer recorded')
 })
 
