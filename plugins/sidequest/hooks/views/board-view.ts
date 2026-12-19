@@ -576,8 +576,9 @@ export const storyDetail = (story: Story, tickets: readonly Ticket[] = [], chang
 const isOpenTicketOf = (story: Story) => (ticket: Ticket): boolean => ticket.story === story.id && !STATUSES_THAT_ARE_OVER.includes(ticket.status)
 
 // An analysis is read while the work is being agreed and built. A story whose tickets are all over, or one left with
-// no ticket for a week, is not offered again; its file still holds it.
+// no ticket for a week, is not offered again; its file still holds it. A question or a yes still open keeps it offered.
 const isBeingWorkedOn = (story: Story, tickets: readonly Ticket[], now: number): boolean => {
+  if (story.questions.length > 0 || story.awaitsYes === true) return true
   if (tickets.some(isOpenTicketOf(story))) return true
 
   return !tickets.some(ticket => ticket.story === story.id) && now - Date.parse(story.updated) < A_WEEK
