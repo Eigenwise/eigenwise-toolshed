@@ -75,6 +75,19 @@ test('a plan with open decisions and no needs-you ticket makes the band say some
   expect(waitingText([], undefined, NOW, new Set(), { stories: [planWithOpenDecisions()] })).toContain('- SQ-S1 Plan the retries: 2 decisions.')
 })
 
+test('a plan with open decisions stays waiting on the person when its only ticket is done, and a settled plan with all tickets over does not', () => {
+  const research = ticketOf('SQ-1', 'Research the backoff', 'done', { story: 'SQ-S1' })
+  const plan = planWithOpenDecisions()
+  const settled: Story = { ...plan, questions: [] }
+  const withYes: Story = { ...plan, questions: [], awaitsYes: true }
+
+  expect(summarize([research], new Set(), NOW, [plan]).plansWaiting).toBe(1)
+  expect(summarize([research], new Set(), NOW, [withYes]).plansWaiting).toBe(1)
+  expect(summarize([research], new Set(), NOW, [settled]).plansWaiting).toBe(0)
+  expect(waitingText([research], undefined, NOW, new Set(), { stories: [plan] })).toContain('- SQ-S1 Plan the retries: 2 decisions.')
+  expect(waitingText([research], undefined, NOW, new Set(), { stories: [settled] })).not.toContain('SQ-S1')
+})
+
 test('a plan whose decisions were sent from the board no longer warns in the band', () => {
   const sent: Story = { ...planWithOpenDecisions(), decisionPicksSent: ['recommended', 'recommended'] }
 
