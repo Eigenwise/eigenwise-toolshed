@@ -2,11 +2,11 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, RenderSurface, ToolCallResult } from 'claude-code'
 import { boardConfigProblems, mergeBoardConfig } from './board-config'
-import { chatAfterPlan, chatAfterPlayback, handsOnWhiteboardNotice, ONLY_WHEN_TALKING_ABOUT_PICTURES, pictureNeedsItsPage, TAKEN_BY_DEFAULT_IN_THE_CHAT, WHITEBOARD_NOTICE } from './plan-in-the-chat'
+import { chatAfterPlan, chatAfterPlayback, TAKEN_BY_DEFAULT_IN_THE_CHAT } from './plan-in-the-chat'
 import { newTicket } from './tickets'
 import type { Story } from './tickets'
-import { artifactWords, canDrawPaneOn, canPublishWith, chosenPlaceFor, endingForPlace, firstTimeQuestion, hasArtifactTemplates, opensPlanInPane, pageWords, picturePlacePublished, PLAN_PLACES, placeInForce, planPlaceLine, planPlaceOf, presentationToolOf, wherePictureIsDrawn, whereShownLine } from './where-plans-show'
-import type { PictureSettings, PlanPlace, SessionCan } from './where-plans-show'
+import { artifactWords, canDrawPaneOn, canPublishWith, chosenPlaceFor, endingForPlace, firstTimeQuestion, opensPlanInPane, pageWords, PLAN_PLACES, placeInForce, planPlaceLine, planPlaceOf, whereShownLine } from './where-plans-show'
+import type { PlanPlace, SessionCan } from './where-plans-show'
 
 const PROJECT = '/repo'
 const BOARD_JSON = `${PROJECT}/.sidequest/board.json`
@@ -55,7 +55,6 @@ const standInForEngine = (on: On, files: Map<string, string>, surfaces: readonly
   on('ui.toast', () => ({ value: undefined }))
   on('ui.notify', () => ({ value: { isSent: true, channel: 'terminal_bell' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('prompt.submit', (_, e) => ({ text: e.text }))
 
   return standIn
 }
@@ -232,29 +231,7 @@ test('a plan with a picture and a question leads its chat text with writing the 
   expect(chatAfterPlan(withPicture, 'page')?.withNoBoard).not.toContain('Before anything else')
   const withoutPicture = chatAfterPlan(storyWithQuestion(), 'chat')?.withNoBoard ?? ''
   expect(withoutPicture).not.toContain('Before anything else')
-  expect(withoutPicture).not.toContain('no picture')
-})
-
-// A picture is drawn only where relationships carry the decision, and the session judges that from what it read: a plan
-// with questions and no picture is never told to add one.
-const ASKS_FOR_A_PICTURE = /no picture|### Canvas|patch its analysis first/
-
-test('a plan write with questions and no picture section gets no word about adding one, wherever plans are read', () => {
-  for (const pictures of [{}, { whiteboardNoticeShown: true }, { drawPicturesOn: 'page' }, { hostedPictures: false }] as const) {
-    for (const place of ['pane', 'chat', 'page', 'artifact', undefined] as const) {
-      for (const sessionCan of [ABLE, NO_PANE, { ...ABLE, templates: true }]) {
-        expect(`${chatAfterPlan(storyWithQuestion(), place, sessionCan, pictures)?.withBoardPlaced}\n${chatAfterPlan(storyWithQuestion(), place, sessionCan, pictures)?.withNoBoard}`).not.toMatch(ASKS_FOR_A_PICTURE)
-      }
-    }
-  }
-  expect(pictureNeedsItsPage(storyWithQuestion(), 'chat')).toBe('')
-})
-
-test('the plan tool\'s reply to a plan with questions and no picture section says nothing about adding one', async ($, on) => {
-  standInForEngine(on, boardWith({ showPlansIn: 'chat' }), ['terminal'])
-  await startIn($)
-
-  expect(await writePlanWithQuestion($)).not.toMatch(ASKS_FOR_A_PICTURE)
+  expect(withoutPicture).toContain('REPO-S1 has questions for the person and no picture. Unless this is a change in one place with nothing to choose, or they asked for text or code only, patch its analysis first')
 })
 
 test('with a page chosen the reply says to write the page, give its path, end with the where-shown line once, and never publish it', () => {
@@ -352,375 +329,29 @@ const writePlanWithQuestion = async ($: Engine): Promise<string> =>
     }),
   )
 
-// The type tools and the board store's write tool: all a whiteboard needs. The publishing tool plays no part in it.
-const TYPE_TOOLS = ['mcp__claude-artifacts__describe_type', 'mcp__claude-artifacts__create_from_type']
-const STORE_WRITE_TOOL = 'mcp__claude-artifacts__db_write'
-const TEMPLATE_TOOLS = [...TYPE_TOOLS, STORE_WRITE_TOOL]
-
-const CANVAS = '### Canvas\n- Current: Upload -> fail\n- Proposed: Upload -> retry'
-
-const writePlanWithCanvas = async ($: Engine, analysis = CANVAS): Promise<string> =>
-  textOf(
-    await $.tool.call({
-      tool: 'mcp__sidequest__ticket',
-      operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads survive.', inShort: 'Retry uploads.', analysis, questions: [QUESTION] }],
-    }),
-  )
-
-const typePrompt = ($: Engine, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
-
-const settingsOnDisk = (files: Map<string, string>): Record<string, unknown> => JSON.parse(files.get(BOARD_JSON) ?? '{}').settings
-
-test('with the template tools, a canvas and the first-use line shown, a plan read in the pane draws on the whiteboard and keeps the questions in the pane', async ($, on) => {
-  standInForEngine(on, boardWith({ showPlansIn: 'pane', whiteboardNoticeShown: true }), ['terminal'], TEMPLATE_TOOLS)
+test('a session with template tools points to the native whiteboard first and retains a local fallback', async ($, on) => {
+  standInForEngine(on, boardWith({}), ['terminal'], ['mcp__claude-artifacts__describe_type', 'mcp__claude-artifacts__create_from_type'])
   await startIn($)
+  const analysis = '### Canvas\n- Current: Upload -> fail\n- Proposed: Upload -> retry'
+  const result = await $.tool.call({
+    tool: 'mcp__sidequest__ticket',
+    operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads survive.', inShort: 'Retry uploads.', analysis, questions: [QUESTION] }],
+  })
+  const words = textOf(result)
 
-  const words = await writePlanWithCanvas($)
-
-  expect(words).toContain("Draw this plan's picture on Claude's editable whiteboard")
-  expect(words).toContain('Keep the questions where the person reads plans')
-  expect(words).toContain('are on the board (/board opens it)')
-  expect(words).not.toContain('Only when')
+  expect(words).toContain('native editable Whiteboards template')
+  expect(words.indexOf('Whiteboards template')).toBeLessThan(words.indexOf('scripts/plan-page.mjs'))
+  expect(words).toContain('Only when hosted work is allowed')
 })
 
-const WITH_TEMPLATES: SessionCan = { ...ABLE, templates: true }
-const NOTICE_SHOWN: PictureSettings = { whiteboardNoticeShown: true }
-const storyWithCanvas = (analysis = CANVAS): Story => ({ ...storyWithQuestion(), analysis })
-
-const bothEndings = (ending: { withBoardPlaced: string; withNoBoard: string } | undefined): string => `${ending?.withBoardPlaced ?? ''}\n${ending?.withNoBoard ?? ''}`
-
-const MENTIONS_A_WHITEBOARD = /whiteboard/i
-
-const DRAWS_ON_THE_WHITEBOARD = "Draw this plan's picture on Claude's editable whiteboard"
-
-test('with the template tools, a canvas and the first-use line shown, plans read in the chat get the whiteboard and the questions in the chat', () => {
-  const words = chatAfterPlan(storyWithCanvas(), 'chat', WITH_TEMPLATES, NOTICE_SHOWN)?.withNoBoard ?? ''
-
-  expect(words).toContain(`${DRAWS_ON_THE_WHITEBOARD} before anything else.`)
-  expect(words).toContain('List the artifact types, take the Whiteboard type, create this plan\'s board from it')
-  expect(words).toContain('Keep the questions where the person reads plans.')
-  expect(words).toContain('The person reads plans in the chat, so show them this text as it is:')
-  expect(words).toContain('1. Retries?')
-  expect(words).toContain('say so in one line and write the local page instead')
-})
-
-test('where plans are read never decides the picture: pane, chat, page, artifact or nothing chosen all get the same default', () => {
-  for (const place of ['pane', 'chat', 'page', 'artifact', undefined] as const) {
-    expect(bothEndings(chatAfterPlan(storyWithCanvas(), place, WITH_TEMPLATES, NOTICE_SHOWN))).toContain(DRAWS_ON_THE_WHITEBOARD)
-    expect(bothEndings(chatAfterPlan(storyWithCanvas(), place, WITH_TEMPLATES))).toContain(WHITEBOARD_NOTICE)
-  }
-})
-
-const RELATIONSHIPS = [
-  '### Canvas',
-  '- Parts: upload queue, owns pending files; storage, owns stored files',
-  '- Relations: upload queue -> storage: a file, on each retry',
-  '- Conflict: two retries of one file can both land',
-  '- Failure: a retry that fails again is dropped and the person is told',
-  '- Example: a photo sent on a train loses signal halfway',
-].join('\n')
-
-const DIAGRAM_OF_RELATIONSHIPS = [
-  'the parts as boxes with what each owns',
-  'what passes between them and when',
-  'where two changes can conflict',
-  'what happens when a step fails',
-  'never the compulsory pair of before and after strips',
-  'one simple annotated flow of that case as it runs today',
-  'a context diagram for who owns what',
-  'a sequence for ordering and retries',
-  'a state machine for which transitions are allowed',
-  'labelled known, proposed or unresolved',
-  'no diagram where a counterexample or a preview says it better',
-  'starting from what was verified',
-  'the ways still open with what speaks for and against each',
-  'the choices not yet made',
-]
-
-test('the whiteboard words let the question pick the picture, from one flow of the case as it runs to the diagram it warrants, never compulsory before and after strips', () => {
-  const link = 'https://claude.ai/artifact/plan-board'
-  const first = chatAfterPlan(storyWithCanvas(RELATIONSHIPS), 'pane', WITH_TEMPLATES, NOTICE_SHOWN)?.withBoardPlaced ?? ''
-  const later = chatAfterPlan(storyWithCanvas(`${RELATIONSHIPS}\n- Whiteboard: ${link}`), 'pane', WITH_TEMPLATES, NOTICE_SHOWN)?.withBoardPlaced ?? ''
-
-  for (const words of [first, later]) {
-    for (const asked of DIAGRAM_OF_RELATIONSHIPS) expect(words).toContain(asked)
-    expect(words).toContain('code excerpts and raw records stay on this machine')
-    expect(words).not.toContain("today's path beside the provisional change")
-  }
-})
-
-test('a plan with the new picture lines and no Current or Proposed line gets its whiteboard words, and an older plan with only those lanes gets the same', () => {
-  const withRelationships = chatAfterPlan(storyWithCanvas(RELATIONSHIPS), 'chat', WITH_TEMPLATES, NOTICE_SHOWN)?.withNoBoard ?? ''
-  const withLanesOnly = chatAfterPlan(storyWithCanvas(), 'chat', WITH_TEMPLATES, NOTICE_SHOWN)?.withNoBoard ?? ''
-
-  for (const words of [withRelationships, withLanesOnly]) {
-    expect(words).toContain(`${DRAWS_ON_THE_WHITEBOARD} before anything else.`)
-    expect(words).toContain('a plan with only Current and Proposed lines')
-  }
-  expect(chatAfterPlan(storyWithCanvas(RELATIONSHIPS), 'pane', WITH_TEMPLATES)?.withBoardPlaced).toContain(`Say this once in your message, as it is: ${WHITEBOARD_NOTICE}`)
-})
-
-test('pictures explicitly on whiteboard with plans read on a local page go to the whiteboard, and the plan is still read on the page', () => {
-  const words = chatAfterPlan(storyWithCanvas(), 'page', WITH_TEMPLATES, { drawPicturesOn: 'whiteboard' })?.withNoBoard ?? ''
-
-  expect(words).toContain(DRAWS_ON_THE_WHITEBOARD)
-  expect(words).toContain('The person reads plans on a page on this machine.')
-  expect(words).not.toContain(WHITEBOARD_NOTICE)
-})
-
-test('the first time, the plan draws on the local page and hands on the one line about the hosted whiteboard and the local option', () => {
-  const words = chatAfterPlan(storyWithCanvas(), 'pane', WITH_TEMPLATES)?.withBoardPlaced ?? ''
-
-  expect(words).toContain("Before anything else, write the page that draws this plan's picture")
-  expect(words).toContain(`Say this once in your message, as it is: ${WHITEBOARD_NOTICE}`)
-  expect(words).toContain('It informs and asks nothing: never wait on it or take an answer to it as a yes.')
-  expect(WHITEBOARD_NOTICE).toContain('a hosted Claude whiteboard, kept with your Claude account; Sidequest never shares it.')
-  expect(WHITEBOARD_NOTICE).toContain('say "keep pictures on this machine"')
-  expect(words).not.toContain(DRAWS_ON_THE_WHITEBOARD)
-})
-
-test('the first-use line is carried again when no turn of the person\'s followed it, and nothing is marked', async ($, on) => {
-  const files = boardWith({ showPlansIn: 'chat' })
-  standInForEngine(on, files, ['terminal'], TEMPLATE_TOOLS)
-  await startIn($)
-
-  expect(await writePlanWithCanvas($)).toContain(WHITEBOARD_NOTICE)
-  await $.prompt.submit({ text: 'a background task finished', wait: false, origin: { kind: 'task-notification' } })
-  const again = await writePlanWithCanvas($)
-
-  expect(again).toContain(WHITEBOARD_NOTICE)
-  expect(again).not.toContain(DRAWS_ON_THE_WHITEBOARD)
-  expect(settingsOnDisk(files).whiteboardNoticeShown).toBeUndefined()
-})
-
-test('once a turn of the person\'s own follows the line, the next write marks it seen and the next plan gets the whiteboard', async ($, on) => {
-  const files = boardWith({ showPlansIn: 'chat' })
-  standInForEngine(on, files, ['terminal'], TEMPLATE_TOOLS)
-  await startIn($)
-
-  expect(await writePlanWithCanvas($)).toContain(WHITEBOARD_NOTICE)
-  expect(settingsOnDisk(files).whiteboardNoticeShown).toBeUndefined()
-  await typePrompt($, 'Three retries is fine.')
-
-  const next = await writePlanWithCanvas($)
-  expect(next).toContain(DRAWS_ON_THE_WHITEBOARD)
-  expect(next).not.toContain(WHITEBOARD_NOTICE)
-  expect(settingsOnDisk(files)).toEqual({ showPlansIn: 'chat', whiteboardNoticeShown: true })
-})
-
-test('with no template tools the reply is the local page text and no word about a whiteboard, and nothing is carried or marked', async ($, on) => {
-  const files = boardWith({ showPlansIn: 'chat' })
-  standInForEngine(on, files, ['terminal'], ['Read', 'Artifact'])
-  await startIn($)
-
-  const words = await writePlanWithCanvas($)
-  await typePrompt($, 'ok')
-  await writePlanWithCanvas($)
-
-  expect(words).toContain("Before anything else, write the page that draws this plan's picture")
-  expect(words).not.toMatch(MENTIONS_A_WHITEBOARD)
-  expect(settingsOnDisk(files).whiteboardNoticeShown).toBeUndefined()
-  expect(bothEndings(chatAfterPlan(storyWithCanvas(), 'chat', ABLE, NOTICE_SHOWN))).not.toMatch(MENTIONS_A_WHITEBOARD)
-})
-
-test('a session with the type tools and the store write tool and no publishing tool gets the first-use line, then the whiteboard', async ($, on) => {
-  const files = boardWith({ showPlansIn: 'chat' })
-  standInForEngine(on, files, ['terminal'], TEMPLATE_TOOLS)
-  await startIn($)
-
-  const first = await writePlanWithCanvas($)
-  expect(first).toContain(WHITEBOARD_NOTICE)
-  expect(first).not.toContain(DRAWS_ON_THE_WHITEBOARD)
-  await typePrompt($, 'Three retries is fine.')
-
-  expect(await writePlanWithCanvas($)).toContain(DRAWS_ON_THE_WHITEBOARD)
-})
-
-const expectLocalPageOnly = async ($: Engine, on: On, tools: readonly string[]): Promise<void> => {
-  standInForEngine(on, boardWith({ showPlansIn: 'chat', whiteboardNoticeShown: true }), ['terminal'], tools)
-  await startIn($)
-
-  const words = await writePlanWithCanvas($)
-  expect(words).toContain("write the page that draws this plan's picture")
-  expect(words).not.toMatch(MENTIONS_A_WHITEBOARD)
-}
-
-test('the type tools without the store write tool keep the picture on the local page with no word about a whiteboard', async ($, on) => {
-  await expectLocalPageOnly($, on, TYPE_TOOLS)
-})
-
-test('the store write tool alone, or no template tools at all, keep the picture on the local page with no word about a whiteboard', async ($, on) => {
-  await expectLocalPageOnly($, on, [STORE_WRITE_TOOL, 'Read'])
-})
-
-test('only the publishing tool and no type tools gives the local page, and a session without it still cannot publish a plan page', async ($, on) => {
-  standInForEngine(on, boardWith({ showPlansIn: 'chat', whiteboardNoticeShown: true }), ['terminal'], ['Read', 'Artifact'])
-  await startIn($)
-
-  expect(await writePlanWithCanvas($)).not.toMatch(MENTIONS_A_WHITEBOARD)
-  expect(canPublishWith(TEMPLATE_TOOLS)).toBe(false)
-  expect(hasArtifactTemplates(['Artifact'])).toBe(false)
-  expect(hasArtifactTemplates(TEMPLATE_TOOLS)).toBe(true)
-  expect(hasArtifactTemplates(TYPE_TOOLS)).toBe(false)
-  expect(placeInForce('artifact', NO_PUBLISHING)).toBe('page')
-})
-
-test('a session that can not publish still draws the whiteboard when it has the template tools', () => {
-  const words = bothEndings(chatAfterPlan(storyWithCanvas(), 'chat', { ...NO_PUBLISHING, templates: true }, NOTICE_SHOWN))
-
-  expect(words).toContain(DRAWS_ON_THE_WHITEBOARD)
-})
-
-test('hosting not permitted: the project switch off keeps the local page with no word about a whiteboard, with everything else in favour', () => {
-  const inFavour: PictureSettings[] = [{ hostedPictures: false }, { hostedPictures: false, drawPicturesOn: 'whiteboard', whiteboardNoticeShown: true }]
-  for (const pictures of inFavour) {
-    for (const place of ['pane', 'chat', 'page', 'artifact', undefined] as const) {
-      expect(bothEndings(chatAfterPlan(storyWithCanvas(), place, WITH_TEMPLATES, pictures))).not.toMatch(MENTIONS_A_WHITEBOARD)
-    }
-    expect(chatAfterPlan(storyWithCanvas(), 'chat', WITH_TEMPLATES, pictures)?.withNoBoard).toContain("write the page that draws this plan's picture")
-  }
-})
-
-test('a person who opted out, pictures on page, keeps the local page with the tools present and no word about a whiteboard', () => {
-  for (const pictures of [{ drawPicturesOn: 'page' }, { drawPicturesOn: 'page', whiteboardNoticeShown: true }] as const) {
-    for (const place of ['pane', 'chat', 'page', 'artifact', undefined] as const) {
-      expect(bothEndings(chatAfterPlan(storyWithCanvas(), place, WITH_TEMPLATES, pictures))).not.toMatch(MENTIONS_A_WHITEBOARD)
-    }
-  }
-})
-
-test('a person who said whiteboard gets it without the first-use line', () => {
-  const words = chatAfterPlan(storyWithCanvas(), 'chat', WITH_TEMPLATES, { drawPicturesOn: 'whiteboard' })?.withNoBoard ?? ''
-
-  expect(words).toContain(DRAWS_ON_THE_WHITEBOARD)
-  expect(words).not.toContain(WHITEBOARD_NOTICE)
-})
-
-test('the first round of a plan makes its board, and its second round reopens and reads the same board, never a new one', () => {
-  const link = 'https://claude.ai/artifact/plan-board'
-  const first = chatAfterPlan(storyWithCanvas(), 'pane', WITH_TEMPLATES, NOTICE_SHOWN)?.withBoardPlaced ?? ''
-  const second = chatAfterPlan(storyWithCanvas(`${CANVAS}\n- Whiteboard: ${link}`), 'pane', WITH_TEMPLATES, NOTICE_SHOWN)?.withBoardPlaced ?? ''
-
-  expect(first).toContain("create this plan's board from it")
-  expect(first).toContain('so its ### Canvas ends with the line "- Whiteboard: " and that link')
-  expect(second).toContain(`This plan already has its board at ${link}: reopen it and read it before redrawing`)
-  expect(second).toContain('Never make a new one.')
-  expect(second).not.toContain("create this plan's board")
-})
-
-test('the board words name the store and the type\'s instructions, and never a publishing tool or a rebuild', () => {
-  const link = 'https://claude.ai/artifact/plan-board'
-  const first = chatAfterPlan(storyWithCanvas(), 'pane', WITH_TEMPLATES, NOTICE_SHOWN)?.withBoardPlaced ?? ''
-  const second = chatAfterPlan(storyWithCanvas(`${CANVAS}\n- Whiteboard: ${link}`), 'pane', WITH_TEMPLATES, NOTICE_SHOWN)?.withBoardPlaced ?? ''
-
-  expect(first).toContain("the type's instructions come back with the create call: read them and follow them")
-  expect(first).toContain("to the board's own store with the store's write tool and the new board's slug, never as files and never with a tool that publishes, never share the board")
-  expect(second).toContain("by reading that same board's store (its meta and its elements)")
-  expect(second).toContain('write only what changed')
-  expect(second).toContain('Never rebuild the board.')
-})
-
-test('a Whiteboard line whose value is not an https link counts as no board yet, so the plan gets the first-round words', () => {
-  for (const value of ['none', 'pending', '', 'claude.ai/artifact/plan-board']) {
-    const words = chatAfterPlan(storyWithCanvas(`${CANVAS}\n- Whiteboard: ${value}`), 'pane', WITH_TEMPLATES, NOTICE_SHOWN)?.withBoardPlaced ?? ''
-
-    expect(words).toContain("create this plan's board from it")
-    expect(words).not.toContain('This plan already has its board')
-  }
-})
-
-test('the instruction to write where pictures go carries the guard about the person\'s own code', () => {
-  for (const pictures of [{}, NOTICE_SHOWN]) {
-    const words = chatAfterPlan(storyWithCanvas(), 'chat', WITH_TEMPLATES, pictures)?.withNoBoard ?? ''
-
-    expect(words).toContain(`and ${ONLY_WHEN_TALKING_ABOUT_PICTURES}, write "drawPicturesOn"`)
-  }
-  expect(ONLY_WHEN_TALKING_ABOUT_PICTURES).toContain('never because the word whiteboard or picture appears in a request about their own code')
-})
-
-test('the quick path is untouched: no canvas, or a write with no question, gets no word about a whiteboard and no notice', () => {
-  for (const pictures of [{}, NOTICE_SHOWN]) {
-    const noCanvas = bothEndings(chatAfterPlan(storyWithQuestion(), 'pane', WITH_TEMPLATES, pictures))
-    expect(noCanvas).not.toMatch(MENTIONS_A_WHITEBOARD)
-    expect(noCanvas).not.toContain('has questions for the person and no picture')
-  }
-  expect(chatAfterPlan({ ...storyWithCanvas(), questions: [] }, 'pane', WITH_TEMPLATES)).toBeUndefined()
-  expect(handsOnWhiteboardNotice({ ...storyWithCanvas(), questions: [] }, WITH_TEMPLATES, {})).toBe(false)
-  expect(handsOnWhiteboardNotice(storyWithQuestion(), WITH_TEMPLATES, {})).toBe(false)
-})
-
-test('no reply calls a hosted board private, and none says to prefer the whiteboard and then takes it back', () => {
-  const cases: [PlanPlace | undefined, PictureSettings, string][] = [
-    ['pane', {}, CANVAS],
-    ['chat', NOTICE_SHOWN, CANVAS],
-    ['artifact', NOTICE_SHOWN, CANVAS],
-    ['pane', NOTICE_SHOWN, `${CANVAS}\n- Whiteboard: https://claude.ai/artifact/plan-board`],
-  ]
-  for (const [place, pictures, analysis] of cases) {
-    const words = bothEndings(chatAfterPlan(storyWithCanvas(analysis), place, WITH_TEMPLATES, pictures))
-    expect(words).not.toMatch(/private/i)
-    expect(words).not.toMatch(/prefer/i)
-    expect(words).not.toContain('Only when')
-  }
-})
-
-test('a plan read as an artifact that has a picture is never published, whether its picture is on the whiteboard or the page', () => {
-  const onTheBoard = chatAfterPlan(storyWithCanvas(), 'artifact', WITH_TEMPLATES, NOTICE_SHOWN)?.withNoBoard ?? ''
-  const onThePage = chatAfterPlan(storyWithCanvas(), 'artifact', ABLE)?.withNoBoard ?? ''
-
-  expect(onTheBoard).toContain(DRAWS_ON_THE_WHITEBOARD)
-  expect(onTheBoard).not.toContain('--artifact')
-  expect(onThePage).toContain("write the page that draws this plan's picture")
-  expect(onThePage).not.toContain('--artifact')
-  expect(onThePage).not.toContain('hand that file to your own publishing tool')
-})
-
-test('where pictures are drawn is decided only from the canvas, the session, the project switch, the person\'s setting and the first-use mark', () => {
-  const facts = { hasCanvas: true, sessionCan: WITH_TEMPLATES, settings: {} }
-
-  expect(wherePictureIsDrawn(facts)).toBe('page, first use')
-  expect(wherePictureIsDrawn({ ...facts, settings: NOTICE_SHOWN })).toBe('whiteboard')
-  expect(wherePictureIsDrawn({ ...facts, settings: { drawPicturesOn: 'whiteboard' } })).toBe('whiteboard')
-  expect(wherePictureIsDrawn({ ...facts, hasCanvas: false, settings: NOTICE_SHOWN })).toBe('page')
-  expect(wherePictureIsDrawn({ ...facts, sessionCan: ABLE, settings: NOTICE_SHOWN })).toBe('page')
-  expect(wherePictureIsDrawn({ ...facts, sessionCan: { ...NO_PUBLISHING, templates: true }, settings: NOTICE_SHOWN })).toBe('whiteboard')
-  expect(wherePictureIsDrawn({ ...facts, sessionCan: { ...NO_PUBLISHING, templates: false }, settings: NOTICE_SHOWN })).toBe('page')
-  expect(wherePictureIsDrawn({ ...facts, settings: { ...NOTICE_SHOWN, hostedPictures: false, drawPicturesOn: 'whiteboard' } })).toBe('page')
-  expect(wherePictureIsDrawn({ ...facts, settings: { ...NOTICE_SHOWN, drawPicturesOn: 'page' } })).toBe('page')
-})
-
-test('the picture settings are read the way showPlansIn is, and a wrong value is ignored with a note', () => {
-  expect(mergeBoardConfig({ settings: { drawPicturesOn: ' Whiteboard ' } }).settings.drawPicturesOn).toBe('whiteboard')
-  expect(mergeBoardConfig({ settings: { drawPicturesOn: 'page' } }).settings.drawPicturesOn).toBe('page')
-  expect(mergeBoardConfig({ settings: { drawPicturesOn: 'somewhere' } }).settings.drawPicturesOn).toBeUndefined()
-  expect(boardConfigProblems(JSON.stringify({ settings: { drawPicturesOn: 'somewhere' } }))).toContain(
-    'setting "drawPicturesOn" must be one of whiteboard, page, so it is ignored and pictures go where the default puts them.',
-  )
-  expect(mergeBoardConfig({ settings: { hostedPictures: false } }).settings.hostedPictures).toBe(false)
-  expect(mergeBoardConfig({ settings: { hostedPictures: 'no' } }).settings.hostedPictures).toBeUndefined()
-  expect(boardConfigProblems(JSON.stringify({ settings: { hostedPictures: 'no' } }))).toContain(
-    'setting "hostedPictures" must be a boolean, so it is ignored and pictures follow the person\'s own setting.',
-  )
-  expect(mergeBoardConfig({ settings: { whiteboardNoticeShown: true } }).settings.whiteboardNoticeShown).toBe(true)
-  expect(mergeBoardConfig({ settings: { whiteboardNoticeShown: 'yes' } }).settings.whiteboardNoticeShown).toBeUndefined()
-})
-
-test('where pictures are drawn is published as sidequest.drawPicturesOn: null until set, page when the project switch is off', async ($, on) => {
-  const files = boardWith({})
-  const standIn = standInForEngine(on, files, ['terminal'])
-  await startIn($)
-
-  await routingView($)
-  expect(standIn.stateWrites.get('sidequest.drawPicturesOn') ?? null).toBeNull()
-
-  files.set(BOARD_JSON, JSON.stringify({ version: 1, prefix: 'REPO', settings: { drawPicturesOn: 'whiteboard' } }))
-  await routingView($)
-  expect(standIn.stateWrites.get('sidequest.drawPicturesOn')).toBe('whiteboard')
-
-  files.set(BOARD_JSON, JSON.stringify({ version: 1, prefix: 'REPO', settings: { drawPicturesOn: 'whiteboard', hostedPictures: false } }))
-  await routingView($)
-  expect(standIn.stateWrites.get('sidequest.drawPicturesOn')).toBe('page')
-  expect(picturePlacePublished({})).toBeNull()
+test('an explicit local page stays local and a whiteboard never routes through an HTML publish', () => {
+  const story = { ...storyWithQuestion(), analysis: '### Canvas\n- Current: Upload -> fail\n- Proposed: Upload -> retry' }
+  const can = { ...ABLE, templates: true }
+  expect(chatAfterPlan(story, 'page', can)?.withNoBoard).not.toContain('Whiteboards')
+  const board = chatAfterPlan(story, 'artifact', can)?.withNoBoard ?? ''
+  expect(board).toContain('read and update the same board')
+  expect(board).not.toContain('--artifact')
+  expect(chatAfterPlan(storyWithQuestion(), 'pane', can)?.withBoardPlaced).not.toContain('Whiteboards')
 })
 
 const planViewShown = (standIn: StandIn): boolean => JSON.stringify(standIn.stateWrites.get('sidequest.openStory') ?? null).includes('REPO-S1')
@@ -838,156 +469,4 @@ test('an unchanged answer is published once, however many board calls read it', 
   await routingView($)
 
   expect(standIn.stateWriteKeys.filter(key => key === 'sidequest.showPlansIn')).toHaveLength(1)
-})
-
-const PRESENT_TOOL = 'mcp__companion__present'
-const WITH_PRESENT_TOOL: SessionCan = { ...ABLE, presentationTool: PRESENT_TOOL }
-const PLACES_PLANS_ARE_READ: (PlanPlace | undefined)[] = ['pane', 'page', 'artifact', 'chat', undefined]
-
-const companionPublishes = (on: On, value: unknown): void => {
-  on('state.get', { plugin: 'companion', key: 'presentationTool' }, () => ({ value: { value, version: 1 } }))
-}
-
-const proposedTask = () => newTicket('REPO-1', { title: 'Retry', story: 'REPO-S1' }, '2026-12-01T10:00Z')
-
-test('with a presentation tool published, a plan with questions carries one instruction naming it and the plan, in every place plans are read', () => {
-  for (const place of PLACES_PLANS_ARE_READ) {
-    const ending = chatAfterPlan(storyWithQuestion(), place, WITH_PRESENT_TOOL)
-    for (const words of [ending?.withBoardPlaced ?? '', ending?.withNoBoard ?? '']) {
-      expect(words.split(PRESENT_TOOL)).toHaveLength(2)
-      expect(words).toContain(`call ${PRESENT_TOOL} for REPO-S1`)
-      expect(words).toContain('a plain ask per question')
-      expect(words).toContain("its letter, a short label and one consequence, and a picture only where the tool's description says one helps")
-      expect(words).toContain('fix that and call it again')
-      expect(words).toContain('Skip the call when the questions and choices are the same')
-    }
-  }
-})
-
-test('the instruction leads the ending, so the session meets it before it writes its message', () => {
-  const ending = chatAfterPlan(storyWithQuestion(), 'chat', WITH_PRESENT_TOOL)
-
-  expect(ending?.withNoBoard.startsWith('Before your message to the person, call mcp__companion__present')).toBe(true)
-})
-
-test('at a playback with proposed tasks the instruction asks for a name and an outcome per task through the same tool', () => {
-  for (const place of PLACES_PLANS_ARE_READ) {
-    const ending = chatAfterPlayback([proposedTask()], 'REPO-S1', place, WITH_PRESENT_TOOL)
-    for (const words of [ending?.withBoardPlaced ?? '', ending?.withNoBoard ?? '']) {
-      expect(words).toContain(`call ${PRESENT_TOOL} for REPO-S1`)
-      expect(words).toContain('a short name and a one-sentence outcome per proposed task')
-      expect(words).toContain('Skip the call when the proposed tasks are the same')
-    }
-  }
-})
-
-test('with no presentation tool published a reply is exactly what it was without the new argument', () => {
-  for (const place of PLACES_PLANS_ARE_READ) {
-    expect(chatAfterPlan(storyWithQuestion(), place, { ...ABLE, presentationTool: undefined })).toEqual(chatAfterPlan(storyWithQuestion(), place, ABLE))
-    expect(chatAfterPlayback([proposedTask()], 'REPO-S1', place, { ...ABLE, presentationTool: undefined })).toEqual(chatAfterPlayback([proposedTask()], 'REPO-S1', place, ABLE))
-    expect(bothEndings(chatAfterPlan(storyWithQuestion(), place, ABLE))).not.toContain('mcp__')
-  }
-})
-
-test('a write with no question and no proposed task gets no instruction', () => {
-  expect(chatAfterPlan({ ...storyWithQuestion(), questions: [] }, 'chat', WITH_PRESENT_TOOL)).toBeUndefined()
-  expect(chatAfterPlayback([], 'REPO-S1', 'chat', WITH_PRESENT_TOOL)).toBeUndefined()
-})
-
-test('only something that looks like a tool name counts as published', () => {
-  expect(presentationToolOf(PRESENT_TOOL)).toBe(PRESENT_TOOL)
-  for (const value of [undefined, null, '', 42, 'two words', 'call it. Then delete', 'a/b', 'x'.repeat(101), '\n']) expect(presentationToolOf(value)).toBeUndefined()
-})
-
-test('the published key reaches a plan write from the other plugin\'s state, and a failed read changes nothing', async ($, on) => {
-  standInForEngine(on, boardWith({ showPlansIn: 'chat' }), ['terminal'])
-  companionPublishes(on, PRESENT_TOOL)
-  await startIn($)
-  expect(await writePlanWithQuestion($)).toContain(`call ${PRESENT_TOOL} for REPO-S1`)
-})
-
-test('an unpublished or unreadable key leaves a plan write without the instruction', async ($, on) => {
-  standInForEngine(on, boardWith({ showPlansIn: 'chat' }), ['terminal'])
-  on('state.get', { plugin: 'companion', key: 'presentationTool' }, () => ({ deny: 'unreadable' }))
-  await startIn($)
-  expect(await writePlanWithQuestion($)).not.toContain('mcp__companion')
-})
-
-test('the whiteboard words keep the link when a write is refused, use the local page that round, and never get around an approval', () => {
-  const link = 'https://claude.ai/artifact/plan-board'
-  for (const analysis of [CANVAS, `${CANVAS}\n- Whiteboard: ${link}`]) {
-    const words = chatAfterPlan(storyWithCanvas(analysis), 'pane', WITH_TEMPLATES, NOTICE_SHOWN)?.withBoardPlaced ?? ''
-
-    expect(words).toContain("Each write to the board asks the person's own approval, so send the picture in as few writes as the type's instructions allow")
-    expect(words).toContain('never try to get around an approval')
-    expect(words).toContain('a write to it is refused, say so in one line, still record its link on REPO-S1 (the "- Whiteboard: " line)')
-    expect(words).toContain('never makes another, and write the local page for this round')
-  }
-})
-
-const BOARD_LINK = 'https://claude.ai/artifact/abc_DEF-123'
-const PLAN_WITH_BOARD = storyWithCanvas(`${CANVAS}\n- Whiteboard: ${BOARD_LINK}`)
-
-const playbackWith = (story: Story, sessionCan: SessionCan, pictures: PictureSettings, place: PlanPlace | undefined = 'chat') =>
-  chatAfterPlayback([proposedTask()], story.id, place, sessionCan, { story, pictures })
-
-const OPENS_THE_BOARD = "run the Sidequest plugin's scripts/open-whiteboard.mjs with REPO-S1 and the project folder"
-
-test('the whiteboard words, first round and later, open the board only after a write to it succeeded and never after a refused one', () => {
-  const first = chatAfterPlan(storyWithCanvas(), 'chat', WITH_TEMPLATES, NOTICE_SHOWN)?.withNoBoard ?? ''
-  const later = chatAfterPlan(PLAN_WITH_BOARD, 'chat', WITH_TEMPLATES, NOTICE_SHOWN)?.withNoBoard ?? ''
-  for (const words of [first, later]) {
-    expect(words).toContain(`After a write to the board succeeded and its link is on the plan, ${OPENS_THE_BOARD}`)
-    expect(words).toContain('say its one line to the person')
-    expect(words).toContain('Never when the write was refused')
-    expect(words.split(OPENS_THE_BOARD)).toHaveLength(2)
-  }
-  expect(later).toContain(`This plan already has its board at ${BOARD_LINK}`)
-})
-
-test('a playback with no open question on a plan with a recorded board carries one instruction to bring that same board up to date', () => {
-  for (const place of PLACES_PLANS_ARE_READ) {
-    const ending = playbackWith(PLAN_WITH_BOARD, WITH_TEMPLATES, NOTICE_SHOWN, place)
-    for (const words of [ending?.withBoardPlaced ?? '', ending?.withNoBoard ?? '']) {
-      expect(words.split('bring this plan\'s board up to date')).toHaveLength(2)
-      expect(words).toContain(`This plan already has its board at ${BOARD_LINK}`)
-      expect(words).toContain('with its picture as the plan now stands')
-      expect(words).toContain('Change only what differs')
-      expect(words).toContain('never make another board')
-      expect(words).toContain('never share it')
-      expect(words).toContain('if nothing differs, leave it')
-      expect(words).toContain(OPENS_THE_BOARD)
-      expect(words).toContain('a write to it is refused')
-    }
-  }
-})
-
-test('the board instruction leads the playback, and the presentation instruction still comes before it', () => {
-  const ending = playbackWith(PLAN_WITH_BOARD, { ...WITH_TEMPLATES, presentationTool: PRESENT_TOOL }, NOTICE_SHOWN)
-
-  expect(ending?.withNoBoard.startsWith(`Before your message to the person, call ${PRESENT_TOOL}`)).toBe(true)
-  expect(ending?.withNoBoard.indexOf('bring this plan')).toBeGreaterThan(0)
-  expect(ending?.withNoBoard.indexOf('bring this plan')).toBeLessThan(ending?.withNoBoard.indexOf('Answer one ticket by its number') ?? 0)
-})
-
-test('a playback gets no board instruction without a recorded board, with pictures kept local, with the switch off or without whiteboard tools', () => {
-  const plain = chatAfterPlayback([proposedTask()], 'REPO-S1', 'chat', ABLE)
-  const noLink = storyWithCanvas()
-  const notHttps = storyWithCanvas(`${CANVAS}\n- Whiteboard: none`)
-
-  expect(playbackWith(noLink, WITH_TEMPLATES, NOTICE_SHOWN)).toEqual(chatAfterPlayback([proposedTask()], 'REPO-S1', 'chat', WITH_TEMPLATES))
-  expect(playbackWith(notHttps, WITH_TEMPLATES, NOTICE_SHOWN)).toEqual(chatAfterPlayback([proposedTask()], 'REPO-S1', 'chat', WITH_TEMPLATES))
-  for (const pictures of [{ drawPicturesOn: 'page' }, { hostedPictures: false, whiteboardNoticeShown: true }] as const) {
-    expect(playbackWith(PLAN_WITH_BOARD, WITH_TEMPLATES, pictures)).toEqual(chatAfterPlayback([proposedTask()], 'REPO-S1', 'chat', WITH_TEMPLATES))
-  }
-  expect(playbackWith(PLAN_WITH_BOARD, ABLE, NOTICE_SHOWN)).toEqual(plain)
-  expect(bothEndings(plain)).not.toMatch(MENTIONS_A_WHITEBOARD)
-})
-
-test('with no whiteboard in play every reply is exactly what it is without the new facts', () => {
-  for (const place of PLACES_PLANS_ARE_READ) {
-    expect(chatAfterPlayback([proposedTask()], 'REPO-S1', place, ABLE, { story: storyWithQuestion(), pictures: {} })).toEqual(chatAfterPlayback([proposedTask()], 'REPO-S1', place, ABLE))
-    expect(chatAfterPlayback([], 'REPO-S1', place, WITH_TEMPLATES, { story: PLAN_WITH_BOARD, pictures: NOTICE_SHOWN })).toBeUndefined()
-    expect(bothEndings(chatAfterPlan(storyWithQuestion(), place, ABLE))).not.toContain('open-whiteboard')
-  }
 })

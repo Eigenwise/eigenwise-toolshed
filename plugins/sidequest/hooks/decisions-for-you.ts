@@ -136,27 +136,21 @@ const chatLinesOf = (decision: DecisionForYou): string[] => [decision.question, 
 
 const headingFor = (count: number): string => `${countWord(count)} ${count === 1 ? 'decision' : 'decisions'} for you`
 
+const whatYesTakes = (count: number): string => {
+  if (count === 1) return 'yes takes the recommended answer'
+  if (count === 2) return 'yes takes both recommended answers'
+
+  return `yes takes all ${countWord(count).toLowerCase()} recommended answers`
+}
+
 const answerExample = (questions: readonly OpenQuestion[]): string => {
   const withChoice = questions.findIndex(question => otherOptionsOf(question).length > 0)
 
   return withChoice === -1 ? '1A' : `${withChoice + 1}B`
 }
 
-// The words that take every recommended answer of the round shown, said in full so a vague yes never stands for them.
-export const TAKE_THIS_ROUND = 'take the recommended answers for this round'
-
-// Seen on 2026-12-18: a reply ended "Or yes takes both recommended answers", and "you decide" then took every question
-// still open, also ones the person had not seen. A yes covers one question shown alone; on a group it settles none.
-const everyRecommendedAnswer = (count: number): string => (count === 2 ? 'both recommended answers' : `all ${countWord(count).toLowerCase()} recommended answers`)
-
-// The short words that take a round, said with the count so "both" is never said of three.
-export const yesToEveryOne = (count: number): string => (count === 2 ? 'yes to both' : 'yes to all')
-
-export const yesOnSeveralWords = (count: number): string =>
-  `A bare yes settles none of them: to take ${everyRecommendedAnswer(count)}, say "${yesToEveryOne(count)}" or "${TAKE_THIS_ROUND}".`
-
-export const youDecideWords = (count: number): string =>
-  `"You decide" takes the recommended ${count === 1 ? 'answer' : 'answers'} shown here, never a question you have not seen.`
+// Seen in a review: a yes takes one round and brings the next, and the words that end the rounds were never shown.
+export const YOU_DECIDE_ENDS_THE_QUESTIONS = '"You decide" takes the recommended answer for everything still open and ends the questions.'
 
 const lettersOf = (question: OpenQuestion): string => {
   const letters = [decisionLetter(0), ...otherOptionsOf(question).map((_, index) => decisionLetter(index + 1))]
@@ -170,12 +164,12 @@ const howToAnswerOne = (question: OpenQuestion): string =>
   `Answer with the letter, ${lettersOf(question)}, and your own words after it if you like, or your words alone. Or yes takes the recommended answer.`
 
 const howToAnswerSeveral = (questions: readonly OpenQuestion[]): string =>
-  `Answer each with a number and a letter, like ${answerExample(questions)}, and your own words after it if you like, or a number and your words alone. ${yesOnSeveralWords(questions.length)}`
+  `Answer with a number and a letter, like ${answerExample(questions)}, and your own words after it if you like, or a number and your words alone. Or ${whatYesTakes(questions.length)}.`
 
 const howToAnswer = (questions: readonly OpenQuestion[]): string => {
   const [only] = questions
 
-  return `${questions.length === 1 && only !== undefined ? howToAnswerOne(only) : howToAnswerSeveral(questions)} ${youDecideWords(questions.length)}`
+  return `${questions.length === 1 && only !== undefined ? howToAnswerOne(only) : howToAnswerSeveral(questions)} ${YOU_DECIDE_ENDS_THE_QUESTIONS}`
 }
 
 // The pane's own line under Send, which names an answer typed in the chat instead.

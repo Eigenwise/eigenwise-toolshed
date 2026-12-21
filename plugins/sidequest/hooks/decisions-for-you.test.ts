@@ -1,7 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
 import { chatBlockOf, decisionsForYouLines, missingOtherCostsLine } from './decisions-for-you'
-import { pointerLine } from './plan-in-the-chat'
 import { applyStoryPatch, newStory, parseStory, serializeStory } from './tickets'
 import type { Story } from './tickets'
 
@@ -56,7 +55,7 @@ test('the chat block counts the decisions, gives each the question and its lette
       '   - A. Recommended: a failed upload is retried twice',
       '   - B. A unit test alone never sees the real queue.',
       '',
-      'Answer each with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. A bare yes settles none of them: to take all three recommended answers, say "yes to all" or "take the recommended answers for this round". "You decide" takes the recommended answers shown here, never a question you have not seen. The reasoning for each is in the plan on the board (/board opens it).',
+      'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes all three recommended answers. "You decide" takes the recommended answer for everything still open and ends the questions. The reasoning for each is in the plan on the board (/board opens it).',
     ].join('\n'),
   )
   expect(chatBlockOf(QUESTIONS.slice(0, 1))).toMatch(/^One decision for you\n[\s\S]*yes takes the recommended answer\./)
@@ -126,7 +125,7 @@ test('a decision the session gave three options draws each lettered, A the recom
     '   - C. `provider: third`: the best scores on the sample. Costs: twice the price per page.',
   ])
   expect(chatBlockOf([PROVIDER_QUESTION]).split('\n').at(-1)).toBe(
-    'Answer with the letter, A, B or C, and your own words after it if you like, or your words alone. Or yes takes the recommended answer. "You decide" takes the recommended answer shown here, never a question you have not seen. The reasoning for each is in the plan on the board (/board opens it).',
+    'Answer with the letter, A, B or C, and your own words after it if you like, or your words alone. Or yes takes the recommended answer. "You decide" takes the recommended answer for everything still open and ends the questions. The reasoning for each is in the plan on the board (/board opens it).',
   )
 })
 
@@ -159,25 +158,4 @@ test('a recommended answer of one part the session put in backticks keeps them, 
 
   expect(decisionsForYouLines([code])[0]?.options[0]?.lines).toEqual(['A. Recommended: `retries: 2`'])
   expect(chatBlockOf([code]).split('\n')).toContain('   - A. Recommended: `retries: 2`')
-})
-
-// Seen on 2026-12-18: a reply ended "Or yes takes both recommended answers", and "you decide" took questions the person
-// had not seen. A yes covers one question shown alone, and on a group the words that take it are said in full.
-test('with several decisions shown no line says yes takes them, and the words that take the round are named', () => {
-  const several = [chatBlockOf(QUESTIONS), chatBlockOf(QUESTIONS.slice(0, 2)), pointerLine(2), pointerLine(3)]
-
-  for (const words of several) {
-    expect(words).not.toMatch(/yes takes (both|all)|yes to take the recommended answers|everything still open/)
-    expect(words).toContain('A bare yes settles none of them')
-    expect(words).toContain('"take the recommended answers for this round"')
-    expect(words).toContain('"You decide" takes the recommended answers shown here, never a question you have not seen.')
-  }
-})
-
-test('with one decision shown yes takes its recommended answer, and "you decide" covers that one', () => {
-  for (const words of [chatBlockOf(QUESTIONS.slice(0, 1)), pointerLine(1)]) {
-    expect(words).toMatch(/yes (takes|to take) the recommended answer\./)
-    expect(words).toContain('"You decide" takes the recommended answer shown here, never a question you have not seen.')
-    expect(words).not.toContain('everything still open')
-  }
 })

@@ -53,27 +53,28 @@ test("what is theirs is asked in rounds grouped by topic, each answer labelled, 
     assert.match(rounds, kind);
   }
   assert.match(rounds, /What the request already says is never asked again, and what the code, the docs or a probe can answer is read, never asked/);
-  assert.match(rounds, /taken at your recommended answer, decided by `default`, the answer ending with what it costs to change later\. The board lists these with the questions, and the person overrides one by saying so/);
+  assert.match(rounds, /\*\*Small and undone cheaply\.\*\* .* taken at your recommended answer, decided by `default`, the answer ending with what it costs to change later\. The board lists these with the questions, and the person overrides one by saying so/);
   assert.match(rounds, /Never a choice a reviewer would argue about: unsure, ask it\./);
-  assert.match(rounds, /\*\*What is theirs\.\*\* The aim is shared understanding, never fewer questions\. Theirs is wider than what cannot be undone: what changes what gets built, spends money, reaches outside the project or is taste/);
-  assert.match(rounds, /Write the round to the story as `questions` before it is shown, each starting with its topic in a word or two \(`Scope: \.\.\.`, `When it fails: \.\.\.`\)\./);
-  assert.match(rounds, /There is no fixed number of questions\./);
-  assert.match(rounds, /Work of an hour never gets a meeting\./);
+  assert.match(rounds, /\*\*Theirs\.\*\* It changes what gets built, is costly to undo, spends money, reaches outside the project, or is taste or product direction: asked\./);
+  assert.match(rounds, /A round is every question whose prerequisites are answered, written to the story as `questions` before it is shown\./);
+  assert.match(rounds, /Put related questions next to each other and start each with its topic in a word or two \(`Scope: \.\.\.`, `When it fails: \.\.\.`\), so a round reads as a few groups, never a flat list\./);
+  assert.match(rounds, /A question the others hang off goes out alone and first: its answer decides which of them still exist\./);
+  assert.match(rounds, /Keep it in proportion: a few questions a round, only what is really theirs, and stop asking once it is settled\. Work of an hour never gets a meeting\./);
   assert.match(rounds, /every other real answer in `options`, each with a label of a few plain words, what it gets and what it costs/);
   assert.match(rounds, /gives every question a place for their own words/);
-  assert.match(rounds, /A yes covers one question when exactly one is shown\./);
-  assert.match(rounds, /It ends when you both can explain .*\. A plan with nothing unclear asks nothing: say so in one line/);
+  assert.match(rounds, /or yes for every recommended answer of the round/);
+  assert.match(rounds, /It ends when no branch is assumed: .*\. A plan with nothing unclear asks nothing: say so in one line/);
 });
 
 test("it is a discussion: an answer is followed up before the next round, and a question left unanswered is never filled in", () => {
   const rounds = reference("rounds.md");
 
   assert.match(rounds, /\*\*It is a discussion: wait, then work with what comes back\.\*\*/);
-  assert.match(rounds, /After every full or partial reply: say back what you took from it, look into what it changes in the code, and say what that does to the plan/);
+  assert.match(rounds, /An answer in their own words, or one that corrects you, is followed up before the next round: say back what you took from it, look into what it changes in the code, and say what that does to the plan\./);
   assert.match(rounds, /Where an answer changes the design, the next round goes deeper there\./);
   assert.match(rounds, /A question they left unanswered stays open: never take its recommended answer for them, ask it again with the next round\./);
-  assert.match(rounds, /"You decide" covers what is shown and named: this round's questions, taken at their recommended answers, decided by `default`/);
-  assert.match(rounds, /"You decide" covers the design and nothing else: never a commit, a push, money or anything that leaves the project\./);
+  assert.match(rounds, /Only their yes to the round, or "you decide", takes recommended answers, and then you say which, a line each\./);
+  assert.match(rounds, /"You decide" ends the questions at once: the rest is taken at its recommended answer, decided by `default`\. It covers the design and nothing else: never a commit, a push, money or anything that leaves the project\./);
   assert.match(SKILL, /It is a discussion they steer, back and forth\./);
   assert.match(sectionOf("3. Clarify what is theirs, in grouped rounds"), /Then wait, say back what their answers changed, look into it, and go deeper where the design moved\. A question they left unanswered stays open\./);
 });
@@ -94,48 +95,32 @@ test("talking first comes before every step, writes and starts nothing, and goin
   assert.match(SKILL, /Going on is never the yes\./);
 });
 
-test("a picture is drawn only where relationships carry the decision, as those relationships around one real example, and their correction to it stands and is never a yes", () => {
+test("a picture is today beside the proposal around one real example, and their correction to it stands and is never a yes", () => {
   const picture = reference("picture.md");
 
   assert.match(sectionOf("3. Clarify what is theirs, in grouped rounds"), /The picture is redrawn as the discussion moves, and their corrections to it are kept: `references\/picture\.md`\./);
   const firstStop = sectionOf("2. What you found, on the board");
-  assert.match(firstStop, /^2\. \*\*The picture, where relationships carry the decision\.\*\* Draw one only when the decision turns on how parts relate: who owns which data, what passes between which parts and when, where two changes can conflict, what happens when a step fails, a boundary that moves\. A choice of rule, wording or layout gets none: its choices are shown by their own previews\. A person who asks for a picture gets one; one who said text or code only gets none\./m);
-  for (const line of [/^   ### Canvas$/m, /^   - Parts: /m, /^   - Relations: .*a -> b: what/m, /^   - Conflict: /m, /^   - Failure: /m, /^   - Example: /m, /^   - Evidence: /m, /^   - Unknown: /m, /^   - Rollback: /m]) {
+  assert.match(firstStop, /^2\. \*\*The picture, by default and unasked\.\*\* A plan with a question for the person starts with one\. Only a change in one place with nothing to choose, or a person who said text or code only, goes without\./m);
+  for (const line of [/^   ### Canvas$/m, /^   - Current: /m, /^   - Proposed: /m, /^   - Provisional: one way it could go, nothing is chosen yet\.$/m, /^   - Evidence: /m, /^   - Unknown: /m]) {
     assert.match(firstStop, line);
   }
-  for (const line of [/^   - Current: /m, /^   - Proposed: /m, /^   - Provisional: /m]) {
-    assert.doesNotMatch(firstStop, line);
-  }
-  assert.doesNotMatch(SKILL, /today beside|provisional way forward|by default and unasked/);
-  assert.match(firstStop, /on Claude's editable whiteboard where the session has the template tools and the board store's write tool and nobody kept pictures local, after one line the first time; otherwise write the page/);
+  assert.match(firstStop, /editable Whiteboards template[\s\S]*Otherwise write the page/);
   assert.match(firstStop, /It is there to be discussed and redrawn with them before any approach is chosen\./);
-  assert.match(picture, /A picture is drawn where relationships carry the decision: who owns which data, what passes between which parts and when, where two changes can conflict, what happens when a step fails, a boundary that moves\./);
-  assert.match(picture, /A choice of rule, wording or layout gets none: its choices are shown by their own previews\./);
-  assert.match(picture, /never the compulsory pair of before and after strips/);
-  assert.match(picture, /A plan written earlier with `Current` and `Proposed` lanes still reads, and its page still draws the two lanes; a new plan does not write them\./);
-  assert.doesNotMatch(picture, /today's path|provisional/i);
+  assert.match(picture, /A substantive discussion starts with the picture, by default: a feature or a problem whose change runs through more than one place, moves a boundary, or has more than one way to go\./);
   assert.match(picture, /It is there to be discussed and redrawn together before any approach is chosen; tickets, checks and the question to build come only after that\./);
   assert.match(picture, /A sketch of theirs is a contribution to the design, never approval of it\./);
-  assert.match(picture, /Nobody has to opt in or type a command/);
+  assert.match(picture, /Nobody has to opt in or type a command\./);
   assert.match(picture, /Never as decoration: a change in one place with nothing to choose gets none and stays fast, and someone who said they want text or code only gets that\./);
-  for (const line of [/^### Canvas$/m, /^- Parts: /m, /^- Relations: /m, /^- Conflict: /m, /^- Failure: /m, /^- Example: /m, /^- Evidence: /m, /^- Data: /m, /^- Permissions: /m, /^- Tradeoff: /m, /^- Unknown: /m, /^- Rollback: /m]) {
+  for (const line of [/^### Canvas$/m, /^- Current: /m, /^- Proposed: /m, /^- Provisional: /m, /^- Example: /m, /^- Evidence: /m, /^- Data: /m, /^- Permissions: /m, /^- Tradeoff: /m, /^- Unknown: /m, /^- Rollback: /m]) {
     assert.match(picture, line);
   }
   assert.match(picture, /when they say one level higher, or no function names, redraw it there/);
   assert.match(picture, /link the drawing at the first stop/);
   assert.match(picture, /a plan with no story yet gets its story first/);
   assert.match(picture, /Never upload that local page/);
-  assert.match(picture, /\*\*Claude's editable whiteboard, by default\.\*\* Where the session has the template tools and the board store's write tool, the project has not switched hosted pictures off \(`hostedPictures: false`/);
-  assert.match(picture, /evidence and the reproduction, then the picture, then its assumptions challenged and agreed on it, and only then a design, tickets or edits/);
-  assert.match(picture, /never decides where the picture goes: a choice of pane or chat for that is no opt-out/);
-  assert.match(picture, /The line only informs: it asks nothing and permits nothing/);
-  assert.match(picture, /counts it as seen once a turn of the person's own follows the message that carried it; until then the next plan carries it again/);
-  assert.match(picture, /a hosted Claude whiteboard kept with their Claude account, Sidequest never shares it/);
-  assert.match(picture, /Never call a hosted board private\./);
-  assert.match(picture, /reopens the board its `Whiteboard:` line names: never a new one/);
-  assert.match(reference("where-plans-show.md"), /`drawPicturesOn` \(`whiteboard` or `page`\), and this one never decides it/);
+  assert.match(picture, /project permits hosted content, prefer the editable Whiteboards template/);
   assert.match(picture, /Read the board again before redrawing/);
-  assert.match(picture, /Someone who would sooner read code gets the same picture as code/);
+  assert.match(picture, /Someone who would sooner read code gets the same comparison as code/);
   assert.match(picture, /a changed box or boundary is a redesign, never a relabel/);
   assert.match(picture, /Look into the code before answering: what their change moves, in which files and lines, and what now has to exist that did not\./);
   assert.match(picture, /Say which earlier decisions still hold and which their change reopens, by name\. A reopened one goes back into `questions`; one that holds is left alone and never asked again\./);
@@ -234,7 +219,7 @@ test("the playback keeps its one yes and stays the last stop before anything is 
   assert.match(playback, /`awaitsYes: true`/);
   assert.match(playback, /typed at the playback it is not the yes: it hands over the design, never the go-ahead/);
   assert.match(sectionOf("8. Play back, then publish"), /a reply that corrects the plan, or "you decide" is not it/);
-  assert.match(playback, /These are not it: words that took a round's recommended answers, a correction to the picture, and a reply that corrects the plan/);
+  assert.match(playback, /These are not it: a yes that took a round's recommended answers, a correction to the picture, and a reply that corrects the plan/);
   assert.match(reference("rounds.md"), /An answer settles the questions and nothing else, however eager it reads \("ok go on"\): nothing is filed or started on it/);
 });
 
@@ -269,7 +254,7 @@ test("work of more than one part with a choice left, or asked for loosely, reach
   assert.ok(choiceAt > 0 && choiceAt < frontDoor.indexOf("**Small and exact.**") && choiceAt < frontDoor.indexOf("**More than one part, spelled out whole**"));
   assert.match(frontDoor, /In work with more than one part, count the choices a reviewer would argue about and the behaviours that change for other people/);
   assert.match(frontDoor, /One is enough, also when the direction is set; so is a loose ask \("whatever is missing", "anything else"\)\. Load `sidequest:plan`/);
-  assert.match(frontDoor, /\*\*Small and exact\.\*\* One place and a clear outcome\. Ask first only the choices that are theirs by the rule below, one coherent topic at a time/);
+  assert.match(frontDoor, /\*\*Small and exact\.\*\* One place and a clear outcome\. Ask first, in one message, only the choices that are theirs/);
   assert.match(frontDoor, /A go-ahead settles the question it answered; words that add scope are new scope, never a yes to build\./);
   assert.match(frontDoor, /^Unsure between two paths: take the lighter, say why\.$/m);
   assert.match(frontDoor, /^The lighter path is never the edit when a choice is still theirs: between building and asking, ask\.$/m);
@@ -289,64 +274,4 @@ test("asked to plan it, talk it through or be asked first, the front door loads 
   const frontDoor = readFileSync(path.join(SKILL_FOLDER, "..", "sidequest", "SKILL.md"), "utf8");
 
   assert.match(frontDoor, /^- \*\*They ask to plan it, talk it through or be asked first\*\*, whatever the size: load `sidequest:plan`\.$/m);
-});
-
-// Seen on 2026-12-18: questions went out as batches, a yes took a whole batch, "you decide" took questions the person
-// had not seen, and meaningful choices were taken without asking.
-test("a round is one coherent topic, an answer is worked through again, and a vague yes never settles a group", () => {
-  const rounds = reference("rounds.md");
-  const frontDoor = readFileSync(path.join(SKILL_FOLDER, "..", "sidequest", "SKILL.md"), "utf8");
-
-  for (const text of [SKILL, rounds, frontDoor]) {
-    assert.match(text, /one coherent topic/);
-  }
-  assert.match(rounds, /share context and can each be answered without the others/);
-  assert.match(rounds, /Sharing a file or a department alone does not make questions one topic\./);
-  assert.match(rounds, /When one answer could invalidate or materially change another question, ask the upstream one first, alone\./);
-  assert.match(rounds, /the assumption it rests on, the evidence for it .*, what each answer leads to, your recommended answer and a plain invitation to challenge it in their own words/);
-  assert.match(rounds, /drop what it made pointless and say it was dropped, rewrite what it changed, keep what it left unanswered open/);
-  assert.match(rounds, /Adding questions after an answer is not a failure/);
-  assert.match(rounds, /reopen only that decision: show what was decided, the new evidence, what it affects and the next step/);
-  assert.match(rounds, /It ends when you both can explain the same intended behaviour, constraints, trade-offs and verification case, or when a specific missing fact prevents that: name it\./);
-  assert.match(rounds, /A yes covers one question when exactly one is shown\. On a group a bare or vague yes .*settles nothing/);
-  assert.match(rounds, /"take the recommended answers for this round"/);
-  assert.match(rounds, /"You decide" covers what is shown and named/);
-  assert.match(rounds, /Nothing ever settles a question they have not seen/);
-  assert.doesNotMatch(rounds, /A round is every question whose prerequisites are answered|or yes for every recommended answer of the round|"You decide" ends the questions at once/);
-  assert.match(sectionOf("3. Clarify what is theirs, in grouped rounds"), /drop what it made pointless, rewrite what it changed/);
-  assert.match(frontDoor, /On a group of questions a bare yes settles none of them/);
-});
-
-test("what is theirs is wider than what cannot be undone, and skipping a real decision needs their scoped words", () => {
-  const rounds = reference("rounds.md");
-  const frontDoor = readFileSync(path.join(SKILL_FOLDER, "..", "sidequest", "SKILL.md"), "utf8");
-
-  for (const text of [rounds, frontDoor]) {
-    assert.match(text, /product direction, an architectural boundary, which place is the source of truth, a convention with competing precedents in the code, a risky trade-off/);
-    assert.match(text, /even when it could be undone/);
-    assert.match(text, /explicit, scoped words/);
-  }
-  assert.match(rounds, /Only what the code or the request leaves no other answer for, .*and trivial choices \(a private name, where a helper lives\), are taken/);
-  assert.match(frontDoor, /^Yes, yes, no: build it and verify it within what was asked, with no planning talk\./m);
-});
-
-test("the question picks the picture: one flow of a journey as it runs, then on the board only what the question warrants, each thing labelled", () => {
-  const picture = reference("picture.md");
-  const firstStop = sectionOf("2. What you found, on the board");
-
-  for (const text of [picture, firstStop]) {
-    assert.match(text, /The question picks the representation/);
-    assert.match(text, /one simple annotated flow of that case as it runs today/);
-    assert.match(text, /context diagram/);
-    assert.match(text, /a sequence for ordering and retries/);
-    assert.match(text, /a state machine for which transitions are allowed/);
-    assert.match(text, /a counterexample/);
-    assert.match(text, /a preview/);
-    assert.match(text, /known, proposed or unresolved/);
-    assert.match(text, /- Journey: /);
-  }
-  assert.match(picture, /https:\/\/c4model\.com\/diagrams\/notation/);
-  assert.match(picture, /https:\/\/docs\.arc42\.org\/section-6\//);
-  assert.match(picture, /never the compulsory pair of before and after strips/);
-  assert.doesNotMatch(picture, /never a strip of before and after steps/);
 });

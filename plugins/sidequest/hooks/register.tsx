@@ -39,7 +39,7 @@ import type { OwnWorktree } from './linked-worktree-root'
 import { withoutGitFor } from './repository-folders'
 import { asksTheHostForAWorktree, finishTicket, startTicket } from './run-tools'
 import type { StartFacts } from './run-tools'
-import { createdThisSession, currentTurnWords, noteQuestionsShown, noteSessionStart, noteStoriesAsking, noteWhiteboardNoticeCarried, personTurnFollowedWhiteboardNotice, rememberCreatedTickets, tellPersonOfUnaskedStarts } from './register-whose-words'
+import { createdThisSession, currentTurnWords, noteSessionStart, rememberCreatedTickets, tellPersonOfUnaskedStarts } from './register-whose-words'
 import { boardIdsOf, EARLIER_BOARD_IDS } from './board-ids'
 import {
   briefPathOf,
@@ -72,7 +72,7 @@ import { askedIn } from './views/finished-agents'
 import { registerViews, showTickets, startBoardViews } from './views/register-views'
 import { startLeftoverSweep } from './register-worktrees'
 import { cleanUpFinishedWorkingFiles } from './finished-work-cleanup'
-import { canDrawPaneOn, canPublishWith, chosenPlaceFor, hasArtifactTemplates, isPlanPlace, opensPlanInPane, picturePlacePublished, placeInForce, presentationToolOf, sessionCanOf } from './where-plans-show'
+import { canDrawPaneOn, canPublishWith, chosenPlaceFor, hasArtifactTemplates, isPlanPlace, opensPlanInPane, placeInForce, sessionCanOf } from './where-plans-show'
 import type { PlanPlace } from './where-plans-show'
 
 // The host only follows a state name declared in the file that uses it, so each file names its own. The shape tags
@@ -82,8 +82,6 @@ const liveAgents = atom({ plugin: 'sidequest', key: 'agents' } as const, {}, { s
 const permissionWaits = atom({ plugin: 'sidequest', key: 'permissionWaits' } as const, {})
 // Published for any plugin that shows a plan, so the person's answer is followed without asking again.
 const plansShownIn = atom({ plugin: 'sidequest', key: 'showPlansIn' } as const, null)
-// Where a plan's picture is drawn, published apart from where plans are read.
-const picturesDrawnOn = atom({ plugin: 'sidequest', key: 'drawPicturesOn' } as const, null)
 
 // Quartermaster publishes where the person wants its rounds shown. Missing, or none of the four places, reads as absent.
 const placeQuartermasterPublished = async ($: EngineInterface): Promise<PlanPlace | undefined> => {
@@ -92,24 +90,18 @@ const placeQuartermasterPublished = async ($: EngineInterface): Promise<PlanPlac
   return isPlanPlace(published) ? published : undefined
 }
 
-// Another plugin publishes the name of its tool that takes a plan's drawn decisions. Missing, malformed or a failed read
-// reads as not published.
-const presentationToolPublished = async ($: EngineInterface): Promise<string | undefined> =>
-  presentationToolOf((await $.state.get({ plugin: 'companion', key: 'presentationTool' } as const).catch(() => undefined))?.value)
-
-type WhatTheSessionCan = Pick<BoardFiles, 'canDrawPane' | 'canPublish' | 'hasArtifactTemplates' | 'placeFollowed' | 'presentationTool'>
+type WhatTheSessionCan = Pick<BoardFiles, 'canDrawPane' | 'canPublish' | 'hasArtifactTemplates' | 'placeFollowed'>
 
 // Read once per call from the session, no process: whether a pane can draw, and whether the host's publishing tool is
 // there. Unknown reads as able, which is how the board behaved before either was asked.
 async function whatTheSessionCan($: EngineInterface): Promise<WhatTheSessionCan> {
-  const [canDrawPane, tools, placeFollowed, presentationTool] = await Promise.all([
+  const [canDrawPane, tools, placeFollowed] = await Promise.all([
     $.session.surfaces().then(canDrawPaneOn, () => true),
     $.tool.list().then(list => list.map(tool => tool.name), () => undefined),
     placeQuartermasterPublished($),
-    presentationToolPublished($),
   ])
 
-  return { canDrawPane, canPublish: tools === undefined || canPublishWith(tools), hasArtifactTemplates: hasArtifactTemplates(tools ?? []), placeFollowed, presentationTool }
+  return { canDrawPane, canPublish: tools === undefined || canPublishWith(tools), hasArtifactTemplates: hasArtifactTemplates(tools ?? []), placeFollowed }
 }
 
 const withWhatTheSessionCan = (files: BoardFiles, can: WhatTheSessionCan): BoardFiles => ({ ...files, ...can })
@@ -118,8 +110,6 @@ const withWhatTheSessionCan = (files: BoardFiles, can: WhatTheSessionCan): Board
 async function publishWherePlansShow($: EngineInterface, files: BoardFiles): Promise<void> {
   const own = files.config.settings.showPlansIn ?? null
   if ((await read($, plansShownIn)) !== own) await update($, plansShownIn, () => own)
-  const pictures = picturePlacePublished(files.config.settings)
-  if ((await read($, picturesDrawnOn)) !== pictures) await update($, picturesDrawnOn, () => pictures)
 }
 
 const ownToolFailed = (cause: string): ToolCallResult => ({ deny: boardToolRefusal(cause) })
@@ -142,13 +132,10 @@ const stampNow = async ($: EngineInterface): Promise<string> => minuteStamp(awai
 const toolResultOf = (answer: ToolAnswer): ToolCallResult =>
   'text' in answer ? { result: answer.text } : { deny: answer.refusal }
 
-const sessionTurn = (boardRoot: string, files: BoardFiles): SessionTurn => ({
+const sessionTurn = (): SessionTurn => ({
   words: currentTurnWords(),
   ticketsThisSessionCreated: createdThisSession(),
   ticketsThisSessionTouched: ticketsTouchedThisSession(),
-  storiesAskingThisTurn: noteStoriesAsking(files.stories),
-  questionsShownThisTurn: noteQuestionsShown(files.stories),
-  ...(personTurnFollowedWhiteboardNotice(boardRoot) ? { whiteboardNoticeSeen: true } : {}),
 })
 
 type RecordedOutcome = TicketToolResult & { startedUnasked: string[] }
@@ -204,11 +191,6 @@ const viewToShow = (decision: RecordedOutcome, saved: SavedChange, chosen: PlanP
   return storyToShow(decision, saved, chosen) ?? (ticket === undefined ? undefined : { ticket })
 }
 
-// Only a story that reached the disk carried the line about the hosted whiteboard to the person.
-const noteWhiteboardNoticeOf = (decision: RecordedOutcome, saved: SavedChange, location: BoardLocation): void => {
-  if (storyThatReachedDisk(decision.storyWithWhiteboardNotice, saved) !== undefined) noteWhiteboardNoticeCarried(location.root)
-}
-
 // Only a create says where it went, and only when the session left the project the board is in. A shell cd moves the
 // working folder and /cd or a host's directory change moves the root, so either one counts.
 async function otherBoardWords($: EngineInterface, location: BoardLocation, decision: RecordedOutcome): Promise<string[]> {
@@ -232,7 +214,6 @@ const answerAfterWrite = async ($: EngineInterface, location: BoardLocation, wri
   await discussStories($, saved.stories).catch(() => undefined)
   handOnViewToShow(viewToShow(decision, saved, placeInForce(chosenPlaceFor(files), sessionCanOf(files))))
   handOnPathToPlace(storyThatReachedDisk(decision.storyGivenAPath, saved))
-  noteWhiteboardNoticeOf(decision, saved, location)
   const removals = await removeSafeLeftovers($, decision.leftovers ?? [])
   const briefWords = await keepBriefFile($, location, decision.briefFile)
   const worktreeWords = [...(await worktreeFolderWords($, location, decision)), ...sayOnce(MADE_WORKTREE_NOTICE, decision.madeWorktreeNotice)]
@@ -563,7 +544,7 @@ export const registerCore = (on: On): void => {
       async (files, stamp, location) => {
         const prefixFacts = await readPrefixFacts($, location, files).catch(() => undefined)
 
-        return applyTicketOperations(e, files, stamp, sessionTurn(location.root, files), conflictPairsSaid(), prefixFacts)
+        return applyTicketOperations(e, files, stamp, sessionTurn(), conflictPairsSaid(), prefixFacts)
       },
       await whatTheSessionCan($),
     ),

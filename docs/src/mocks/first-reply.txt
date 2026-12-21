@@ -5,6 +5,4 @@
   retry inside uploadPhoto(), so every caller gets it.
 
 The analysis and 3 decisions are on the board (/board opens it).
-Pick there and Send, or answer each in the chat. A bare yes settles
-none of them: to take all three recommended answers, say "yes to
-all" or "take the recommended answers for this round".
+Pick there and Send, or type yes to take the recommended answers.

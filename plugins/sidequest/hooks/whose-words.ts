@@ -2,9 +2,8 @@ import type { BoardChange } from './store'
 import { appendLogLine, oneLine } from './tickets'
 import type { Ticket } from './tickets'
 
-// `sentByTheBoard` marks a message the board submitted for the person, so only that one is read as the board's picks.
 export type TurnWords =
-  | { source: 'person'; words: string; sentByTheBoard?: true }
+  | { source: 'person'; words: string }
   | { source: 'another session'; words: string }
   | { source: 'nobody typed' }
   | { source: 'other'; what: string; words: string }
@@ -24,13 +23,9 @@ const OTHER_TURNS: Record<string, string> = {
 
 const WORDS_KEPT = 200
 
-const isSentForThePerson = (origin: PromptOriginSeen): boolean => origin.kind === 'plugin' && origin.asUser === true
-
 // The board's own presses submit as the person (asUser), so a press on the pane is their word too.
-const isPersonsPrompt = (origin: PromptOriginSeen): boolean => PERSON_ORIGINS.has(origin.kind) || isSentForThePerson(origin)
-
-const personsTurn = (prompt: PromptSeen): TurnWords =>
-  isSentForThePerson(prompt.origin) ? { source: 'person', words: prompt.text, sentByTheBoard: true } : { source: 'person', words: prompt.text }
+const isPersonsPrompt = (origin: PromptOriginSeen): boolean =>
+  PERSON_ORIGINS.has(origin.kind) || (origin.kind === 'plugin' && origin.asUser === true)
 
 const otherTurn = (prompt: PromptSeen): TurnWords => ({
   source: 'other',
@@ -48,7 +43,7 @@ const turnOfItsOwn = (prompt: PromptSeen, isInteractive: boolean): TurnWords => 
 // Undefined means the prompt changes nothing: a notification or a message folded into a turn already running. The
 // person typing over a running turn is still the person.
 export const turnWordsOf = (prompt: PromptSeen, isInteractive: boolean): TurnWords | undefined => {
-  if (isPersonsPrompt(prompt.origin)) return personsTurn(prompt)
+  if (isPersonsPrompt(prompt.origin)) return { source: 'person', words: prompt.text }
 
   return prompt.turnId === undefined ? turnOfItsOwn(prompt, isInteractive) : undefined
 }

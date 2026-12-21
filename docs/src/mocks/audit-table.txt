@@ -13,4 +13,6 @@ WARNING old.md: "globs" is not a key Claude Code reads in a rule, so it is ignor
 WARNING old.md: "priority" is not a key Claude Code reads in a rule, so it is ignored
   fix: Rules have no priority. Delete the key.
 
-Always loaded: 2 rules, 104 bytes. 0 errors, 3 warnings.
+Skipped 4 codebase map files (codebase-map.md and map/): this is the codebase map, checked by the map's own status check; the index's 262 bytes are in the always-loaded total.
+
+Always loaded: 3 rules, 366 bytes. 0 errors, 3 warnings.

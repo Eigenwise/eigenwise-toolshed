@@ -21,7 +21,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Toolshed',
-      description: 'Four Claude Code plugins that make a project easier to work in, with you deciding every change.',
+      description: 'Five Claude Code plugins that make a project easier to work in, with you deciding every change.',
       logo: { src: './src/assets/toolshed-mark.svg', alt: '' },
       favicon: '/favicon.svg',
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
@@ -31,7 +31,7 @@ export default defineConfig({
         starlightLlmsTxt({
           projectName: 'Toolshed',
           description:
-            'Toolshed is a marketplace of four Claude Code plugins: Sidequest (a work board in plain files, with model routing), Quartermaster (workspace setup and a one-change-at-a-time improvement loop), Live Rules and Observability (a local record of what each turn cost). Every plugin works alone. State lives in plain files in the project.',
+            'Toolshed is a marketplace of five Claude Code plugins: Sidequest (a work board in plain files, with model routing), Quartermaster (workspace setup and a one-change-at-a-time improvement loop), Codebase Mapper, Live Rules and Observability (a local record of what each turn cost). Every plugin works alone. State lives in plain files in the project.',
           details: [
             '## For agents reading this file',
             '',
@@ -70,7 +70,7 @@ export default defineConfig({
                 { label: 'Where it stops', link: '/why/quartermaster/boundaries/' },
               ],
             },
-            { label: 'Keep an existing map', link: '/why/codebase-mapper/' },
+            { label: 'Codebase Mapper', link: '/why/codebase-mapper/' },
             { label: 'Live Rules', link: '/why/live-rules/' },
             { label: 'Observability', link: '/why/observability/' },
           ],

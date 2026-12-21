@@ -25,21 +25,21 @@ It needs Claude Code 2.1.333 or newer.
 The loading behavior was checked on Claude Code 2.1.325 and 2.1.339. The shell-read and compaction checks ran on 2.1.333 and 2.1.340. Claude Code documents the loading under [path-specific rules](https://code.claude.com/docs/en/memory#path-specific-rules).
 
 - A file in `.claude/rules/` with no `paths` key loads at session start and again after a compaction. The host does all of that itself.
-- A `paths` key makes a rule conditional. Claude Code loads it on a matching file access, including `cat src/order.ts`. After compaction the host sometimes restores it. Live Rules can bring back older path rules before the next matching read. A rule the host restores can appear twice.
+- A `paths` key makes a rule conditional. Claude Code loads it on a matching file access, including `cat src/order.ts`. After compaction the host sometimes restores it. Live Rules makes restoration certain for the rules it recorded.
 - The value is a list, or one comma separated string, and braces expand (`src/**/*.{ts,tsx}`).
 - Matching uses gitignore rules, relative to the folder that holds `.claude`, in any case. A pattern with no slash matches at any depth, a leading `/` anchors it, and a directory name covers everything under it. `*` and `**` match names that start with a dot: `*.yml` loads for `.github/ci.yml`. A trailing `/` means a folder, `#` starts a comment, and `!` takes a match back, the last matching pattern in the list winning.
 - A trailing `/**` is dropped. An empty list, or a list of only `**`, means always loaded.
-- Live Rules can match a word in a prompt. Claude Code 2.1.340 can pick up an edit to a loaded rule on the next prompt without this plugin.
+- Nothing in the host reacts to a word in a prompt, and an edit to a rule it already loaded is not loaded again.
 - Plugins cannot ship rules. A rule is a project file: commit it, and it works for a teammate without this plugin.
 
 ## What the hook adds
 
 The in-process module handles `tool.call`, `prompt.attachment`, `prompt.submit`, `session.compact`, `session.load` and `session.end`. It records the scoped rule Claude Code attached. If another plugin rewrites or removes a shell-read attachment, Live Rules leaves that attachment to it. Printing a path with `echo` records nothing. Every hook passes the event through on failure.
 
-- **After compaction.** Each recorded path or prompt rule goes back in one block with its current text at the next prompt or tool result, whichever comes first. It does not wait for a matching file. The block omits a scoped rule Claude Code reattached after compaction completed, or one covered by a successful first `Read`, `Edit`, `Write` or `NotebookEdit`. Restoration can overlap. In one controlled run with eight scoped rules on Claude Code 2.1.340, five appeared twice even before another read. Unreadable rules get another try. Deleted rules drop out.
+- **After compaction.** Each recorded path or prompt rule goes back in one block with its current text at the next prompt or tool result, whichever comes first. It does not wait for a matching file. The block omits a scoped rule Claude Code reattached after compaction completed, or one covered by a successful first `Read`, `Edit`, `Write` or `NotebookEdit`. A first shell read can carry both copies. Unreadable rules get another try. Deleted rules drop out.
 - **A prompt rule.** When a prompt has one of the rule's words, the rule rides along with the prompt. Once per compaction: a second matching prompt adds nothing.
 - **An edited rule.** When a file is touched whose path rule changed since it was loaded, the new text comes with the tool result, once.
-- **The first touch of a matching file adds nothing**: the host loads the rule then. Claude Code handles always-loaded rules and existing map cards.
+- **The first touch of a matching file adds nothing**: the host loads the rule then. Always-loaded rules and the codebase map are left to the host and the map's plugin.
 
 The main conversation and each subagent keep separate records. A rewind or branch clears the current view. A resume, `/clear` or plugin reload clears the records. Rule paths use the project's root even after a shell `cd`. The plugin lists the rule folders at each prompt and native rule attachment, and rereads only new or changed files. A tool call refreshes the list when rules are owed or Claude Code wrote a rule file. A failed call counts as no touch. While nothing is owed and no prompt rule matches, Claude reads nothing extra.
 
@@ -86,7 +86,7 @@ Dependency-free Node. The defaults are `.claude/rules` and the project two level
 | `no-prompt-entry` | A prompt rule with no usable `prompt` entry (none, empty, or only expressions that do not compile), so no prompt ever brings it in. |
 | `unclear-name` | A rule file whose name says nothing about the rule: only digits and separators, or a placeholder word (`rule`, `note`, `untitled`, `new`, `misc`, `todo`, `temp`, `tmp`, `draft`, `test`) with at most digits after it (`001.md`, `01_.md`, `rule2.md`, `notes.md`). |
 
-The audit checks `codebase-map.md` and `map/` alongside the other native rules. It checks paths and sizes, not the accuracy of the advice.
+The codebase map (`codebase-map.md` and `map/`) is skipped, with one line saying so: it has its own check. Files under `guides/` are audited.
 
 It also reports the total always-loaded bytes, what every session pays; prompt rules are not in it. Glob matching is skipped for the rules folder in your home directory.
 

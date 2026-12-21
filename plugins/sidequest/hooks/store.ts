@@ -54,8 +54,6 @@ export type BoardFiles = {
   // Whether this session has the host's tool that publishes a page, read the same way.
   canPublish?: boolean
   hasArtifactTemplates?: boolean
-  // The name of another plugin's tool that takes a plan's drawn decisions, read from its published state.
-  presentationTool?: string
   // The place Quartermaster published for its rounds, followed only while the board has no answer of its own.
   placeFollowed?: PlanPlace
 }
@@ -424,23 +422,9 @@ const worktreesPart = (parsed: Record<string, unknown>, config: BoardConfig): { 
   return { settings: { ...(isRecord(settings) ? settings : {}), worktrees: config.settings.worktrees } }
 }
 
-// The mark that the line about the hosted whiteboard was handed on is only ever added, beside whatever settings are there.
-const whiteboardNoticePart = (parsed: Record<string, unknown>, config: BoardConfig): { settings?: Record<string, unknown> } => {
-  const settings = parsed.settings ?? {}
-  if (config.settings.whiteboardNoticeShown !== true || !isRecord(settings)) return {}
-
-  return { settings: { ...settings, whiteboardNoticeShown: true } }
-}
-
-const settingsPart = (parsed: Record<string, unknown>, config: BoardConfig): { settings?: Record<string, unknown> } => {
-  const withWorktrees = { ...parsed, ...worktreesPart(parsed, config) }
-
-  return { ...worktreesPart(parsed, config), ...whiteboardNoticePart(withWorktrees, config) }
-}
-
-// Only the prefix, the counters, an unwritten worktrees answer and the whiteboard line's mark change, so a hand-edited
-// board.json keeps every key and value this version does not know, and a board from before prefixes is never given one.
-// A counter another session moved on is never taken back.
+// Only the prefix, the counters and an unwritten worktrees answer change, so a hand-edited board.json keeps every key and
+// value this version does not know, and a board from before prefixes is never given one. A counter another session moved
+// on is never taken back.
 const boardJsonAfter = (existing: string | undefined, config: BoardConfig): Record<string, unknown> | undefined => {
   if (isBlank(existing)) return config
   const parsed = parseJson(existing ?? '')
@@ -449,7 +433,7 @@ const boardJsonAfter = (existing: string | undefined, config: BoardConfig): Reco
     ? {
         ...parsed,
         ...prefixPart(config),
-        ...settingsPart(parsed, config),
+        ...worktreesPart(parsed, config),
         nextTicket: Math.max(counterIn(parsed.nextTicket), config.nextTicket),
         nextStory: Math.max(counterIn(parsed.nextStory), config.nextStory),
       }

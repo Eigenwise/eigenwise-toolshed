@@ -26,7 +26,7 @@ So the line is fixed.
 | Running work, agents and the board, the list of work | [Sidequest](/why/sidequest/) | Setup and execution fail in different ways. Keep them apart. |
 | Rules that apply while you work | [Live Rules](/why/live-rules/) and Claude Code itself | A rule is a plain file Claude Code loads. Nothing needs to enforce it. |
 | Checking a change against the project's guidelines | [Sidequest's review](/guides/quality/) | Quartermaster can write guidelines down. Holding work to them is part of running work. |
-| Knowing the layout of the code | [Native path rules](/why/codebase-mapper/) | The map is project knowledge. It should work with Quartermaster gone. |
+| Knowing the layout of the code | [Codebase Mapper](/why/codebase-mapper/) | The map is project knowledge. It should work with Quartermaster gone. |
 | Usage and cost records | [Observability](/why/observability/) | A record of what each turn cost is its own job, and it works with Quartermaster absent. |
 
 Quartermaster can install and configure any of these. It can read their results. It never does their job for them.

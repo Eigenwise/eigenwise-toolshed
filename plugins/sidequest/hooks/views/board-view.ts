@@ -592,23 +592,16 @@ const yesWaits = (story: Story): boolean => story.awaitsYes === true && story.pl
 
 const hasAnswersWithSession = (story: Story): boolean => story.decisionPicksSent !== undefined || story.playbackAnswerSent !== undefined
 
-// Seen in a review: with a question open at a playback the pane offered the yes, and its press opened a view that draws
-// none. A question the person sent an answer on is still open until the session records it, so the count cannot tell.
-const yesWaitsOnDecisions = (story: Story): boolean => yesWaits(story) && story.questions.length > 0
-
 const storyToRead = (story: Story): StoryToRead => ({
   id: story.id,
   title: story.title,
   openQuestions: decisionsWaiting(story),
   ...(yesWaits(story) ? { awaitsYes: true } : {}),
-  ...(yesWaitsOnDecisions(story) ? { yesWaitsOnDecisions: true } : {}),
   ...(hasAnswersWithSession(story) ? { answersWithSession: true } : {}),
 })
 
-export const isYesTheirsToGive = (story: StoryToRead): boolean => story.awaitsYes === true && story.yesWaitsOnDecisions !== true
-
-// Open decisions the person has not sent, or the yes on the proposed tickets once no decision is open.
-export const isStoryWaitingOnThePerson = (story: StoryToRead): boolean => story.openQuestions > 0 || isYesTheirsToGive(story)
+// Open decisions, or the yes on the proposed tickets, that the person has not sent.
+export const isStoryWaitingOnThePerson = (story: StoryToRead): boolean => story.openQuestions > 0 || story.awaitsYes === true
 
 export const storiesToRead = (stories: readonly Story[], tickets: readonly Ticket[], now: number): StoryToRead[] =>
   stories.filter(story => hasSomethingToRead(story) && isBeingWorkedOn(story, tickets, now)).map(storyToRead)

@@ -3,6 +3,7 @@ export function formatAuditTable(report) {
   if (report.rules.length === 0) lines.push("No rule files found.");
   else lines.push(...formatRuleRows(report.rules), "", ...formatFindings(report.rules));
   if (report.promptRules.length > 0) lines.push("", `Prompt rules in ${report.promptRulesDirectory}`, "", ...formatRuleRows(report.promptRules), "", ...formatFindings(report.promptRules));
+  if (report.skippedCodebaseMapFiles > 0) lines.push("", formatSkippedCodebaseMap(report));
   lines.push("", formatTotals(report));
   return lines.join("\n");
 }
@@ -28,4 +29,9 @@ function formatTotals(report) {
     `Always loaded: ${report.alwaysLoadedRuleCount} rules, ${report.alwaysLoadedBytes} bytes. ` +
     `${report.errorCount} errors, ${report.warningCount} warnings.${globNote}`
   );
+}
+
+function formatSkippedCodebaseMap(report) {
+  const indexNote = report.codebaseMapIndexBytes > 0 ? `; the index's ${report.codebaseMapIndexBytes} bytes are in the always-loaded total` : "";
+  return `Skipped ${report.skippedCodebaseMapFiles} codebase map files (codebase-map.md and map/): this is the codebase map, checked by the map's own status check${indexNote}.`;
 }

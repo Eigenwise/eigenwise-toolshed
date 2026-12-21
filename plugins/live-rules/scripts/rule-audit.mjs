@@ -10,8 +10,9 @@ import { listMarkdownFiles, readRuleFile } from "./rule-files.mjs";
 export const ALWAYS_LOADED_BUDGET_BYTES = 1500;
 export const SCOPED_BUDGET_BYTES = 2048;
 
-// Keep the index size in the machine-readable report for existing callers.
+// Another plugin owns these files and checks them against its own limits, which differ from the ones for rules.
 export const CODEBASE_MAP_INDEX_FILE = "codebase-map.md";
+export const CODEBASE_MAP_CARDS_FOLDER = "map/";
 
 // Seen: 25 rule files named 001.md to 019.md in two real projects, written that way by an earlier converter.
 const NAME_THAT_SAYS_NOTHING = /^(?:[\d\s._-]*\d[\d\s._-]*|(?:rules?|notes?|untitled|new|misc|todo|temp|tmp|draft|test)[\d\s._-]*)$/i;
@@ -38,14 +39,20 @@ export function promptRulesDirectoryBeside(rulesDirectory) {
 }
 
 export function auditRulesDirectory({ rulesDirectory, projectRoot, onlyFile, promptRulesDirectory = promptRulesDirectoryBeside(rulesDirectory) }) {
-  const loaded = listMarkdownFiles(rulesDirectory).map((filePath) => loadRule(rulesDirectory, filePath));
-  const codebaseMapIndexBytes = loaded.find((rule) => rule.file === CODEBASE_MAP_INDEX_FILE && rule.patterns === null)?.bodyBytes ?? 0;
+  const everyRule = listMarkdownFiles(rulesDirectory).map((filePath) => loadRule(rulesDirectory, filePath));
+  const loaded = everyRule.filter((rule) => !isCodebaseMapFile(rule.file));
+  const skippedCodebaseMapFiles = everyRule.length - loaded.length;
+  const codebaseMapIndexBytes = everyRule.find((rule) => rule.file === CODEBASE_MAP_INDEX_FILE && rule.patterns === null)?.bodyBytes ?? 0;
   const projectFiles = listFilesWhenNeeded(loaded, projectRoot);
   const duplicateFindings = findDuplicateFindings(loaded);
   const rules = loaded.map((rule) => auditRule(rule, projectFiles, duplicateFindings.get(rule.file) ?? []));
   const promptRules = listMarkdownFiles(promptRulesDirectory).map((filePath) => auditPromptRule(loadRule(promptRulesDirectory, filePath)));
   const locations = { rulesDirectory, promptRulesDirectory, projectRoot, onlyFile };
-  return buildReport({ locations, rules, promptRules, globCheckRan: projectFiles !== null, codebaseMapIndexBytes });
+  return buildReport({ locations, rules, promptRules, globCheckRan: projectFiles !== null, skippedCodebaseMapFiles, codebaseMapIndexBytes });
+}
+
+function isCodebaseMapFile(file) {
+  return file === CODEBASE_MAP_INDEX_FILE || file.startsWith(CODEBASE_MAP_CARDS_FOLDER);
 }
 
 function loadRule(rulesDirectory, filePath) {
@@ -165,7 +172,7 @@ function extractHeadings(body) {
     .filter((heading) => heading !== undefined);
 }
 
-function buildReport({ locations, rules, promptRules, globCheckRan, codebaseMapIndexBytes }) {
+function buildReport({ locations, rules, promptRules, globCheckRan, skippedCodebaseMapFiles, codebaseMapIndexBytes }) {
   const { rulesDirectory, promptRulesDirectory, projectRoot, onlyFile } = locations;
   const alwaysLoaded = rules.filter((rule) => rule.scope === "always");
   const shown = selectShownRules({ rules, promptRules }, locations);
@@ -177,10 +184,10 @@ function buildReport({ locations, rules, promptRules, globCheckRan, codebaseMapI
     globCheck: globCheckRan ? "ran" : "skipped",
     rules: shown.rules,
     promptRules: shown.promptRules,
-    skippedCodebaseMapFiles: 0,
+    skippedCodebaseMapFiles,
     codebaseMapIndexBytes,
-    alwaysLoadedRuleCount: alwaysLoaded.length,
-    alwaysLoadedBytes: alwaysLoaded.reduce((total, rule) => total + rule.bodyBytes, 0),
+    alwaysLoadedRuleCount: alwaysLoaded.length + (codebaseMapIndexBytes > 0 ? 1 : 0),
+    alwaysLoadedBytes: alwaysLoaded.reduce((total, rule) => total + rule.bodyBytes, codebaseMapIndexBytes),
     errorCount: countFindings(shownTogether, "error"),
     warningCount: countFindings(shownTogether, "warning"),
   };
