@@ -272,7 +272,7 @@ export const missingForYouParts = (forYou: ForYou): string[] => [
 ]
 
 export const WHAT_REACHES_THE_PERSON =
-  'Keep it waiting if it cannot be undone, spends money or reaches outside the project, or is taste or product direction, an architectural boundary, which place is the source of truth, a convention with competing precedents in the code, a risky trade-off, even when it could be undone. Only when the code or the request leaves no other answer, or the choice is trivial, take the recommended answer now, note on the ticket what you chose and how to undo it, and move the ticket on.'
+  'Keep it waiting only if it cannot be undone, spends money or reaches outside the project, or is taste or product direction only the person has. Otherwise take the recommended answer now, note on the ticket what you chose and how to undo it, and move the ticket on.'
 
 const gapLine = (ticket: Ticket): string => {
   const missing = missingForYouParts(parseForYou(ticket.forYou))

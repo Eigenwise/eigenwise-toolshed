@@ -1,9 +1,0 @@
-{
-  "name": "companion",
-  "version": "0.2.0",
-  "description": "An optional local workspace over the projects you pick: where you are needed, what is at stake, the plan and the work breakdown, read from the files the other plugins keep. It starts when you ask, or at a plan's first round once you turned that on for the project; it listens on 127.0.0.1 only and writes no board file.",
-  "license": "MIT",
-  "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
-  "author": { "name": "Eigenwise" },
-  "types": "./types/index.d.ts"
-}

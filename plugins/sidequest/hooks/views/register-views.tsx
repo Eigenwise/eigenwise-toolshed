@@ -34,7 +34,6 @@ import {
   decisionsRefusalOf,
   isAnswerWithSession,
   isYesPressedWithAChange,
-  nothingAnsweredRefusalOf,
   paneAnswerText,
   planAnsweredByHuman,
   saidAboutStory,
@@ -43,7 +42,6 @@ import {
   saidYesOnThePlan,
   wordsForItsAgent,
   YES_SENT_AS_CHANGE,
-  yesRefusalOf,
 } from '../human-answers'
 import type { HumanWrite, PlaybackAnswers, StoryRemark } from '../human-answers'
 import { agentWritesOf, NOTHING_LOOKED_UP, plainWorkAt } from '../interrupted-work'
@@ -370,10 +368,6 @@ const playbackAnswersOf = (story: Story, tickets: readonly Ticket[], form: PlanF
 const planRemarkOf = (form: PlanForm): StoryRemarkOf => (story, stamp) =>
   story.questions.length === 0 ? correctedAtThePlayback(story, playbackAnswersOf(story, [], form), stamp) : planAnsweredByHuman(story, form.answers, form.typed, stamp)
 
-// At a playback with no question open the Send is the correction's, which has its own refusal.
-const planNothingAnsweredRefusal = (story: Story, form: PlanForm): string | undefined =>
-  story.questions.length === 0 ? undefined : nothingAnsweredRefusalOf(story, form.answers, form.typed)
-
 const formFor = async ($: EngineInterface, id: string): Promise<PlanForm> => planFormFor(await read($, planForm), id)
 
 async function isChangeTypedForTheYes($: EngineInterface, id: string): Promise<boolean> {
@@ -392,7 +386,7 @@ async function sayYesToPlan($: EngineInterface, id: string): Promise<void> {
   if (await isChangeTypedForTheYes($, id)) return sendYesAsChange($, id)
   const [form, tickets] = await Promise.all([formFor($, id), loadTickets($)])
   const answersOf = (story: Story): PlaybackAnswers => playbackAnswersOf(story, tickets, form)
-  const press = { remarkOf: (story: Story, stamp: string) => saidYesOnThePlan(story, answersOf(story), stamp), refusalOf: yesRefusalOf }
+  const press = { remarkOf: (story: Story, stamp: string) => saidYesOnThePlan(story, answersOf(story), stamp), refusalOf: correctionRefusalOf }
   if (await remarkOnStory($, id, press)) await update($, planForm, () => NO_PLAN_FORM)
 }
 
@@ -400,8 +394,7 @@ async function sayYesToPlan($: EngineInterface, id: string): Promise<void> {
 // takes what the field holds, Enter the text it came with.
 async function sendPlanAnswers($: EngineInterface, id: string, entered = ''): Promise<void> {
   const form = withEnteredWords(await formFor($, id), entered)
-  const refusalOf = (story: Story): string | undefined => decisionsRefusalOf(story) ?? planNothingAnsweredRefusal(story, form)
-  const isSent = await remarkOnStory($, id, { remarkOf: planRemarkOf(form), refusalOf })
+  const isSent = await remarkOnStory($, id, { remarkOf: planRemarkOf(form), refusalOf: decisionsRefusalOf })
   await update($, planForm, now => (isSent ? formAfterDecisionsSent(planFormFor(now, id)) : withEnteredWords(planFormFor(now, id), entered)))
 }
 

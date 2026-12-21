@@ -11,7 +11,7 @@ import type { Story, Ticket } from './tickets'
 import { SIDEQUEST_TOOLS } from './tool-specs'
 import { waitingText } from './waiting-view'
 import { whatThePersonCouldDo } from './what-can-move'
-import { bandLine, boardCards, doingTicketsIn, storiesToRead } from './views/board-view'
+import { bandLine, boardCards, doingTicketsIn } from './views/board-view'
 import { boardPaneLines, cardsBeingChecked, paneLinesAsText } from './views/pane-sections'
 import type { PaneContent } from './views/pane-sections'
 
@@ -182,24 +182,6 @@ test('a plan that has waited more than a week for its yes counts in the band and
   expect(summaryView).toContain('1 plan has decisions or a yes waiting on the person')
   expect(summaryView).toContain('The waiting view')
   expect(waitingText([proposed], undefined, NOW, new Set(), { stories: [plan] })).toContain('- SQ-S1 Old plan: its yes on the proposed tickets.')
-})
-
-// Seen in a review: with questions open at a playback the pane offered `Your yes on the proposed tickets`, and its
-// press opened a view that draws no yes.
-test('a plan that waits for its yes with a question open offers its decisions and never its yes, in the pane and the waiting view', () => {
-  const open: Story = { ...planWithOpenDecisions(), awaitsYes: true }
-  const sent: Story = { ...open, decisionPicksSent: ['B', 'open'] }
-  const paneTextOf = (plan: Story): string => paneLinesAsText(boardPaneLines({ ...paneFor([]), storiesToRead: storiesToRead([plan], [], NOW) }))
-
-  expect(paneTextOf(open)).toContain('2 decisions on the plan')
-  expect(paneTextOf(open)).not.toContain('Your yes on the proposed tickets')
-  expect(waitingText([], undefined, NOW, new Set(), { stories: [open] })).toContain('- SQ-S1 Plan the retries: 2 decisions.')
-  expect(summarize([], new Set(), NOW, [open]).plansWaiting).toBe(1)
-  expect(paneTextOf(sent)).not.toContain('Waits on you')
-  expect(paneTextOf(sent)).not.toContain('Your yes on the proposed tickets')
-  expect(waitingText([], undefined, NOW, new Set(), { stories: [sent] })).not.toContain('its yes on the proposed tickets')
-  expect(summarize([], new Set(), NOW, [sent]).plansWaiting).toBe(0)
-  expect(paneTextOf({ ...open, questions: [] })).toContain('Your yes on the proposed tickets')
 })
 
 test('an 80 column band names every ticket, plan and earlier-session question that waits on the person, in full', () => {

@@ -5,10 +5,6 @@ export type SidequestSummary = { needsYou: number; ready: number; doing: number;
 // Where the person reads what a plan has to show, as they answered once for this project; null until asked.
 export type PlansShownIn = 'pane' | 'page' | 'artifact' | 'chat' | null
 
-// Where a plan's picture is drawn: `page` when the project switched hosted pictures off or the person chose it,
-// `whiteboard` when the person chose it, null while neither said, which means the whiteboard where the session has one.
-export type PicturesDrawnOn = 'whiteboard' | 'page' | null
-
 // `model` is what the agent actually runs on; `requestedModel` is what the route or the caller asked for.
 export type SidequestRun = {
   ticket?: string
@@ -222,16 +218,14 @@ export type StoryDetail = {
 
 // A story with an analysis the pane offers to open, by a heading row, even before it has a ticket. `openQuestions`
 // counts the decisions that wait on the person; `awaitsYes` is set while the plan and its tickets wait for their yes;
-// `yesWaitsOnDecisions` while that yes cannot be given yet because a question is still open, sent or not;
 // `answersWithSession` while what the person sent from the board on either is with the session.
-export type StoryToRead = { id: string; title: string; openQuestions: number; awaitsYes?: true; yesWaitsOnDecisions?: true; answersWithSession?: true }
+export type StoryToRead = { id: string; title: string; openQuestions: number; awaitsYes?: true; answersWithSession?: true }
 
 declare module 'claude-code' {
   interface PluginState {
     sidequest: {
       summary: SidequestSummary
       showPlansIn: PlansShownIn
-      drawPicturesOn: PicturesDrawnOn
       runs: Record<string, SidequestRun>
       agents: Shaped<LiveAgents>
       permissionWaits: PermissionWaits
@@ -262,8 +256,7 @@ declare module 'claude-code' {
       // The pane lists the open tickets nobody touched for a week in place of the board.
       showsOlderTickets: boolean
       firstPromptSession: string
-      // Kept with the conversation, so a resume in a new process keeps a hold, a release and an agreement.
-      ticketDiscussion: Shaped<Discussion>
+      ticketDiscussion: Discussion
       // After a compaction, the session that has not loaded the front-door skill again and how many reminders it was given.
       skillReloadOwed: { sessionId: string; remindersGiven: number }
       // What the person could do themselves while something runs, the same lines the board tool's now view gives.
@@ -274,7 +267,5 @@ declare module 'claude-code' {
     }
     // Read only: the person's one choice of where Quartermaster shows its rounds and reviews, as it publishes it; null until asked.
     quartermaster: { showRoundsIn: PlansShownIn }
-    // Read only: the name of the companion's tool that takes a plan's drawn decisions, as it publishes it; absent or null when it is not there.
-    companion: { presentationTool: string | null }
   }
 }

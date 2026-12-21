@@ -1439,7 +1439,7 @@ const PAYMENT_SECTION = [
 ].join('\n')
 
 const WHAT_REACHES_THE_PERSON =
-  'Keep it waiting if it cannot be undone, spends money or reaches outside the project, or is taste or product direction, an architectural boundary, which place is the source of truth, a convention with competing precedents in the code, a risky trade-off, even when it could be undone.'
+  'Keep it waiting only if it cannot be undone, spends money or reaches outside the project, or is taste or product direction only the person has.'
 
 test('a forYou given to the ticket tool is written as the For you section and read back', async ($, on) => {
   const files = new Map<string, string>()
@@ -1501,7 +1501,7 @@ test('a ticket that starts waiting on the person without a full For you section 
   expect(files.get(`${TICKETS}/REPO-1.md`)).toContain('status: needs-you')
   expect(files.get(`${TICKETS}/REPO-2.md`)).toContain('status: needs-you')
   expect(textOf(moved)).toContain(WHAT_REACHES_THE_PERSON)
-  expect(textOf(moved)).toContain('Only when the code or the request leaves no other answer, or the choice is trivial, take the recommended answer now, note on the ticket what you chose and how to undo it, and move the ticket on.')
+  expect(textOf(moved)).toContain('Otherwise take the recommended answer now, note on the ticket what you chose and how to undo it, and move the ticket on.')
   expect(textOf(moved)).toContain(
     'REPO-1 For you section is missing: Question (question), Why now (whyNow), Options (options), Recommended (recommended), If you never answer (ifUnanswered).',
   )
@@ -1670,7 +1670,7 @@ test('parking a ticket whose For you section is complete answers with the rule a
   expect(moved).toBe(
     [
       'moved REPO-2 to needs-you.',
-      'Keep it waiting if it cannot be undone, spends money or reaches outside the project, or is taste or product direction, an architectural boundary, which place is the source of truth, a convention with competing precedents in the code, a risky trade-off, even when it could be undone. Only when the code or the request leaves no other answer, or the choice is trivial, take the recommended answer now, note on the ticket what you chose and how to undo it, and move the ticket on.',
+      'Keep it waiting only if it cannot be undone, spends money or reaches outside the project, or is taste or product direction only the person has. Otherwise take the recommended answer now, note on the ticket what you chose and how to undo it, and move the ticket on.',
       'Show the person this as it is:',
       'Waiting on you in repo:',
       '',

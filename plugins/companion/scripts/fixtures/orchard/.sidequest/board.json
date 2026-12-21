@@ -1,7 +1,0 @@
-{
-  "version": 1,
-  "prefix": "OR",
-  "nextTicket": 11,
-  "nextStory": 6,
-  "settings": { "worktrees": true }
-}

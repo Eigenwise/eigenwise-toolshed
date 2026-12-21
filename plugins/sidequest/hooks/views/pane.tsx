@@ -2,7 +2,7 @@ import type { Color, Elements, RenderElement, RenderPropsOf } from 'claude-code'
 
 import type { DecisionForYou, DecisionOptionShown, FinishedAgentDetail, PlanForm, ProposedTicket, SayingYesToShown, SidequestSummary, StoryDetail, TicketDetail, TicketForm } from '../../types'
 import { answerInTheChatWords, DECISIONS_FOR_YOU, NO_OPTION, NONE_OF_THESE } from '../decisions-for-you'
-import { LEFT_OPEN, LEFT_OPEN_WORDS, YES_BUILD_IT } from '../human-answers'
+import { YES_BUILD_IT } from '../human-answers'
 import { decisionAnswerIn, decisionsLeftOpenLine, isPickedIn, keptWordsLine } from './answer-form'
 import type { WordsInAField } from './answer-form'
 import { answerRowWords, checksAsPlainLines } from './plan-view-words'
@@ -73,7 +73,7 @@ const SAID_ABOUT_A_TICKET = 'Same as typing in the chat, with this ticket named.
 const SAID_ABOUT_THE_PLAN = 'Same as typing in the chat, with this plan named.'
 const WORDS_ABOUT_THE_PLAN = 'About the plan as a whole, if anything'
 const PLAN_SEND_WORDS =
-  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with your words and no row pressed goes as your words alone, and one with neither stays open.'
+  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with no row pressed goes as A, the recommended answer, or as your words alone if you typed some.'
 const ALSO_YOURS_WORDS = 'Also yours, tick what to do too'
 const ONE_SEND_WORDS = 'Send puts your pick, what you ticked and your words in the chat as your one message, and on the ticket.'
 const STILL_REVIEWED_WORDS = 'The review still runs. What it finds, the words that go out and the question come here.'
@@ -82,9 +82,7 @@ const PROPOSED_TICKETS = 'Proposed tickets'
 const TAKEN_BY_DEFAULT = 'Taken by default'
 const FULL_TEXT_BELOW = 'The full text of each is below.'
 const YES_WORDS = 'Yes, build it, or the y key, sends your yes. With words in the field above, it sends them as a change instead, as Enter does.'
-const YES_AFTER_THE_DECISIONS = 'Yes, build it comes once no decision is open: answer them above and Send.'
-// Seen in a review: after Send with a question left open the line still said to Send, which was spent.
-const YES_AFTER_THE_SESSION_RECORDS = 'Yes, build it comes once no decision is open. Your answers are with the session: it records them, or asks again here.'
+const YES_WORDS_WITH_DECISIONS = 'Yes, build it, or the y key, sends your yes with your picks and words. A decision with no row pressed goes as A, or as your words alone if you typed some.'
 const SECOND_YES_WORDS = 'The same yes as at the top.'
 const CHANGE_LABEL = 'Anything to change? Say it in your words'
 const CHANGE_PLACEHOLDER = 'like: drop the second one, split the third'
@@ -705,8 +703,6 @@ const sentPickWords = (decision: DecisionForYou, pick: string): string => {
   const option = decision.options.find(each => each.letter === letter)
   if (option !== undefined) return `Your answer: ${option.letter}, ${option.answerWords}`
 
-  if (pick === LEFT_OPEN) return `Your answer: none, ${LEFT_OPEN_WORDS}`
-
   return pick === NO_OPTION ? `Your answer: ${NONE_OF_THESE}` : `Your answer: ${pick}`
 }
 
@@ -723,7 +719,7 @@ const sentAnswerOf = (drawing: Drawing, { story, decision, index }: PlanDecision
 }
 
 // Each answer is read once, on the row that picks it: its letter and its words, A saying it is the recommended one.
-// Nothing is drawn as picked until the person presses, and a decision left alone stays open.
+// Nothing is drawn as picked until the person presses, though a decision left alone still goes as A.
 type DecisionPick = { option: number | null; words: string; keyPart: string; detail: string[] }
 
 const pickRow = (drawing: Drawing, { story, form, index }: PlanDecision, pick: DecisionPick): RenderElement => {
@@ -784,6 +780,7 @@ const keptWordsOf = (drawing: Drawing, key: string, field: WordsInAField, carrie
 
 const fieldValueOf = (field: WordsInAField): string => (field.areWordsKept ? '' : field.words)
 
+const decisionCarriedBy = (story: StoryDetail): string => (story.proposedTickets.length > 0 ? 'Send or your yes' : 'Send')
 
 const decisionWordsField = (drawing: Drawing, { story, form, index }: PlanDecision): RenderElement => {
   const { Input } = drawing.elements
@@ -808,7 +805,7 @@ const answerOfDecision = (drawing: Drawing, planDecision: PlanDecision): (Render
   return [
     picksOf(drawing, planDecision),
     decisionWordsField(drawing, planDecision),
-    keptWordsOf(drawing, `decision-${index}-words-kept`, decisionAnswerIn(form, index), 'Send'),
+    keptWordsOf(drawing, `decision-${index}-words-kept`, decisionAnswerIn(form, index), decisionCarriedBy(story)),
   ]
 }
 
@@ -1039,23 +1036,17 @@ const secondYesButton = (drawing: Drawing, story: StoryDetail): RenderElement =>
 // While decisions are open their own words field takes what the person says, so a view never has two.
 const hasOpenDecisions = (story: StoryDetail): boolean => story.decisionsForYou.length > 0 && !isDecisionsSent(story)
 
-// Seen on 2026-12-18: a yes pressed with decisions open carried every one, A where nothing was pressed. While a question
-// is open on the plan no yes is drawn.
-const isAnyQuestionOpen = (story: StoryDetail): boolean => story.decisionsForYou.length > 0
-
-const yesComesLaterWords = (story: StoryDetail): string => (isDecisionsSent(story) ? YES_AFTER_THE_SESSION_RECORDS : YES_AFTER_THE_DECISIONS)
-
 const yesToThePlanOf = (drawing: Drawing, story: StoryDetail, form: PlanForm): RenderElement => {
   const { Box, Text } = drawing.elements
   if (isAnswerSent(story)) return sentLines(drawing, 'playback-answer-sent', `${sentWords(story.playbackAnswerSent)}${decisionsLeftOpenLine(story)}`)
-  const isQuestionOpen = isAnyQuestionOpen(story)
+  const isDecisionFormOpen = hasOpenDecisions(story)
 
   return (
     <Box key="yes-to-the-plan" flexDirection="column">
-      {!isQuestionOpen && mainYesButton(drawing, story)}
-      {!hasOpenDecisions(story) && changeField(drawing, story, form)}
+      {mainYesButton(drawing, story)}
+      {!isDecisionFormOpen && changeField(drawing, story, form)}
       <Text key="yes-build-it-words" dimColor>
-        {isQuestionOpen ? yesComesLaterWords(story) : YES_WORDS}
+        {isDecisionFormOpen ? YES_WORDS_WITH_DECISIONS : YES_WORDS}
       </Text>
     </Box>
   )
@@ -1067,8 +1058,7 @@ const yesAfterTheTicketsOf = (drawing: Drawing, story: StoryDetail): RenderEleme
   const { Box, Text } = drawing.elements
 
   return (
-    !isAnswerSent(story) &&
-    !isAnyQuestionOpen(story) && (
+    !isAnswerSent(story) && (
       <Box key="yes-after-the-tickets" flexDirection="column">
         {secondYesButton(drawing, story)}
         <Text key="yes-build-it-after-the-tickets-words" dimColor>

@@ -48,7 +48,7 @@ const DECISION_ITEM = {
     decidedBy: {
       type: 'string',
       enum: ['human', 'default'],
-      description: 'human (the default) when the person answered, default when the recommended answer stood. A bare yes takes a question only when it was shown alone; on a group one is kept only when their words name its number, share a word with the answer, or are the phrase that takes the round, said whole. Never human for a question the plan did not show them.',
+      description: 'human (the default) when the person answered, default when the recommended answer stood.',
     },
     words: {
       type: 'string',
@@ -133,7 +133,7 @@ const FOR_YOU_OPTION = {
 const FOR_YOU_FIELD = {
   type: 'object',
   description:
-    'Ticket that waits on the person: what they are asked, written so someone who was not here can answer it from a phone: no ticket ids, internal names or words this project invented. A change shown before a commit goes in a ```diff fence. Park what cannot be undone, spends money, reaches outside the project, or is taste, product direction, an architectural boundary, the source of truth, a convention with competing precedents or a risky trade-off, even when it could be undone; take only a choice the code leaves one answer for, or a trivial one, and note how to undo it. Patch changes only the parts given.',
+    'Ticket that waits on the person: what they are asked, written so someone who was not here can answer it from a phone: no ticket ids, internal names or words this project invented. A change shown before a commit goes in a ```diff fence. Park only what cannot be undone, spends money, reaches outside the project, or is taste or product direction; take any other choice with a recommended answer and note how to undo it. Patch changes only the parts given.',
   properties: {
     question: {
       type: 'string',
@@ -271,7 +271,7 @@ export const TICKET_TOOL: ToolSpec = {
             decisions: {
               type: 'array',
               description:
-                'Ticket: the story decision ids its brief carries, like ["D-2"]; none carries them all. Story: decisions to append. A decision whose question reads the same as an open question (ignoring case, spacing and a closing question mark, full stop or exclamation mark) takes that question off the list in the same write. One decision takes off one question. The picks and words the person sent from the board for the questions still open are kept. Questions written in the same call replace the list and clear the picks the person sent for it. In a turn whose words are only a bare or vague yes, decisions on a plan showing several questions are not recorded and the round stays; words that take the round\'s recommended answers record them as the person\'s.',
+                'Ticket: the story decision ids its brief carries, like ["D-2"]; none carries them all. Story: decisions to append. A decision whose question reads the same as an open question (ignoring case, spacing and a closing question mark, full stop or exclamation mark) takes that question off the list in the same write. One decision takes off one question. The picks and words the person sent from the board for the questions still open are kept. Questions written in the same call replace the list and clear the picks the person sent for it.',
               items: { anyOf: [{ type: 'string' }, DECISION_ITEM] },
             },
             destination: { type: 'string', description: 'Story: what is true for the user when it is done.' },
@@ -287,7 +287,7 @@ export const TICKET_TOOL: ToolSpec = {
             analysis: {
               type: 'string',
               description:
-                'Story: the plan the person reads: what is asked, how it works today, what surprised you, then Options lettered A, B, C as in inShort. Under ### Engineering choices, a line each: what it reuses, where each rule lives, what code checks and where a person or model judges. Under ### Canvas, only where relationships carry the decision or a picture is asked for, the list lines Parts: (each part and what it owns, separated by ;), Relations: (each as a -> b: what passes and when, separated by ;), Conflict:, Failure:, then Example, Evidence, Data, Permissions, Tradeoff, Unknown, Rollback, each left out when it has nothing to say. Never before and after steps. Questions, path and code have their own fields. No tables or typed drawings: the pane is narrow.',
+                'Story: the plan the person reads: what is asked, how it works today, what surprised you, then Options lettered A, B, C as in inShort. Under ### Engineering choices, a line each: what it reuses, where each rule lives, what code checks and where a person or model judges. Under ### Canvas, when a picture is asked for, the list lines Current: and Proposed: with steps separated by ->, then Example, Data, Permissions, Tradeoff, Unknown, Rollback. Questions, path and code have their own fields. No tables or typed drawings: the pane is narrow.',
             },
             path: {
               type: 'array',
@@ -299,11 +299,11 @@ export const TICKET_TOOL: ToolSpec = {
             questions: {
               type: 'array',
               items: QUESTION_ITEM,
-              description: 'Story: the decisions that wait on the person, this round: one coherent topic, questions that share context and can each be answered without the others, each starting with its topic in a word or two; one whose answer could change another goes alone and first. After each reply write the round again: drop what it made pointless, rewrite what it changed, add what it opened. An answered one goes in decisions, and so does a trivial choice or one the code leaves one answer for. One left unanswered stays here.',
+              description: 'Story: the decisions that wait on the person, this round, related ones next to each other and each starting with its topic in a word or two; one the others hang off goes alone. An answered one goes in decisions, and so does a small choice taken by default. One left unanswered stays here.',
             },
             awaitsYes: {
               type: 'boolean',
-              description: "Story: true in the playback call that files the plan's tickets, keeping them proposed; false on the person's yes, asked on its own after the questions. On a plan that had a question open earlier in the turn, or still has one, false is not written and no agreement is recorded.",
+              description: "Story: true in the playback call that files the plan's tickets, keeping them proposed; false on the person's yes.",
             },
             forYou: FOR_YOU_FIELD,
             text: {

@@ -586,14 +586,14 @@ test('writing an analysis opens the pane on that story', async ($, on) => {
 })
 
 const PLAN_SEND_WORDS =
-  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with your words and no row pressed goes as your words alone, and one with neither stays open. Or answer in the chat, like 1A and your words.'
+  'Send, or the s key, puts your picks and your words in the chat as your one message, and on the plan. A decision with no row pressed goes as A, the recommended answer, or as your words alone if you typed some. Or answer in the chat, like 1A and your words.'
 
 const UPLOAD_QUESTIONS = [
   { question: 'How many retries?', recommended: 'retries: 2', otherCosts: 'Three makes a failure show a minute later.' },
   { question: 'Where does it live?', recommended: ['`uploadWithRetry(file)`', 'a policy object beside the upload'] },
 ]
 const IN_SHORT = 'Asked: failed uploads retry.\n\nToday a failure is reported at once.\n\nA. retry in the upload (recommended)\nB. retry at every call site'
-const POINTER_LINE = 'The analysis and 2 decisions are on the board (/board opens it). Pick there and Send, or answer each in the chat. A bare yes settles none of them: to take both recommended answers, say "yes to both" or "take the recommended answers for this round". "You decide" takes the recommended answers shown here, never a question you have not seen.'
+const POINTER_LINE = 'The analysis and 2 decisions are on the board (/board opens it). Pick there and Send, or type yes to take the recommended answers. "You decide" takes the recommended answer for everything still open and ends the questions.'
 
 const writeUploadsPlan = async ($: Engine): Promise<string> => {
   const written = await $.tool.call({
@@ -640,7 +640,7 @@ test('with no pane, a story written with questions ends the reply with the short
 
   expect(ending.startsWith(`No board pane is placed, so show the person this text in the chat as it is:\n\n${IN_SHORT}\n\nTwo decisions for you\n\n1. How many retries?`)).toBe(true)
   expect(ending.split('\n').at(-1)).toBe(
-    'Answer each with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. A bare yes settles none of them: to take both recommended answers, say "yes to both" or "take the recommended answers for this round". "You decide" takes the recommended answers shown here, never a question you have not seen. The reasoning for each is in the plan on the board (/board opens it).',
+    'Answer with a number and a letter, like 1B, and your own words after it if you like, or a number and your words alone. Or yes takes both recommended answers. "You decide" takes the recommended answer for everything still open and ends the questions. The reasoning for each is in the plan on the board (/board opens it).',
   )
   expect(reply).not.toContain(POINTER_LINE)
   expect(reply.indexOf('Question 2 has no other answer')).toBeLessThan(reply.indexOf('No board pane is placed'))
@@ -654,7 +654,7 @@ test('a follow-up group of decisions with no analysis opens the plan and points 
   const written = await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: UPLOAD_QUESTIONS.slice(0, 1) }] })
   const reply = typeof written.result === 'string' ? written.result : ''
 
-  expect(reply.endsWith('The analysis and 1 decision are on the board (/board opens it). Pick there and Send, or type yes to take the recommended answer. "You decide" takes the recommended answer shown here, never a question you have not seen.')).toBe(true)
+  expect(reply.endsWith('The analysis and 1 decision are on the board (/board opens it). Pick there and Send, or type yes to take the recommended answer. "You decide" takes the recommended answer for everything still open and ends the questions.')).toBe(true)
   expect(standIn.focusAskedFor).toEqual([undefined, undefined])
 })
 
@@ -718,7 +718,7 @@ test('the row that says how many decisions wait on the plan opens the plan view 
   await ui.unmount()
 })
 
-test('nothing is drawn as picked before a press, a pressed answer shows as picked and goes out, and one left alone stays open', async ($, on) => {
+test('nothing is drawn as picked before a press, a pressed answer shows as picked and goes out, and one left alone goes as A', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
@@ -738,8 +738,8 @@ test('nothing is drawn as picked before a press, a pressed answer shows as picke
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
 
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Uploads), from the board: 1: B, Three is slower; 2: left open, not answered.'])
-  expect(files.get(`${STORIES}/ST-1.md`)).toContain('answered by human in the board: 1: B, Three is slower; 2: left open, not answered.')
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Uploads), from the board: 1: B, Three is slower; 2: A, the recommended answer.'])
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('answered by human in the board: 1: B, Three is slower; 2: A, the recommended answer.')
 })
 
 test('Enter in the words under the decisions sends the picks and the words as one message, as Send does, and the form gives way to what was sent', async ($, on) => {
@@ -754,7 +754,7 @@ test('Enter in the words under the decisions sends the picks and the words as on
   await ui.input({ key: 'decisions-words', text: 'but the store stays dumb', kind: 'change' })
   await ui.input({ key: 'decisions-words', text: 'but the store stays dumb' })
 
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Uploads), from the board: 1: left open, not answered.\nAbout the plan as a whole: but the store stays dumb'])
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Uploads), from the board: 1: A, the recommended answer.\nAbout the plan as a whole: but the store stays dumb'])
   const keys = await keysOf(ui)
   expect(keys).not.toContain('decisions-words')
   expect(keys).not.toContain('send-decisions')
@@ -775,7 +775,7 @@ test('words typed under the decisions and never entered go out with the picks wh
   await ui.unmount()
 
   expect(standIn.submitted).toHaveLength(1)
-  expect(standIn.submitted[0]).toContain('1: left open, not answered')
+  expect(standIn.submitted[0]).toContain('1: A, the recommended answer')
   expect(standIn.submitted[0]).toContain('but the store stays dumb')
 })
 
@@ -798,10 +798,10 @@ test('the message of a send names a switched decision by its letter and other an
   await ui.unmount()
 
   expect(standIn.submitted).toEqual([
-    'My answers on ST-1 (Uploads), from the board: 1: B, Three tries make a failed upload show a minute later; 2, 3 and 4: left open, not answered.\nAbout the plan as a whole: keep the store dumb',
+    'My answers on ST-1 (Uploads), from the board: 1: B, Three tries make a failed upload show a minute later; 2, 3 and 4: A, the recommended answers.\nAbout the plan as a whole: keep the store dumb',
   ])
   expect(files.get(`${STORIES}/ST-1.md`)).toContain(
-    'answered by human in the board: 1: B, Three tries make a failed upload show a minute later; 2, 3 and 4: left open, not answered. About the plan as a whole: keep the store dumb',
+    'answered by human in the board: 1: B, Three tries make a failed upload show a minute later; 2, 3 and 4: A, the recommended answers. About the plan as a whole: keep the store dumb',
   )
 })
 
@@ -842,8 +842,8 @@ test('a decision the session gave three options draws each as a lettered pick, a
   ])
   await ui.press({ key: 'send-decisions' })
 
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: C, A third provider for everything; 2: left open, not answered.'])
-  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [C, open]')
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: C, A third provider for everything; 2: A, the recommended answer.'])
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [C, A]')
   expect((await ui.findAll({ type: 'Markdown' })).filter(element => /^decision-0-option-/.test(element.key ?? '')).map(element => element.text)).toEqual([
     'A. Recommended: An open-weight model we host on our own machines',
     'B. Another provider, for the two registers that hold names only: no hosting to run. Costs: a second contract to keep.',
@@ -897,9 +897,9 @@ test('a decision can be answered with words alone, no option picked', async ($, 
   await ui.unmount()
 
   expect(standIn.submitted).toEqual([
-    'My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "ask legal which register may leave the building"; 2: left open, not answered.',
+    'My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "ask legal which register may leave the building"; 2: A, the recommended answer.',
   ])
-  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [none, open]')
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [none, A]')
 })
 
 test('a plan written the old way draws each decision as options A and B with a words field of its own', async ($, on) => {
@@ -981,62 +981,87 @@ const fileRegistersPlayback = async ($: Engine): Promise<void> => {
   })
 }
 
-// Seen on 2026-12-18: a yes pressed with decisions open carried every one, A where the person pressed nothing. While a
-// question is open on the plan no yes is drawn, and Send carries only what the person picked or wrote.
-test('with decisions open at a playback no yes is drawn, and Send carries the picks the person made and leaves the rest open', async ($, on) => {
+test('the yes on a playback with open decisions carries every decision the person changed, its letter, option and words, to the session and the story', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
   await fileRegistersPlayback($)
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 46 }, surface: 'terminal' })
 
-  expect(await keysOf(ui)).not.toContain('yes-build-it')
-  expect(await keysOf(ui)).not.toContain('yes-build-it-after-the-tickets')
   await ui.press({ key: 'decision-1-pick-C' })
   await ui.input({ key: 'decision-1-words', text: 'only if legal agrees', kind: 'change' })
   await ui.input({ key: 'decisions-words', text: 'split ticket 1', kind: 'change' })
-  await ui.press({ key: 'send-decisions' })
-
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 2: C, Nobody, in my words: "only if legal agrees"; 1 and 3: left open, not answered.\nAbout the plan as a whole: split ticket 1'])
-  const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
-  expect(stored).toContain('decisionPicksSent: [open, C, open]')
-  expect(stored).not.toContain('yes, build it, said by human')
-  expect(await keysOf(ui)).not.toContain('yes-build-it')
-  expect((await ui.findAll({ type: 'Text', text: /^Your answer: / })).map(element => element.text)).toEqual([
-    'Your answer: none, left open, not answered',
-    'Your answer: C, Nobody',
-    'Your answer: none, left open, not answered',
-  ])
-  expect(await keysOf(ui)).not.toContain('send-decisions')
-  expect(childTexts(await ui.find({ key: 'yes-to-the-plan' })).at(-1)).toBe('Yes, build it comes once no decision is open. Your answers are with the session: it records them, or asks again here.')
+  await ui.press({ key: 'yes-build-it' })
   await ui.unmount()
+
+  const carried = 'My answers on the decisions: 2: C, Nobody, in my words: "only if legal agrees"; 1 and 3: A, the recommended answers. And: "split ticket 1"'
+  expect(standIn.submitted).toEqual([`Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. ${carried}`])
+  const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
+  expect(stored).toContain(`yes, build it, said by human in the board. ${carried}`)
+  expect(stored).toContain('decisionPicksSent: [A, C, A]')
+  expect(stored).toContain('wordsPerDecisionSent: ["", only if legal agrees, ""]')
 })
 
-test('with nothing touched, Send at a playback with open decisions sends nothing and says a decision left alone stays open', async ($, on) => {
+test('the yes on a playback carries words typed on one decision alone', async ($, on) => {
+  const standIn = standInForEngine(on, seededBoard())
+  await startSession($)
+  await fileRegistersPlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.input({ key: 'decision-1-words', text: 'the clerk, but only in May', kind: 'change' })
+  await ui.press({ key: 'yes-build-it' })
+  await ui.unmount()
+
+  expect(standIn.submitted).toEqual([
+    'Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. My answers on the decisions: 2: none of these, in my words: "the clerk, but only in May"; 1 and 3: A, the recommended answers.',
+  ])
+})
+
+test('with nothing touched the yes on a playback with open decisions takes their recommended answers, says so and draws them as sent', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
   await fileRegistersPlayback($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.press({ key: 'send-decisions' })
+  await ui.press({ key: 'yes-build-it' })
 
-  expect(standIn.submitted).toEqual([])
-  expect(standIn.toasts).toContain('Nothing was sent: press an answer or type your words on a decision first. A decision you leave alone stays open.')
-  expect(files.get(`${STORIES}/ST-1.md`)).not.toContain('decisionPicksSent')
-  expect(await keysOf(ui)).toContain('send-decisions')
+  expect(standIn.submitted).toEqual(['Yes, build it: my yes on ST-1 (Registers) and its proposed ticket, from the board. My answers on the decisions: All three: A, the recommended answers.'])
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [A, A, A]')
+  const keys = await keysOf(ui)
+  expect(keys).not.toContain('send-decisions')
+  expect(keys).not.toContain('decision-0-pick-A')
+  expect((await ui.findAll({ type: 'Text', text: /^Your answer: / })).map(element => element.text)).toEqual([
+    'Your answer: A, the recommended answer',
+    'Your answer: A, the recommended answer',
+    'Your answer: A, the recommended answer',
+  ])
   await ui.unmount()
 })
 
-test('the words where the yes would be say it comes once no decision is open', async ($, on) => {
+test('after a yes that carried changed decisions, the line that says it is with the session is drawn once', async ($, on) => {
+  standInForEngine(on, seededBoard())
+  await startSession($)
+  await fileRegistersPlayback($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  await ui.press({ key: 'decision-1-pick-C' })
+  await ui.press({ key: 'yes-build-it' })
+
+  expect(await ui.findAll({ type: 'Text', text: 'It is with the session now: it records it, or asks again here.' })).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('the words under Yes, build it say it carries the picks while decisions are open, and the correction only where its field is drawn', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
   await fileRegistersPlayback($)
   const withDecisions = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const underTheDecisions = childTexts(await withDecisions.find({ key: 'yes-to-the-plan' })).at(-1)
+  const underTheYes = (await withDecisions.find({ type: 'Text', text: /^Yes, build it, / }))?.text ?? ''
   await withDecisions.unmount()
 
-  expect(underTheDecisions).toBe('Yes, build it comes once no decision is open: answer them above and Send.')
+  expect(underTheYes).toContain('your picks')
+  expect(underTheYes).not.toContain('correction')
 })
 
 test('an answer row carries its letter and its own words, the recommended one says so in words, and no separate list repeats them', async ($, on) => {
@@ -1065,7 +1090,7 @@ test('none of these with no words tells the session plainly that nothing was off
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
 
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 2: none of these, and nothing said instead, so ask me what I want; 1: left open, not answered.'])
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 2: none of these, and nothing said instead, so ask me what I want; 1: A, the recommended answer.'])
 })
 
 test('words with quotes in them reach the session quoted so they cannot be misread', async ($, on) => {
@@ -1078,10 +1103,10 @@ test('words with quotes in them reach the session quoted so they cannot be misre
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
 
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "ask legal first, \\"really\\", a, b"; 2: left open, not answered.'])
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "ask legal first, \\"really\\", a, b"; 2: A, the recommended answer.'])
 })
 
-test('words on a decision with no row pressed go out as the words alone, and with no words and no press it stays open', async ($, on) => {
+test('words on a decision with no row pressed go out as the words alone, and with no words and no press it still goes as A', async ($, on) => {
   const files = seededBoard()
   const standIn = standInForEngine(on, files)
   await startSession($)
@@ -1092,8 +1117,8 @@ test('words on a decision with no row pressed go out as the words alone, and wit
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
 
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "neither, use a queue"; 2: left open, not answered.'])
-  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [none, open]')
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: none of these, in my words: "neither, use a queue"; 2: A, the recommended answer.'])
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [none, A]')
 })
 
 test('a decision with a row pressed and words keeps its letter, and the words after a press on none of these stay words alone', async ($, on) => {
@@ -1107,7 +1132,7 @@ test('a decision with a row pressed and words keeps its letter, and the words af
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
 
-  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: A, the recommended answer, in my words: "but only in May"; 2: left open, not answered.'])
+  expect(standIn.submitted).toEqual(['My answers on ST-1 (Registers), from the board: 1: A, the recommended answer, in my words: "but only in May"; 2: A, the recommended answer.'])
 })
 
 test('Enter in the plan words field never erases the words: a send the board turns away leaves them in the field', async ($, on) => {
@@ -1174,16 +1199,12 @@ test('options given with otherCosts are drawn in its place, the reply says so in
   expect(files.get(`${STORIES}/ST-1.md`)).not.toContain('The other answer costs:')
 })
 
-test('with every decision pressed at its recommended answer the message says so in one clause, and with none pressed nothing is sent', async ($, on) => {
+test('with every decision left on its recommended answer the message says so in one clause', async ($, on) => {
   const standIn = standInForEngine(on, seededBoard())
   await startSession($)
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'story', title: 'Uploads', destination: 'Uploads retry.', analysis: 'Asked: retry.', questions: RETRY_QUESTIONS }] })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  await ui.press({ key: 'send-decisions' })
-  expect(standIn.submitted).toEqual([])
-  await ui.press({ key: 'decision-0-pick-A' })
-  await ui.press({ key: 'decision-1-pick-A' })
   await ui.press({ key: 'send-decisions' })
   await ui.unmount()
 
@@ -2773,7 +2794,7 @@ test('the plan view shows the proposed tickets as blocks with Yes, build it and 
   await ui.unmount()
 })
 
-test('a question asked along with the playback does not hide the proposed tickets, and the yes waits until it is answered', async ($, on) => {
+test('a question asked along with the playback does not hide the proposed tickets or the yes', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
@@ -2782,12 +2803,12 @@ test('a question asked along with the playback does not hide the proposed ticket
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
   expect((await ui.find({ type: 'Text', text: 'Proposed tickets' }))?.text).toBe('Proposed tickets')
-  expect(await ui.find({ key: 'yes-build-it' })).toBeUndefined()
+  expect(await ui.find({ key: 'yes-build-it' })).toBeDefined()
   const keys = (await ui.findAll({})).map(element => element.key)
   expect(keys.indexOf('decisions-for-you')).toBeGreaterThan(-1)
   expect(keys.indexOf('decisions-for-you')).toBeLessThan(keys.indexOf('proposed-SQ-4'))
   expect(keys).not.toContain('correction-words')
-  expect(keys.indexOf('decisions-for-you')).toBeLessThan(keys.indexOf('yes-to-the-plan'))
+  expect(keys.indexOf('decisions-for-you')).toBeLessThan(keys.indexOf('yes-build-it'))
   await ui.unmount()
 })
 
@@ -2956,20 +2977,20 @@ test('a second Send of the decisions from the same drawing sends nothing more an
 
   expect(standIn.submitted).toHaveLength(1)
   expect(standIn.submitted[0]).toContain('2: C, Nobody')
-  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [open, C, open]')
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [A, C, A]')
   expect(standIn.toasts).toContain('Your first answers on the decisions stand, they are with the session. To change them, say so in the chat.')
 })
 
-test('with a decision open at the playback, its own words field takes what the person says and no yes is drawn until it is answered', async ($, on) => {
+test('with a decision open at the playback, its own words field takes what the person says and the yes says it carries the picks', async ($, on) => {
   standInForEngine(on, seededBoard())
   await startSession($)
   await filePlayback($)
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', questions: [OPEN_AT_THE_PLAYBACK] }] })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  expect(await keysInBlock(ui, 'yes-to-the-plan')).toEqual([])
-  expect(childTexts(await ui.find({ key: 'yes-to-the-plan' })).at(-1)).toBe('Yes, build it comes once no decision is open: answer them above and Send.')
-  expect((await ui.findAll({ type: 'Button' })).filter(button => button.props.variant === 'primary')).toHaveLength(0)
+  expect(await keysInBlock(ui, 'yes-to-the-plan')).toEqual(['yes-build-it'])
+  expect(childTexts(await ui.find({ key: 'yes-to-the-plan' })).at(-1)).toBe('Yes, build it, or the y key, sends your yes with your picks and words. A decision with no row pressed goes as A, or as your words alone if you typed some.')
+  expect((await ui.findAll({ type: 'Button' })).filter(button => button.props.variant === 'primary')).toHaveLength(1)
   await ui.unmount()
 })
 
@@ -2986,9 +3007,10 @@ test('Yes, build it has the y key and the decisions Send the s key, both drawn a
 
   expect(await buttonsWithAKey(ui)).toEqual([['send-decisions', 's', true]])
   await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', awaitsYes: true }, ...PROPOSED_TICKETS] })
-  expect(await buttonsWithAKey(ui)).toEqual([['send-decisions', 's', true]])
-  await $.tool.call({ tool: 'mcp__sidequest__ticket', operations: [{ op: 'patch', id: 'ST-1', decisions: UPLOAD_QUESTIONS.map(asked => ({ question: asked.question, answer: 'as recommended' })) }] })
-  expect(await buttonsWithAKey(ui)).toEqual([['yes-build-it', 'y', true]])
+  expect(await buttonsWithAKey(ui)).toEqual([
+    ['send-decisions', 's', true],
+    ['yes-build-it', 'y', true],
+  ])
   expect((await ui.find({ type: 'Button', key: 'yes-build-it' }))?.props.variant).toBe('primary')
   expect((await ui.find({ type: 'Button', key: 'yes-build-it-after-the-tickets' }))?.props.hotkey).toBeUndefined()
   await ui.press({ key: 'back-from-story' })
@@ -3201,8 +3223,8 @@ test('the playback leads with the destination, what was taken by default and the
   expect(destinationAt).toBeGreaterThan(-1)
   expect(destinationAt).toBeLessThan(keys.indexOf('taken-by-default'))
   expect(keys.indexOf('taken-by-default')).toBeLessThan(keys.indexOf('decisions-for-you'))
-  expect(keys.indexOf('decisions-for-you')).toBeLessThan(keys.indexOf('yes-to-the-plan'))
-  expect(keys.indexOf('yes-to-the-plan')).toBeLessThan(keys.indexOf('destination-rest'))
+  expect(keys.indexOf('decisions-for-you')).toBeLessThan(keys.indexOf('yes-build-it'))
+  expect(keys.indexOf('yes-build-it')).toBeLessThan(keys.indexOf('destination-rest'))
   expect(keys.indexOf('destination-rest')).toBeLessThan(keys.indexOf('proposed-SQ-4'))
   expect(keys.indexOf('proposed-SQ-5')).toBeLessThan(keys.indexOf('already-decided'))
   expect(keys.indexOf('already-decided')).toBeLessThan(keys.indexOf('analysis'))
@@ -3217,7 +3239,7 @@ test('the playback leads with the destination, what was taken by default and the
   expect(decided).toContain('- D-1: How many retries? Answer: Two Decided by: you')
   expect(decided).toContain(`- D-7: Default question 6? Answer: Answer 6: ${LONG_ANSWER}. Undo: say so. Taken by default`)
   expect(decided).not.toMatch(/Decided by: (human|default)/)
-  expect(await rowOfKeyAt80(ui, 'yes-to-the-plan')).toBeLessThan(FIRST_SCREEN_ROWS)
+  expect(await rowOfKeyAt80(ui, 'yes-build-it')).toBeLessThan(FIRST_SCREEN_ROWS)
   expect(await rowOfKeyAt80(ui, 'back-from-story')).toBeGreaterThan(FIRST_SCREEN_ROWS)
   await ui.unmount()
 })
@@ -3469,12 +3491,12 @@ test('from the send of the plan answers on, nothing says the decisions wait on t
   expect(keys).not.toContain('decision-0-words')
   expect((await ui.find({ type: 'Markdown', text: '1. How many retries?' }))?.text).toBe('1. How many retries?')
   const sentPicks = (await ui.findAll({ type: 'Text', text: /^Your answer: / })).map(element => element.text)
-  expect(sentPicks).toEqual(['Your answer: none, left open, not answered', 'Your answer: B, A wrapper at every call site'])
+  expect(sentPicks).toEqual(['Your answer: A, the recommended answer', 'Your answer: B, A wrapper at every call site'])
   expect(await ui.find({ type: 'Text', text: 'About the plan as a whole: keep the store dumb' })).toBeDefined()
   await ui.press({ key: 'back-from-story' })
   expect(await ui.find({ type: 'Button', key: 'decisions-ST-1' })).toBeUndefined()
   expect((await ui.find({ type: 'Button', key: 'story-ST-1' }))?.text).toContain('your answers are with the session')
-  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [open, B]')
+  expect(files.get(`${STORIES}/ST-1.md`)).toContain('decisionPicksSent: [A, B]')
   const stored = files.get(`${STORIES}/ST-1.md`) ?? ''
   expect(stored).toContain('decisionWordsSent: keep the store dumb')
   expect(stored).toMatch(/decisionDaySent: \d{4}-\d{2}-\d{2}/)

@@ -20,8 +20,8 @@ Without the human. Run each command alone and exactly as written: one command pe
 
   It prints JSON: the root's entries, what is in `.claude/`, the manifests and instruction files found, whether it is a git repository and whether a board is there. Then read the manifests, `CLAUDE.md`, the test and build commands. An existing `.claude/` gets added to, never overwritten.
 - Look for written coding guidelines: `.claude/rules/` files, a contributing or style page, linter and formatter config.
-- Decide: real codebase or not, solo or team (git authors, a committed `.claude/settings.json`).
-- An empty folder is a new project. Ask what it is for. Rules and permissions wait until there is code. No git repository yet: `references/new-folder.md` first.
+- Decide: real codebase or not (a notes vault skips the map), solo or team (git authors, a committed `.claude/settings.json`).
+- An empty folder is a new project. Ask what it is for. Rules, permissions and the map wait until there is code. No git repository yet: `references/new-folder.md` first.
 - Mine the history:
 
   ```sh
@@ -55,6 +55,7 @@ Follow `references/grilling.md`. Skip what exploration settled.
 **Toolshed plugins.** Recommend only what fits; leave installed ones alone.
 
 - `sidequest`: the work board, planning and model routing. If missing, say you will install it, unless they decline.
+- `codebase-mapper`: a codebase map as path-scoped rules. Fits any real codebase.
 - `live-rules`: write and audit `.claude/rules/`. Fits conventions people keep repeating.
 
 Install with `claude plugin install <name>@eigenwise-toolshed --scope local` in a team project until the human says the team adopts it, `--scope project` in a solo one. Never shorten the command: `@eigenwise-toolshed` is part of the name, and a bare name or another marketplace installs a different plugin. The permission prompt is the human's approval. For a same-named plugin from elsewhere, and a team's own map, rules and workflow, follow `references/existing-project.md`.
@@ -62,8 +63,6 @@ Install with `claude plugin install <name>@eigenwise-toolshed --scope local` in 
 If you installed anything, ask the human to run `/reload-plugins` and to say when it is done (after a `git init` here, a restart instead: `references/new-folder.md`). That is the one stop; the next sections use those plugins.
 
 **Routing.** After the reload stop, before rules, and only when `mcp__sidequest__board` is there (else say nothing of routing). Show its `routing` view, whose first line says whether the project follows Sidequest's table or has its own, then ask the question in `references/routing-presets.md`, keeping the table in force recommended, and its `worktrees` question when that line says not asked yet, A recommended. Nothing is written before the answers; keeping the table with no `worktrees` answer writes and records nothing. Anything else is this section's one `routing` item: record `.sidequest/board.json`, then write a change to the table as the presets reference says, the whole table, and the answer as `worktrees` inside `settings` (false for A, true for B; a top-level one is ignored and they are asked again). No board file yet and the table kept: `{ "version": 1, "settings": { "worktrees": <answer> } }` is enough.
-
-**Pictures and plans.** Only with sidequest installed, offered with the routing question, apart: where a plan's picture is drawn (a hosted Claude whiteboard kept with their Claude account, which Sidequest never shares, or a page on this machine) and where plans and decisions are read. Neither is asked through the other. Read what is chosen from the published `sidequest.drawPicturesOn` and `sidequest.showPlansIn`, else `settings` in `.sidequest/board.json`; both missing reads as nothing chosen. A choice on file is shown as it is and not asked again. With `hostedPictures: false` there, or no whiteboard tools in this session, say nothing of a whiteboard: that switch keeps pictures local for whoever uses that board file, and for a whole team only where `.sidequest/` is committed. Write each answer in `settings`, in the same `routing` item, as `drawPicturesOn` (`whiteboard` or `page`) and `showPlansIn` (`pane`, `page`, `artifact` or `chat`).
 
 **Rules.** Propose a rule in `.claude/rules/` only for a convention the code or history shows. Give it `paths:` frontmatter so it loads only where it applies. Derive it from this project, never from a template. With live-rules installed, hand the writing to its skill.
 
@@ -84,11 +83,13 @@ Written guidelines found: say so in one line and offer nothing. None found: offe
 
 When nothing passes, say so.
 
+**Codebase map.** For a real codebase with codebase-mapper installed, offer to build the map with its skill.
+
 ## 4. Write, one record for each section's approved items
 
 Everything the human approved in one section is one proposal, never one per item. Through `mcp__quartermaster__proposal`:
 
-1. `operation: create` with the section's `kind` (`plugin`, `routing`, `rule`, `permission` or `docs`), a `target` naming every item (`sidequest and live-rules`), `evidence` left empty, `expect`, `baseline` and a `body` holding each item's exact diff or command and its undo (for a plugin, `claude plugin uninstall <name>@eigenwise-toolshed --scope <scope>`), ending with the undo order below.
+1. `operation: create` with the section's `kind` (`plugin`, `routing`, `rule`, `permission` or `docs`), a `target` naming every item (`sidequest, codebase-mapper and live-rules`), `evidence` left empty, `expect`, `baseline` and a `body` holding each item's exact diff or command and its undo (for a plugin, `claude plugin uninstall <name>@eigenwise-toolshed --scope <scope>`), ending with the undo order below.
 2. `operation: decide`, `decision: approve`, because the human just said yes to it here.
 3. `operation: record-change` with `id` and `files`, every file any of its items touches, once, BEFORE the first write. A plugin install touches `.claude/settings.json`, or `settings.local.json` at local scope.
 4. Make exactly those changes, one after the other, then `operation: update` with `status: applied` in the same turn, and run its check. For the plugins that is before you ask for the reload: the files at `applied` are taken as what the change wrote.

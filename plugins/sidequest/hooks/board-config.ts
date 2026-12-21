@@ -1,5 +1,5 @@
-import { picturePlaceOf, PICTURE_PLACES, planPlaceOf, PLAN_PLACES } from './where-plans-show'
-import type { PicturePlace, PlanPlace } from './where-plans-show'
+import { planPlaceOf, PLAN_PLACES } from './where-plans-show'
+import type { PlanPlace } from './where-plans-show'
 
 export type Tier = { model: string; effort: string; fallback?: string }
 const AGENT_ROLES = ['worker', 'scout', 'outside-code-reviewer'] as const
@@ -27,12 +27,6 @@ export type BoardSettings = {
   pullRequestDiagram?: boolean
   // Where the person reads what a plan has to show. Absent until the person was asked.
   showPlansIn?: PlanPlace
-  // Where a plan's picture is drawn, apart from where it is read. Absent means the whiteboard where one can be drawn.
-  drawPicturesOn?: PicturePlace
-  // The project's switch: false keeps every picture on this machine, whatever anyone's own setting says.
-  hostedPictures?: boolean
-  // Set by the board once a turn of the person's own followed the message that carried the line about the hosted whiteboard.
-  whiteboardNoticeShown?: boolean
 }
 
 export type BoardConfig = {
@@ -284,16 +278,6 @@ const showPlansInFrom = (value: unknown): { showPlansIn?: PlanPlace } => {
   return place === undefined ? {} : { showPlansIn: place }
 }
 
-const drawPicturesOnFrom = (value: unknown): { drawPicturesOn?: PicturePlace } => {
-  const place = picturePlaceOf(value)
-
-  return place === undefined ? {} : { drawPicturesOn: place }
-}
-
-const hostedPicturesFrom = (value: unknown): { hostedPictures?: boolean } => (typeof value === 'boolean' ? { hostedPictures: value } : {})
-
-const whiteboardNoticeShownFrom = (value: unknown): { whiteboardNoticeShown?: boolean } => (value === true ? { whiteboardNoticeShown: true } : {})
-
 const ticketBaseFrom = (value: unknown) => typeof value === 'string' ? { ticketBase: value } : {}
 
 const settingsFrom = (value: unknown): BoardSettings => {
@@ -311,9 +295,6 @@ const settingsFrom = (value: unknown): BoardSettings => {
     ...ticketBaseFrom(settings.ticketBase),
     ...(typeof settings.pullRequestDiagram === 'boolean' ? { pullRequestDiagram: settings.pullRequestDiagram } : {}),
     ...showPlansInFrom(settings.showPlansIn),
-    ...drawPicturesOnFrom(settings.drawPicturesOn),
-    ...hostedPicturesFrom(settings.hostedPictures),
-    ...whiteboardNoticeShownFrom(settings.whiteboardNoticeShown),
     ...(typeof settings.engineeringChecks === 'boolean' ? { engineeringChecks: settings.engineeringChecks } : {}),
   }
 }
@@ -336,7 +317,7 @@ const rejectedNames = (value: unknown, read: (entry: unknown) => unknown): strin
   isRecord(value) ? Object.entries(value).filter(([, entry]) => read(entry) === undefined).map(([name]) => name) : []
 
 const SECTIONS = ['tiers', 'categories', 'settings'] as const
-const SETTING_TYPES = { ticketBase: 'string', engineeringChecks: 'boolean', verify: 'string', planReviewPasses: 'number', [NAME_BEFORE_THE_PLAN_SKILL]: 'number', worktrees: 'boolean', unrouted: 'string', checks: 'string', pullRequestDiagram: 'boolean', hostedPictures: 'boolean', whiteboardNoticeShown: 'boolean' } as const
+const SETTING_TYPES = { ticketBase: 'string', engineeringChecks: 'boolean', verify: 'string', planReviewPasses: 'number', [NAME_BEFORE_THE_PLAN_SKILL]: 'number', worktrees: 'boolean', unrouted: 'string', checks: 'string', pullRequestDiagram: 'boolean' } as const
 
 const sectionProblems = (board: JsonRecord): string[] =>
   SECTIONS.filter(name => board[name] !== undefined && !isRecord(board[name])).map(
@@ -348,11 +329,7 @@ const prefixProblems = (board: JsonRecord): string[] =>
     ? []
     : ['"prefix" must be one to ten letters, like TN, so it is ignored.']
 
-const WHAT_A_WRONG_TYPE_MEANS: Partial<Record<string, string>> = {
-  worktrees: 'it is treated as not answered and the person is asked where builds run',
-  hostedPictures: 'it is ignored and pictures follow the person\'s own setting',
-  whiteboardNoticeShown: 'it reads as not shown',
-}
+const WHAT_A_WRONG_TYPE_MEANS: Partial<Record<string, string>> = { worktrees: 'it is treated as not answered and the person is asked where builds run' }
 
 const settingProblems = (settings: unknown): string[] =>
   isRecord(settings)
@@ -380,11 +357,6 @@ const beforeBuildingProblems = (settings: unknown): string[] => {
 const planPlaceProblems = (settings: unknown): string[] =>
   isRecord(settings) && settings.showPlansIn !== undefined && planPlaceOf(settings.showPlansIn) === undefined
     ? [`setting "showPlansIn" must be one of ${PLAN_PLACES.join(', ')}, so the person is asked again where plans show.`]
-    : []
-
-const picturePlaceProblems = (settings: unknown): string[] =>
-  isRecord(settings) && settings.drawPicturesOn !== undefined && picturePlaceOf(settings.drawPicturesOn) === undefined
-    ? [`setting "drawPicturesOn" must be one of ${PICTURE_PLACES.join(', ')}, so it is ignored and pictures go where the default puts them.`]
     : []
 
 const sharedProblems = (settings: unknown): string[] => {
@@ -433,7 +405,6 @@ const recordProblems = (board: JsonRecord): string[] => {
     ...sharedProblems(board.settings),
     ...beforeBuildingProblems(board.settings),
     ...planPlaceProblems(board.settings),
-    ...picturePlaceProblems(board.settings),
     ...unknownTierProblems(config),
     ...unknownUnroutedProblems(config.settings, config.categories),
   ]
