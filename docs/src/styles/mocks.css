@@ -3,7 +3,7 @@
 
 /* Rendered pictures (Frame.astro) */
 .frame-figure {
-  margin: 1.5rem 0;
+  margin: 1.75rem 0 2rem;
 }
 .frame-figure img {
   display: block;
@@ -11,19 +11,106 @@
   height: auto;
   border: 1px solid var(--sl-color-hairline);
   border-radius: 10px;
+  cursor: zoom-in;
 }
 .frame-figure figcaption {
-  margin-top: 0.5rem;
+  margin-top: 0.6rem;
   font-size: var(--sl-text-sm);
+  line-height: 1.55;
   color: var(--sl-color-gray-2);
 }
-.frame-figure details {
-  margin-top: 0.25rem;
+.frame-caption {
+  display: block;
+}
+.frame-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.35rem;
   font-size: var(--sl-text-xs);
   color: var(--sl-color-gray-3);
 }
+.frame-figure details {
+  flex: 1 1 14rem;
+}
 .frame-figure summary {
   cursor: pointer;
+  width: fit-content;
+}
+.frame-figure details p {
+  margin-top: 0.25rem;
+}
+
+/* The button under a picture that opens it at full size (PictureViewer.astro). */
+.picture-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sl-color-text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.picture-open:hover {
+  border-color: var(--sl-color-text-accent);
+}
+.picture-dialog {
+  width: min(96vw, 100rem);
+  max-width: none;
+  height: min(94vh, 100rem);
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 12px;
+  background: var(--sl-color-bg);
+  color: var(--sl-color-text);
+}
+.picture-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.picture-dialog::backdrop {
+  background: rgb(0 0 0 / 0.7);
+}
+.picture-dialog-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0.75rem 0.6rem 1rem;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  background: var(--sl-color-bg-nav);
+}
+.picture-dialog-caption {
+  flex: 1;
+  margin: 0;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-2);
+}
+.picture-dialog-close {
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--sl-color-gray-4);
+  border-radius: 6px;
+  background: var(--sl-color-bg);
+  color: var(--sl-color-white);
+  font: inherit;
+  font-size: var(--sl-text-sm);
+  cursor: pointer;
+}
+.picture-dialog-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 1rem;
+}
+.picture-dialog-scroll img {
+  display: block;
+  max-width: none;
+  height: auto;
+  margin-inline: auto;
 }
 
 /* Terminal */
@@ -31,9 +118,10 @@
   margin: 1.5rem 0;
 }
 .mock-figure figcaption {
-  margin-top: 0.5rem;
-  font-size: var(--sl-text-xs);
-  color: var(--sl-color-gray-3);
+  margin-top: 0.6rem;
+  font-size: var(--sl-text-sm);
+  line-height: 1.55;
+  color: var(--sl-color-gray-2);
 }
 .mock-window {
   --mock-bg: #0f1419;

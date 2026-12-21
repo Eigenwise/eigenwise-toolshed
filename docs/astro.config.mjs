@@ -2,6 +2,7 @@
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import starlightLlmsTxt from 'starlight-llms-txt';
+import rehypeTableLabels from './src/rehype/table-labels.mjs';
 import remarkPrefixBase from './src/remark/prefix-base.mjs';
 
 // The address the repository's Pages site has. It does not change when the Toolshed's version does.
@@ -17,6 +18,7 @@ export default defineConfig({
     // Commands and file names must stay exactly as typed, so no curly quotes.
     smartypants: false,
     remarkPlugins: [[remarkPrefixBase, { base }]],
+    rehypePlugins: [rehypeTableLabels],
   },
   integrations: [
     starlight({
@@ -26,6 +28,12 @@ export default defineConfig({
       favicon: '/favicon.svg',
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
       customCss: ['./src/styles/theme.css', './src/styles/mocks.css'],
+      expressiveCode: {
+        // A command to copy is drawn as plain code. The terminal window look is kept for the text
+        // drawings of what a tool prints, so the two are never mistaken for each other.
+        defaultProps: { overridesByLang: { 'bash,sh,shell,shellscript,zsh,powershell,ps1': { frame: 'code' } } },
+        styleOverrides: { borderRadius: '10px' },
+      },
       pagination: true,
       plugins: [
         starlightLlmsTxt({

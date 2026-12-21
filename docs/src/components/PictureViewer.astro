@@ -1,0 +1,87 @@
+---
+/**
+ * A "See it larger" button that opens a picture at full size in a dialog over the page.
+ * Frame.astro adds one under every picture, so a page does not use it on its own:
+ *
+ *   <PictureViewer src={picture.src} width={picture.width} height={picture.height} alt="..." caption="..." />
+ *
+ * The dialog is the browser's own <dialog>: Escape closes it, focus stays inside it and returns
+ * to the button after. A wide picture scrolls sideways in it on a phone, at a size you can read.
+ * Clicking the picture on the page opens it too, but the button is the way that always works.
+ */
+interface Props {
+  src: string;
+  width: number;
+  height: number;
+  alt: string;
+  caption: string;
+}
+
+const { src, width, height, alt, caption } = Astro.props;
+---
+
+<button
+  type="button"
+  class="picture-open"
+  data-picture-src={src}
+  data-picture-width={width}
+  data-picture-height={height}
+  data-picture-alt={alt}
+  data-picture-caption={caption}
+>
+  <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14"
+    ><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg
+  >
+  See it larger
+</button>
+
+<script>
+  const SHOWN_SCALE = 2;
+
+  const buildDialog = (): HTMLDialogElement => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'picture-dialog';
+    dialog.setAttribute('aria-label', 'Picture at full size');
+    dialog.innerHTML = `
+      <div class="picture-dialog-bar">
+        <p class="picture-dialog-caption"></p>
+        <button type="button" class="picture-dialog-close">Close</button>
+      </div>
+      <div class="picture-dialog-scroll" tabindex="0" aria-label="Picture, scrolls when larger than the screen">
+        <img alt="" />
+      </div>`;
+    dialog.querySelector('.picture-dialog-close')?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    document.body.append(dialog);
+    return dialog;
+  };
+
+  let dialog: HTMLDialogElement | undefined;
+
+  const openPicture = (button: HTMLElement): void => {
+    dialog ??= buildDialog();
+    const image = dialog.querySelector('img');
+    const caption = dialog.querySelector('.picture-dialog-caption');
+    if (!image || !caption) return;
+    const width = Number(button.dataset.pictureWidth ?? 0);
+    const height = Number(button.dataset.pictureHeight ?? 0);
+    image.src = button.dataset.pictureSrc ?? '';
+    image.alt = button.dataset.pictureAlt ?? '';
+    image.width = Math.round(width / SHOWN_SCALE);
+    image.height = Math.round(height / SHOWN_SCALE);
+    caption.textContent = button.dataset.pictureCaption ?? '';
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>('.picture-dialog-scroll')?.scrollTo(0, 0);
+  };
+
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const button = target?.closest<HTMLElement>('.picture-open');
+    if (button) return openPicture(button);
+    const picture = target?.closest('.frame-figure > img');
+    const ownButton = picture?.parentElement?.querySelector<HTMLElement>('.picture-open');
+    if (ownButton) openPicture(ownButton);
+  });
+</script>

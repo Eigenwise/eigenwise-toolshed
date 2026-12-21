@@ -7,9 +7,14 @@
  * The alt text, the caption and what drew it come from `src/assets/screens/captions.json`, which
  * `npm run screens` writes beside the pictures. A name with no entry there fails the build.
  * The picture is served as the pipeline wrote it: no resizing and no re-encoding.
+ *
+ * The pipeline draws at twice the screen's scale, so the picture is shown at half its pixel size:
+ * the text in it then reads at the size it has in the app. A picture wider than the column shrinks
+ * to fit, and "See it larger" opens it at full size (see PictureViewer.astro).
  */
 import type { ImageMetadata } from 'astro';
 import captions from '../assets/screens/captions.json';
+import PictureViewer from './PictureViewer.astro';
 
 interface Props {
   name: string;
@@ -21,20 +26,34 @@ interface Caption {
   drawnBy: string;
 }
 
+const DRAWN_SCALE = 2;
+
 const pictures = import.meta.glob<{ default: ImageMetadata }>('../assets/screens/*.png', { eager: true });
 const { name } = Astro.props;
 const picture = pictures[`../assets/screens/${name}`]?.default;
 const entry = (captions as Record<string, Caption>)[name];
 if (!picture || !entry) throw new Error(`No rendered picture or caption for ${name}. Run npm run screens in docs/.`);
+const shownWidth = Math.round(picture.width / DRAWN_SCALE);
 ---
 
 <figure class="frame-figure not-content">
-  <img src={picture.src} width={picture.width} height={picture.height} alt={entry.alt} loading="lazy" />
+  <img
+    src={picture.src}
+    width={picture.width}
+    height={picture.height}
+    style={`max-width: min(100%, ${shownWidth}px)`}
+    alt={entry.alt}
+    loading="lazy"
+    decoding="async"
+  />
   <figcaption>
-    {entry.caption}
-    <details>
-      <summary>How this picture is made</summary>
-      <p>{entry.drawnBy}</p>
-    </details>
+    <span class="frame-caption">{entry.caption}</span>
+    <span class="frame-actions">
+      <PictureViewer src={picture.src} width={picture.width} height={picture.height} alt={entry.alt} caption={entry.caption} />
+      <details>
+        <summary>How this picture is made</summary>
+        <p>{entry.drawnBy}</p>
+      </details>
+    </span>
   </figcaption>
 </figure>
