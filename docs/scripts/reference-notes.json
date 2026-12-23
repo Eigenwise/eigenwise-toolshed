@@ -148,7 +148,7 @@
       },
       {
         "path": ".claude/prompt-rules/<name>.md",
-        "what": "A prompt rule: a `prompt` list of words, and the rule the hook brings in when a prompt has one of them. Claude Code does not read this folder, so it needs the plugin installed.",
+        "what": "A prompt rule: a `when` line that says when it applies, and the rule. The hook shows Claude the line, and Claude reads the file when it applies. Claude Code does not read this folder, so it needs the plugin installed.",
         "shared": "Committed like code.",
         "proof": ".claude/prompt-rules/"
       },

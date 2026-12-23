@@ -1,11 +1,12 @@
-import type { EngineInterface, Frozen, PromptSubmitInput, Register, SessionCompactInput, SessionCompactResult, ToolCallInput, ToolCallResult } from 'claude-code'
+import type { EngineInterface, Frozen, PromptContextResult, PromptSubmitInput, Register, SessionCompactInput, SessionCompactResult, ToolCallInput, ToolCallResult } from 'claude-code'
 
-import { groundAfterToolCall, groundAtPrompt } from './grounding'
+import { groundAfterToolCall, groundAtPrompt, isPromptRule, promptRulesShown } from './grounding'
 import type { Grounding } from './grounding'
 import { afterCompaction, afterSwap, EMPTY_LEDGER, isOwingRules, isSwapWithinConversation, withGrounded, withPromptUndone } from './ledger'
 import type { LoopLedger } from './ledger'
 import { isUnreadableIn, loadProjectRules } from './project-rules'
 import type { LoadedRuleFiles, ProjectFiles } from './project-rules'
+import { promptRuleLines } from './rule-block'
 import { attachedRulePath, isRuleFileWrite, projectRelativePath, touchedFilePath } from './touched-file'
 
 type LoadedRules = LoadedRuleFiles & { projectRoot: string }
@@ -66,12 +67,18 @@ const rememberAttachedRule = async ($: EngineInterface, path: string, loop: stri
 const blocksAfterToolCall = async ($: EngineInterface, e: Frozen<ToolCallInput>, result: ToolCallResult): Promise<readonly string[]> => {
   isRuleFileWrittenSinceListing ||= isRuleFileWrite(e)
   const loop = loopOf(e.agentId)
-  const touched = touchedByCall(e, result)
-  const isOwing = isOwingRules(ledgerOf(loop))
-  if (touched === undefined && !isOwing) return []
-  const loaded = await rulesForToolCall($, isOwing || isRuleFileWrittenSinceListing)
+  const loaded = await rulesForToolCall($, isOwingRules(ledgerOf(loop)) || isRuleFileWrittenSinceListing)
+  const touched = relativeTouch(loaded.projectRoot, touchedByCall(e, result))
+  const shown = promptRulesShown(loaded.rules, e.tool === 'Read' ? touched : undefined, result.text ?? '')
 
-  return recordGrounding(loop, ledger => groundAfterToolCall(ledger, loaded.rules, relativeTouch(loaded.projectRoot, touched), isUnreadableIn(loaded)))
+  return recordGrounding(loop, ledger => groundAfterToolCall(ledger, loaded.rules, touched, shown, isUnreadableIn(loaded)))
+}
+
+const withPromptRuleLines = async ($: EngineInterface, context: PromptContextResult): Promise<PromptContextResult> => {
+  const { projectRoot, rules } = await loadRules($, await $.session.root())
+  const promptRules = rules.filter(isPromptRule)
+
+  return promptRules.length === 0 ? context : { ...context, blocks: [...context.blocks, { name: 'liveRules', text: promptRuleLines(projectRoot, promptRules) }] }
 }
 
 const withPromptContext = (e: Frozen<PromptSubmitInput>, blocks: readonly string[]): Frozen<PromptSubmitInput> =>
@@ -91,6 +98,14 @@ const withToolContext = (result: ToolCallResult, blocks: readonly string[]): Too
 const replacedConversation = (e: Frozen<SessionCompactInput>, compacted: SessionCompactResult): boolean => e.trigger !== 'precompute' && compacted.skip === undefined
 
 export const register: Register = on => {
+  // The host asks once for each conversation, a helper agent's own included, and again after a compaction. Nothing is
+  // added to a later message.
+  on('prompt.context', async ($, e, next) => {
+    const context = await next(e)
+
+    return withPromptRuleLines($, context).catch(() => context)
+  }).catch(($, e, next) => next(e))
+
   // Claude itself loads scoped rules for some shell reads. Its own attachment tells us exactly which rule reached
   // which conversation. Leave this first copy to Claude, even when the action has no structured file argument.
   on('prompt.attachment', { type: 'nested_memory' }, async ($, e, next) => {
@@ -116,7 +131,7 @@ export const register: Register = on => {
     if (e.command !== undefined) return next(e)
     const loaded = await loadRules($, await $.session.root())
     const before = ledgerOf(MAIN_CONVERSATION)
-    const grounding = groundAtPrompt(before, loaded.rules, e.text, isUnreadableIn(loaded))
+    const grounding = groundAtPrompt(before, loaded.rules, isUnreadableIn(loaded))
     ledgers.set(MAIN_CONVERSATION, grounding.ledger)
     const entered = await next(withPromptContext(e, grounding.blocks))
     if (entered.drop !== undefined) ledgers.set(MAIN_CONVERSATION, withPromptUndone(ledgerOf(MAIN_CONVERSATION), before, grounding.ledger))

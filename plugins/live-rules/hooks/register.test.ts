@@ -6,13 +6,15 @@ const API_RULE_PATH = '/repo/.claude/rules/api.md'
 const API_RULE = '---\npaths:\n  - "src/api/**"\n---\n# API\nKeep handlers thin.\n'
 const API_RULE_EDITED = '---\npaths:\n  - "src/api/**"\n---\n# API\nKeep handlers thinner.\n'
 const RELEASE_RULE_PATH = '/repo/.claude/prompt-rules/release.md'
-const RELEASE_RULE = '---\nprompt:\n  - release\n  - /\\bv\\d+\\.\\d+/\n---\n# Releases\nUse the release script.\n'
+const RELEASE_RULE = '---\nwhen: before anything is released\n---\n# Releases\nUse the release script.\n'
+const RELEASE_RULE_EDITED = RELEASE_RULE.replace('release script', 'new release script')
+const WORDS_ONLY_RULE = '---\nprompt:\n  - 发布\n  - /\\bv\\d+\\.\\d+/\n---\n# Releases\nUse the release script.\n'
 const ALWAYS_RULE_PATH = '/repo/.claude/rules/style.md'
 
 const API_AFTER_COMPACTION =
   'Live Rules: this project rule still applies. It is put back because the conversation was compacted.\n\nFrom .claude/rules/api.md:\n# API\nKeep handlers thin.'
 const API_CHANGED = 'Live Rules: this project rule changed since it was loaded, this is its text now.\n\nFrom .claude/rules/api.md:\n# API\nKeep handlers thinner.'
-const RELEASE_FOR_PROMPT = 'Live Rules: this project rule matches this prompt.\n\nFrom .claude/prompt-rules/release.md:\n# Releases\nUse the release script.'
+const RELEASE_CHANGED = 'Live Rules: this project rule changed since it was loaded, this is its text now.\n\nFrom .claude/prompt-rules/release.md:\n# Releases\nUse the new release script.'
 const RELEASE_AFTER_COMPACTION =
   'Live Rules: this project rule still applies. It is put back because the conversation was compacted.\n\nFrom .claude/prompt-rules/release.md:\n# Releases\nUse the release script.'
 
@@ -24,6 +26,7 @@ type Project = {
   isCompactionSkipped: boolean
   isToolRefused: boolean
   isToolErrored: boolean
+  toolText: string | undefined
   promptHeld: { arrived: () => void; release: Promise<void> } | undefined
   root: string
   folder: string
@@ -54,7 +57,7 @@ const entriesUnder = (files: ReadonlyMap<string, string>, folder: string): FsEnt
 // Stands for the engine: a project at /repo whose files the test changes, a tool that answers, a compaction that
 // stands, and the prompts as they entered.
 const standInForEngine = (on: On, files: Record<string, string>): Project => {
-  const project: Project = { files: new Map(Object.entries(files)), reads: [], isReadBroken: false, isListBroken: false, isCompactionSkipped: false, isToolRefused: false, isToolErrored: false, promptHeld: undefined, root: '/repo', folder: '/repo', promptContexts: [] }
+  const project: Project = { files: new Map(Object.entries(files)), reads: [], isReadBroken: false, isListBroken: false, isCompactionSkipped: false, isToolRefused: false, isToolErrored: false, toolText: undefined, promptHeld: undefined, root: '/repo', folder: '/repo', promptContexts: [] }
   on('session.root', () => ({ value: project.root }))
   on('session.cwd', () => ({ value: project.folder }))
   on('fs.list', (_, e) => {
@@ -79,7 +82,7 @@ const standInForEngine = (on: On, files: Record<string, string>): Project => {
   on('tool.call', () => {
     if (project.isToolRefused) return { deny: 'not allowed here' }
 
-    return project.isToolErrored ? { isError: true, result: 'File has not been read yet.', text: 'File has not been read yet.' } : { result: 'the tool ran' }
+    return project.isToolErrored ? { isError: true, result: 'File has not been read yet.', text: 'File has not been read yet.' } : { result: 'the tool ran', ...(project.toolText === undefined ? {} : { text: project.toolText }) }
   })
   on('session.compact', () => (project.isCompactionSkipped ? { skip: 'not now' } : { messages: SUMMARY_ONLY }))
   on('prompt.submit', async (_, e) => {
@@ -90,6 +93,7 @@ const standInForEngine = (on: On, files: Record<string, string>): Project => {
     return e.text.includes('drop me') ? { drop: 'the person took it back' } : { text: e.text }
   })
   on('session.load', () => ({ skip: 'not now' }))
+  on('prompt.context', (_, e) => ({ blocks: e.blocks }))
 
   return project
 }
@@ -98,6 +102,12 @@ const readFile = ($: Engine, path: string, agentId?: string) => $.tool.call({ to
 const runCommand = ($: Engine, agentId?: string) => $.tool.call({ tool: 'Bash', command: 'ls', ...(agentId === undefined ? {} : { agentId }) })
 const typePrompt = ($: Engine, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
 const compact = ($: Engine, agentId?: string) => $.session.compact({ trigger: 'auto', messages: SUMMARY_ONLY, ...(agentId === undefined ? {} : { agentId }) })
+
+const linesInFront = async ($: Engine): Promise<string[]> => {
+  const { blocks } = await $.prompt.context({ blocks: [{ name: 'currentDate', text: 'today' }] })
+
+  return blocks.filter(block => block.name === 'liveRules').flatMap(block => block.text.split('\n').filter(line => line.startsWith('- ')))
+}
 
 const NATIVE_API_RULE = `Contents of ${API_RULE_PATH}:\n\n# API\nKeep handlers thin.\n`
 
@@ -155,11 +165,12 @@ test('if Claude restores one of two owed rules, the next prompt carries only the
   const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE, [RELEASE_RULE_PATH]: RELEASE_RULE })
   on('prompt.attachment', (_, e) => ({ text: e.text }))
   await typePrompt($, 'prepare the release')
+  await readFile($, RELEASE_RULE_PATH)
   await readFile($, '/repo/src/api/users.ts')
   await compact($)
   await $.prompt.attachment({ type: 'nested_memory', origin: { kind: 'engine' }, text: NATIVE_API_RULE })
   await typePrompt($, 'carry on')
-  expect(project.promptContexts).toEqual([[RELEASE_FOR_PROMPT], [RELEASE_AFTER_COMPACTION]])
+  expect(project.promptContexts).toEqual([undefined, [RELEASE_AFTER_COMPACTION]])
 })
 
 test('a newly attached rule includes an external edit once, without an extra changed notice on Read', async ($, on) => {
@@ -236,16 +247,78 @@ test('after a compaction with no tool call in between the next prompt carries th
   expect(project.promptContexts).toEqual([undefined, [API_AFTER_COMPACTION], undefined])
 })
 
-test('a prompt with the keyword carries the prompt rule once, a second one nothing, and after a compaction it is owed again', async ($, on) => {
-  const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE })
+test('a conversation starts with one line for each prompt rule, in the words of its file, and no message brings a rule in', async ($, on) => {
+  const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE, '/repo/.claude/prompt-rules/old/versions.md': WORDS_ONLY_RULE, [API_RULE_PATH]: API_RULE })
 
-  await typePrompt($, 'time to release')
-  await typePrompt($, 'release it to v2.1 as well')
-  await typePrompt($, 'the relationship view looks off')
+  expect(await linesInFront($)).toEqual(['- release.md: before anything is released', '- old/versions.md: about 发布, /\\bv\\d+\\.\\d+/'])
+  await typePrompt($, 'release v2.1')
+
+  expect(project.promptContexts).toEqual([undefined])
+})
+
+test('a project with no prompt rule gets no block', async ($, on) => {
+  standInForEngine(on, { [API_RULE_PATH]: API_RULE, '/repo/.claude/prompt-rules/empty.md': '# No line\n' })
+
+  expect((await $.prompt.context({ blocks: [] })).blocks).toEqual([])
+})
+
+test('a listing that throws leaves the conversation its other context', async ($, on) => {
+  const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE })
+  project.isListBroken = true
+
+  expect((await $.prompt.context({ blocks: [{ name: 'currentDate', text: 'today' }] })).blocks).toEqual([{ name: 'currentDate', text: 'today' }])
+})
+
+test('a prompt rule Claude read goes back after a compaction, and one it never read does not', async ($, on) => {
+  const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE, '/repo/.claude/prompt-rules/other.md': WORDS_ONLY_RULE })
+
+  await typePrompt($, 'ship it')
+  await readFile($, RELEASE_RULE_PATH)
   await compact($)
   await typePrompt($, 'fix the upload')
+  await typePrompt($, 'and then')
 
-  expect(project.promptContexts).toEqual([[RELEASE_FOR_PROMPT], undefined, undefined, [RELEASE_AFTER_COMPACTION]])
+  expect(project.promptContexts).toEqual([undefined, [RELEASE_AFTER_COMPACTION], undefined])
+})
+
+test('a prompt rule a shell command printed counts as read', async ($, on) => {
+  const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE.replaceAll('\n', '\r\n') })
+
+  await typePrompt($, 'ship it')
+  project.toolText = RELEASE_RULE.replaceAll('\n', '\r\n')
+  await runCommand($)
+  await compact($)
+  await typePrompt($, 'carry on')
+
+  expect(project.promptContexts).toEqual([undefined, [RELEASE_AFTER_COMPACTION]])
+})
+
+test('a prompt rule edited since Claude read it is told once with the next prompt, and reading it again tells nothing', async ($, on) => {
+  const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE })
+
+  await typePrompt($, 'ship it')
+  await readFile($, RELEASE_RULE_PATH)
+  project.files.set(RELEASE_RULE_PATH, RELEASE_RULE_EDITED)
+  await typePrompt($, 'go on')
+  await typePrompt($, 'and then')
+  project.files.set(RELEASE_RULE_PATH, RELEASE_RULE)
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/.claude/rules/other.md', old_string: 'a', new_string: 'b' })
+  const readAgain = await readFile($, RELEASE_RULE_PATH)
+  await typePrompt($, 'carry on')
+
+  expect(readAgain.context).toBe(undefined)
+  expect(project.promptContexts).toEqual([undefined, [RELEASE_CHANGED], undefined, undefined])
+})
+
+test('reading an owed prompt rule after a compaction leaves nothing to put back', async ($, on) => {
+  standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE })
+
+  await typePrompt($, 'ship it')
+  await readFile($, RELEASE_RULE_PATH)
+  await compact($)
+
+  expect((await readFile($, RELEASE_RULE_PATH)).context).toBe(undefined)
+  expect((await runCommand($)).context).toBe(undefined)
 })
 
 test('a rule edited between two touches is put in front of the model once, with the new text', async ($, on) => {
@@ -410,20 +483,22 @@ test('rules are read again when the project root moves, as into a worktree', asy
 
 // The test kit answers no successful session.load (its `{ id }` is the engine's alone), so a swap that stands is
 // tested on the ledger in grounding.test.ts; here, one a hook vetoed.
-test('a rewind that was vetoed forgets nothing: the rule is still in front, so a second matching prompt adds nothing', async ($, on) => {
-  const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE })
+test('a rewind that was vetoed forgets nothing: an edited rule that is still in front is told', async ($, on) => {
+  const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE })
 
-  await typePrompt($, 'time to release')
+  await typePrompt($, 'start')
+  await readFile($, '/repo/src/api/users.ts')
   await $.session.load({ id: 'session-1', messages: SUMMARY_ONLY })
-  await typePrompt($, 'release it after all')
+  project.files.set(API_RULE_PATH, API_RULE_EDITED)
+  await typePrompt($, 'go on')
 
-  expect(project.promptContexts).toEqual([[RELEASE_FOR_PROMPT], undefined])
+  expect((await readFile($, '/repo/src/api/users.ts')).context).toEqual([API_CHANGED])
 })
 
 test('the first tool call after a compaction that touches an owed path rule\'s file leaves that rule to the host, and carries the rest', async ($, on) => {
   standInForEngine(on, { [API_RULE_PATH]: API_RULE, [RELEASE_RULE_PATH]: RELEASE_RULE })
 
-  await typePrompt($, 'time to release')
+  await readFile($, RELEASE_RULE_PATH)
   await readFile($, '/repo/src/api/users.ts')
   await compact($)
   const touching = await readFile($, '/repo/src/api/orders.ts')
@@ -433,13 +508,15 @@ test('the first tool call after a compaction that touches an owed path rule\'s f
   expect(later.context).toBe(undefined)
 })
 
-test('a prompt that is dropped delivers nothing, so the next matching prompt carries the rule', async ($, on) => {
+test('a prompt that is dropped delivers nothing, so the next one carries what is owed', async ($, on) => {
   const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE })
 
-  await typePrompt($, 'time to release, drop me')
-  await typePrompt($, 'time to release')
+  await readFile($, RELEASE_RULE_PATH)
+  await compact($)
+  await typePrompt($, 'carry on, drop me')
+  await typePrompt($, 'carry on')
 
-  expect(project.promptContexts).toEqual([[RELEASE_FOR_PROMPT], [RELEASE_FOR_PROMPT]])
+  expect(project.promptContexts).toEqual([[RELEASE_AFTER_COMPACTION], [RELEASE_AFTER_COMPACTION]])
 })
 
 test('an errored tool call is no touch: owed rules for that file still go back, and a first touch is not recorded', async ($, on) => {
@@ -504,17 +581,6 @@ test('a prompt reads no rule file it read before: unchanged files are listed, no
   expect(project.reads.length).toBe(2)
 })
 
-test('an edited rule is read once more and applies from the next prompt', async ($, on) => {
-  const project = standInForEngine(on, { [RELEASE_RULE_PATH]: RELEASE_RULE })
-
-  await typePrompt($, 'start')
-  project.files.set(RELEASE_RULE_PATH, RELEASE_RULE.replace('Use the release script.', 'Use the new release script.'))
-  await typePrompt($, 'time to release')
-
-  expect(project.reads).toEqual([RELEASE_RULE_PATH, RELEASE_RULE_PATH])
-  expect(project.promptContexts[1]?.[0]?.endsWith('Use the new release script.')).toBe(true)
-})
-
 test('a dropped prompt undoes only its own changes: a compaction while it was in flight still owes the rule', async ($, on) => {
   const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE })
   let arrived: () => void = () => undefined
@@ -554,7 +620,7 @@ test('an owed rule that cannot be read right now stays owed and goes back once i
 test('an owed rule whose folder cannot be listed stays owed, and one that is gone is let go', async ($, on) => {
   const project = standInForEngine(on, { [API_RULE_PATH]: API_RULE, [RELEASE_RULE_PATH]: RELEASE_RULE })
 
-  await typePrompt($, 'time to release')
+  await readFile($, RELEASE_RULE_PATH)
   await readFile($, '/repo/src/api/users.ts')
   await compact($)
   project.isListBroken = true

@@ -1,7 +1,7 @@
 {
   "name": "live-rules",
   "version": "3.3.4",
-  "description": "Write and audit .claude/rules/ files, and keep path and prompt rules in front of Claude after compaction. In-process hook, runs no process.",
+  "description": "Write and audit .claude/rules/ files, tell Claude when each prompt rule applies, and keep path and prompt rules in front of it after compaction. In-process hook, runs no process.",
   "license": "MIT",
   "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
   "engines": { "claude-code": ">=2.1.333" },

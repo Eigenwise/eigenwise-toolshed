@@ -14,7 +14,7 @@ const ruleFrom = (made: ProjectRule | undefined): ProjectRule => {
 
 const API_RULE = ruleFrom(pathRuleOf('.claude/rules/api.md', '---\npaths: ["src/api/**"]\n---\n# API\nKeep handlers thin.\n'))
 const API_RULE_EDITED = ruleFrom(pathRuleOf('.claude/rules/api.md', '---\npaths: ["src/api/**"]\n---\n# API\nKeep handlers thinner.\n'))
-const RELEASE_RULE = ruleFrom(promptRuleOf('.claude/prompt-rules/release.md', '---\nprompt: [release]\n---\n# Release\nUse the release script.\n'))
+const RELEASE_RULE = ruleFrom(promptRuleOf('.claude/prompt-rules/release.md', '---\nwhen: before anything is released\n---\n# Release\nUse the release script.\n'))
 
 test('a rule moves from new to current, and to changed when its text differs from what was grounded', async () => {
   const grounded = withGrounded(EMPTY_LEDGER, [API_RULE])
@@ -65,35 +65,22 @@ test('an owed rule whose file is gone is let go', async () => {
   expect(next.ledger.owed.size).toBe(0)
 })
 
-test('a prompt rule is carried by the first matching prompt only, and owed again after a compaction', async () => {
-  const first = groundAtPrompt(EMPTY_LEDGER, [RELEASE_RULE], 'cut the release')
-  const second = groundAtPrompt(first.ledger, [RELEASE_RULE], 'release it again')
-  const unrelated = groundAtPrompt(EMPTY_LEDGER, [RELEASE_RULE], 'fix the upload')
-  const afterCompacting = groundAtPrompt(afterCompaction(second.ledger), [RELEASE_RULE], 'fix the upload')
-
-  expect(first.blocks).toEqual([ruleBlock('prompt', [RELEASE_RULE])])
-  expect(second.blocks).toEqual([])
-  expect(unrelated.blocks).toEqual([])
-  expect(afterCompacting.blocks).toEqual([ruleBlock('compacted', [RELEASE_RULE])])
-})
-
 test('the block names each rule by its project path and gives its body', async () => {
   expect(ruleBlock('compacted', [API_RULE])).toBe(
     'Live Rules: this project rule still applies. It is put back because the conversation was compacted.\n\nFrom .claude/rules/api.md:\n# API\nKeep handlers thin.',
   )
-  expect(ruleBlock('prompt', [RELEASE_RULE, API_RULE]).split('\n\n')).toEqual([
-    'Live Rules: these project rules match this prompt.',
+  expect(ruleBlock('compacted', [RELEASE_RULE, API_RULE]).split('\n\n')).toEqual([
+    'Live Rules: these project rules still apply. They are put back because the conversation was compacted.',
     'From .claude/prompt-rules/release.md:\n# Release\nUse the release script.',
     'From .claude/rules/api.md:\n# API\nKeep handlers thin.',
   ])
 })
 
-test('after a rewind or a branch a prompt rule is carried again by the next matching prompt, and still owed after a compaction', async () => {
-  const carried = groundAtPrompt(EMPTY_LEDGER, [RELEASE_RULE], 'cut the release')
-  const swapped = afterConversationSwap(carried.ledger)
+test('after a rewind or a branch a prompt rule Claude read is still owed after a compaction', async () => {
+  const swapped = afterConversationSwap(withGrounded(EMPTY_LEDGER, [RELEASE_RULE]))
 
-  expect(groundAtPrompt(swapped, [RELEASE_RULE], 'release it after all').blocks).toEqual([ruleBlock('prompt', [RELEASE_RULE])])
-  expect([...afterCompaction(swapped).owed]).toEqual(['.claude/prompt-rules/release.md'])
+  expect(groundAtPrompt(swapped, [RELEASE_RULE]).blocks).toEqual([])
+  expect(groundAtPrompt(afterCompaction(swapped), [RELEASE_RULE]).blocks).toEqual([ruleBlock('compacted', [RELEASE_RULE])])
 })
 
 test('an owed path rule whose file the first tool call touches is left to the host, and the other owed rules still go back', async () => {
