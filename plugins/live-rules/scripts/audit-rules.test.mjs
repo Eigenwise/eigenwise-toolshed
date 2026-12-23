@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { effectivePatterns } from "./rule-frontmatter.mjs";
 import { listProjectFiles } from "./project-files.mjs";
 import { formatAuditTable } from "./audit-table.mjs";
-import { promptMatchers, promptMatches } from "./prompt-entries.mjs";
 import { auditRulesDirectory, isSamePath } from "./rule-audit.mjs";
 import { parseFrontmatterLines, splitFrontmatter } from "./rule-files.mjs";
 
@@ -252,37 +251,27 @@ test("an ordinary rule over the limit still warns, even beside the codebase map"
   assert.equal(report.skippedCodebaseMapFiles, 1);
 });
 
-test("a prompt entry matches whole words in any case, phrases across whitespace, and /expressions/", () => {
-  const matches = (declared, prompt) => promptMatches(promptMatchers(declared), prompt);
-  assert.equal(matches(["ship"], "Ship it"), true);
-  assert.equal(matches(["ship"], "the relationship"), false);
-  assert.equal(matches("cut a release, hotfix", "cut  a release"), true);
-  assert.equal(matches(["/\\bv\\d+\\.\\d+/"], "bump to V2.3"), true);
-  assert.equal(matches(["/\\bv\\d+\\.\\d+/"], "bump the version"), false);
-  assert.deepEqual(promptMatchers(["/(/", ""]), []);
-});
-
 test("a prompt rule in .claude/rules/ is told to move to .claude/prompt-rules/", () => {
   const root = makeProject({ ".claude/rules/release.md": "---\nprompt: [release]\nkeywords: [ship]\n---\n# Release\n" });
   const findings = audit(root).rules[0].findings;
   assert.deepEqual(findings.map((finding) => finding.code), ["ignored-field", "ignored-field"]);
-  for (const finding of findings) assert.match(finding.fix, /\.claude\/prompt-rules\/ with a "prompt" list/);
+  for (const finding of findings) assert.match(finding.fix, /\.claude\/prompt-rules\/ with a "when" line/);
 });
 
-test("prompt rules are audited: a clean one, one with no usable entry, one over the path-scoped budget, one unreadable", () => {
+test("prompt rules are audited: a clean one, one with only words, one with neither, one over the path-scoped budget, one unreadable", () => {
   const root = makeProject({
-    ".claude/prompt-rules/release.md": "---\nprompt:\n  - release\n---\n# Release\nUse the script.\n",
+    ".claude/prompt-rules/release.md": "---\nwhen: before anything is released\n---\n# Release\nUse the script.\n",
     ".claude/prompt-rules/empty.md": "---\nprompt: []\n---\n# Empty\n",
-    ".claude/prompt-rules/bad-expression.md": "---\nprompt:\n  - /(/\n---\n# Bad\n",
-    ".claude/prompt-rules/long.md": `---\nprompt: [deploy]\n---\n# Deploy\n${"x".repeat(1600)}`,
-    ".claude/prompt-rules/longer.md": `---\nprompt: [deploy]\n---\n# Deploy\n${"x".repeat(2100)}`,
+    ".claude/prompt-rules/words.md": "---\nprompt:\n  - release\n---\n# Words\n",
+    ".claude/prompt-rules/long.md": `---\nwhen: before a deploy\n---\n# Deploy\n${"x".repeat(1600)}`,
+    ".claude/prompt-rules/longer.md": `---\nwhen: before a deploy\n---\n# Deploy\n${"x".repeat(2100)}`,
     ".claude/prompt-rules/broken.md": "---\nprompt: [a\nnot a pair\n---\nBody",
   });
   const report = audit(root);
   const codesOf = (file) => report.promptRules.find((rule) => rule.file === file).findings.map((finding) => finding.code);
   assert.deepEqual(codesOf("release.md"), []);
-  assert.deepEqual(codesOf("empty.md"), ["no-prompt-entry"]);
-  assert.deepEqual(codesOf("bad-expression.md"), ["no-prompt-entry"]);
+  assert.deepEqual(codesOf("empty.md"), ["no-when"]);
+  assert.deepEqual(codesOf("words.md"), ["words-only"]);
   assert.deepEqual(codesOf("long.md"), []);
   assert.deepEqual(codesOf("longer.md"), ["over-budget"]);
   assert.deepEqual(codesOf("broken.md"), ["parse-error"]);
@@ -296,7 +285,7 @@ test("the table shows prompt rules in their own section, and --file can name one
   const result = spawnSync(process.execPath, [SCRIPT, "--table", "--file", ".claude/prompt-rules/empty.md"], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /Prompt rules in .*prompt-rules/);
-  assert.match(result.stdout, /WARNING empty\.md: no usable "prompt" entry/);
+  assert.match(result.stdout, /WARNING empty\.md: no "when" line/);
   assert.doesNotMatch(result.stdout, /^a\.md/m);
 });
 
@@ -307,7 +296,7 @@ test("a rule file whose name says nothing is flagged, in both folders, and a rea
     ".claude/rules/untitled.md": "# Log in English\n",
     ".claude/rules/rule-of-three.md": "# Rule of three\n",
     ".claude/rules/map/007.md": '---\npaths: ["src/**"]\n---\n# Area\n',
-    ".claude/prompt-rules/Note_3.md": "---\nprompt: [release]\n---\n# Release\n",
+    ".claude/prompt-rules/Note_3.md": "---\nwhen: before a release\n---\n# Release\n",
   });
   const report = audit(root);
   const unclear = [...report.rules, ...report.promptRules].filter((rule) => rule.findings.some((finding) => finding.code === "unclear-name")).map((rule) => rule.file);

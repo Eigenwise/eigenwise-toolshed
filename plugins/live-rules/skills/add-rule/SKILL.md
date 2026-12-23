@@ -5,7 +5,7 @@ description: Turn "from now on, when X, do Y" into a rule file, prompt rule or p
 
 # Add a rule
 
-Claude Code loads `.claude/rules/*.md` by itself. You write the file and check it. This plugin's in-process hook adds prompt rules and puts rules back after a compaction.
+Claude Code loads `.claude/rules/*.md` by itself. You write the file and check it. This plugin's in-process hook tells Claude when each prompt rule applies and puts rules back after a compaction.
 
 ## 1. Pick the shape
 
@@ -16,10 +16,10 @@ Infer as much as you can from the request. Ask only for what you cannot tell, an
 | Always | `.claude/rules/<name>.md`, no `paths` | At session start, and again after compaction |
 | Files matching a glob | `.claude/rules/<name>.md` with `paths` | On the first touch of a matching file, and again on the first such touch after a compaction |
 | A directory | `.claude/rules/<name>.md` with `paths: ["<dir>/**"]` | Same |
-| A word or phrase in the prompt ("when I say X") | `.claude/prompt-rules/<name>.md` with a `prompt` list | This plugin's hook adds it to a prompt that has one of the words |
+| A moment or a kind of work, whatever the files ("before a release", "when I ask for X") | `.claude/prompt-rules/<name>.md` with a `when` line | This plugin shows Claude the line in every conversation, and Claude reads the file when it applies |
 | A procedure to run on request | `.claude/skills/<name>/SKILL.md` | The description is the trigger. The body loads when it is used |
 
-Claude Code itself never reacts to a word in a prompt. A prompt rule works only where this plugin is installed, unlike a native rule, so say that in your report when you write one. A teammate without the plugin gets nothing from it.
+A prompt rule works only where this plugin is installed, unlike a native rule, so say that in your report when you write one. A teammate without the plugin gets nothing from it.
 
 After a compaction: the host reloads an always-loaded rule at once, and a path rule on the first matching touch after it. This plugin's hook puts every path and prompt rule that was in front of Claude back right after the compaction, at the next tool result or prompt, without waiting for that touch. So a path rule is fine for something that has to hold through a long session, as long as the plugin is installed. Keep always-loaded rules few and short: they cost context on every turn, and a `CLAUDE.md` past about 200 lines is followed less well.
 
@@ -50,20 +50,18 @@ Prompt rule, in `.claude/prompt-rules/<name>.md`:
 
 ```markdown
 ---
-prompt:
-  - release
-  - "cut a release"
+when: before anything is released
 ---
 # Releases go through the release script
 
 - Run the release script. Never tag by hand.
 ```
 
-Rules for the `prompt` list:
+The `when` line:
 
-- Each entry is a word or phrase. It matches in any case, on whole words only: `ship` does not fire on "relationship".
-- An entry between slashes is a regular expression, matched in any case: `/\bv\d+\.\d+/`.
-- Pick the words the user actually says. A word that turns up in most prompts brings the rule into all of them.
+- One short plain sentence part that says when the rule applies: "before anything is released", "when a mail to customers is written". Every conversation carries it.
+- Name the moment, not the words somebody might say. Claude goes by meaning, in any language, also when the work gets there by itself.
+- Narrow enough to stay away from other work. "When code changes" brings the rule into everything: that is an always-loaded rule.
 
 Skill: frontmatter `name` and a `description` under 200 characters that starts with when to use it ("Use when the user asks to cut a release"). The body is the procedure.
 
@@ -95,4 +93,4 @@ For a skill there is nothing to audit. Check that the description reads as a tri
 
 ## 4. Report
 
-Say in two lines: the file path, and when it loads. A new rule file takes effect in the next session, or when Claude next touches a matching file. A new prompt rule takes effect from the next prompt. Tell the user to commit it if they want the team to have it, and for a prompt rule that teammates need this plugin installed.
+Say in two lines: the file path, and when it loads. A new rule file takes effect in the next session, or when Claude next touches a matching file. A new prompt rule takes effect in the next conversation, or after a compaction. Tell the user to commit it if they want the team to have it, and for a prompt rule that teammates need this plugin installed.

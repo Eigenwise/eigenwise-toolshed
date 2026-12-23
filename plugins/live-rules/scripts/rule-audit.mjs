@@ -3,9 +3,9 @@ import path from "node:path";
 import { UsageError } from "./command-line.mjs";
 import { compilePathPattern, isNegatedPattern } from "./path-match.mjs";
 import { listProjectFiles } from "./project-files.mjs";
-import { promptMatchers } from "./prompt-entries.mjs";
 import { effectivePatterns } from "./rule-frontmatter.mjs";
 import { listMarkdownFiles, readRuleFile } from "./rule-files.mjs";
+import { onOneLine, whenItApplies } from "./when-it-applies.mjs";
 
 export const ALWAYS_LOADED_BUDGET_BYTES = 1500;
 export const SCOPED_BUDGET_BYTES = 2048;
@@ -18,13 +18,14 @@ export const CODEBASE_MAP_CARDS_FOLDER = "map/";
 const NAME_THAT_SAYS_NOTHING = /^(?:[\d\s._-]*\d[\d\s._-]*|(?:rules?|notes?|untitled|new|misc|todo|temp|tmp|draft|test)[\d\s._-]*)$/i;
 
 const MOVE_TO_PROMPT_RULES =
-  'Rules cannot match prompt words. Move the file to .claude/prompt-rules/ with a "prompt" list of the words; the Live Rules hook brings it in when a prompt has one.';
+  'Move the file to .claude/prompt-rules/ with a "when" line that says when the rule applies; Live Rules shows Claude that line, and Claude reads the file when it does.';
 
 const FIELDS_CLAUDE_CODE_IGNORES = {
   globs: 'Rename the key to "paths".',
   glob: 'Rename the key to "paths".',
   dirs: 'Move each directory into "paths" as "<dir>/**".',
   dir: 'Move the directory into "paths" as "<dir>/**".',
+  when: MOVE_TO_PROMPT_RULES,
   prompt: MOVE_TO_PROMPT_RULES,
   prompts: MOVE_TO_PROMPT_RULES,
   keywords: MOVE_TO_PROMPT_RULES,
@@ -97,10 +98,10 @@ function auditRule(rule, projectFiles, duplicateFindings) {
   return { file: rule.file, scope, paths: rule.patterns ?? [], bodyBytes: rule.bodyBytes, findings };
 }
 
-// A prompt rule loads only when a prompt has one of its words, so it is held to the path-scoped budget.
+// A prompt rule loads only when Claude reads it, so it is held to the path-scoped budget.
 function auditPromptRule(rule) {
   if (rule.parseError !== undefined) return unreadableRule(rule);
-  const findings = [...unclearNameFindings(rule.file), ...promptEntryFindings(rule.data), ...budgetFindings(rule.bodyBytes, false)];
+  const findings = [...unclearNameFindings(rule.file), ...whenFindings(rule.data), ...budgetFindings(rule.bodyBytes, false)];
   return { file: rule.file, scope: "prompt", paths: [], bodyBytes: rule.bodyBytes, findings };
 }
 
@@ -111,10 +112,11 @@ function unclearNameFindings(file) {
   return [makeFinding("unclear-name", "warning", `the name "${name}" says nothing about the rule`, fix)];
 }
 
-function promptEntryFindings(data) {
-  if (promptMatchers(data.prompt).length > 0) return [];
-  const fix = 'Add a "prompt" list of the words or phrases that should bring the rule in, or /regular expressions/ between slashes.';
-  return [makeFinding("no-prompt-entry", "warning", 'no usable "prompt" entry, so no prompt ever brings this rule in', fix)];
+function whenFindings(data) {
+  if (onOneLine(data.when) !== "") return [];
+  const fix = 'Add one line that says when the rule applies, for example "when: before anything is released".';
+  if (whenItApplies(data) === undefined) return [makeFinding("no-when", "warning", 'no "when" line, so Claude is never told about this rule', fix)];
+  return [makeFinding("words-only", "warning", 'only a "prompt" list of words: it works, but a line says better when the rule applies', `${fix} Then drop "prompt".`)];
 }
 
 function makeFinding(code, severity, message, fix) {

@@ -14,7 +14,7 @@ Claude Code loads markdown files from `.claude/rules/` by itself. That is a simp
 
 - A rule with a wrong file pattern loads for nothing, and nothing tells you.
 - A rule with no pattern loads in every session, and every session pays for it.
-- A rule cannot react to a word in your request. Claude Code has nothing for that.
+- A rule can be tied to files, but not to a moment like "before a release".
 - After a compaction, Claude Code often puts a rule for some files back by itself, but not always. When it does not, the rule is gone until Claude touches one of those files again.
 
 So people write a rule, see no effect, and stop trusting rules.
@@ -34,7 +34,7 @@ Two skills and a small hook. Claude Code does most of the loading. The hook fill
 | --- | --- |
 | Always | `.claude/rules/<name>.md` |
 | These files, or this folder | The same file, with a `paths` list so it loads only there |
-| When I mention a word | `.claude/prompt-rules/<name>.md`, with a `prompt` list of the words |
+| At a certain moment, like before a release | `.claude/prompt-rules/<name>.md`, with one `when` line that says so |
 | When I ask for a procedure | `.claude/skills/<name>/SKILL.md` |
 
 ## What the hook keeps in
@@ -42,10 +42,12 @@ Two skills and a small hook. Claude Code does most of the loading. The hook fill
 Claude Code loads a scoped rule when it recognizes a matching file access. That includes reading one file with `cat`. Live Rules records the rule Claude Code attached to that conversation. Printing the same file name with `echo` does not load it. After compaction Claude Code sometimes restores a rule itself. The hook makes restoration certain for rules it recorded, and adds what Claude Code does not do on its own.
 
 - **Right after a compaction**, every rule for some files and every prompt rule that was in front of Claude goes back at the next tool result or prompt, without waiting for a matching file. Each subagent gets the same for its own conversation.
-- **A prompt with a rule's word** brings that prompt rule in, once until the next compaction. `ship` does not fire on "relationship".
-- **A rule edited mid-session** is shown again, once, the next time Claude touches one of its files.
+- **A prompt rule comes in when it applies.** Claude sees one line per prompt rule from the start of each conversation, like "before anything is released", and reads the rule when that is what it is about to do. "Ship it", a typo, another language, or a task that gets to a release by itself all count. Each subagent sees the lines too.
+- **A rule edited mid-session** is shown again, once: a rule for some files the next time Claude touches one of them, a prompt rule with your next message.
 
-The first touch of a matching file adds nothing, because Claude Code loads the rule then. Rules that always load are Claude Code's too. While nothing is owed, Claude reads nothing extra. After a compaction the hook leaves out a rule Claude Code itself put back once the compaction was done. A first shell read after a compaction can bring both the hook's copy and Claude Code's.
+The first touch of a matching file adds nothing, because Claude Code loads the rule then. Rules that always load are Claude Code's too. A project without prompt rules gets no lines. After a compaction the hook leaves out a rule Claude Code itself put back once the compaction was done. A first shell read after a compaction can bring both the hook's copy and Claude Code's.
+
+A prompt rule written before version 3.4.0, with a `prompt` list of words, keeps working as it is: Claude gets the words as what the rule is about. `/live-rules:audit-rules` offers a `when` line for it.
 
 Prompt rules live in your project like any rule, but Claude Code does not read their folder, so they work only where this plugin is installed.
 

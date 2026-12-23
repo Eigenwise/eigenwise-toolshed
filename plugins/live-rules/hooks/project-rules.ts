@@ -1,7 +1,7 @@
 import { compilePathPatterns } from '../scripts/path-match.mjs'
 import type { FileMatcher } from '../scripts/path-match.mjs'
-import { promptMatchers } from '../scripts/prompt-entries.mjs'
 import { effectivePatterns, parseRuleText } from '../scripts/rule-frontmatter.mjs'
+import { whenItApplies } from '../scripts/when-it-applies.mjs'
 
 export const RULES_FOLDER = '.claude/rules'
 export const PROMPT_RULES_FOLDER = '.claude/prompt-rules'
@@ -12,7 +12,7 @@ const CODEBASE_MAP_CARDS = `${RULES_FOLDER}/map/`
 
 type RuleText = { file: string; body: string; hash: string }
 export type PathRule = RuleText & { kind: 'paths'; patterns: readonly string[]; coversFile: FileMatcher }
-export type PromptRule = RuleText & { kind: 'prompt'; matchers: readonly RegExp[] }
+export type PromptRule = RuleText & { kind: 'prompt'; when: string }
 export type ProjectRule = PathRule | PromptRule
 
 export type FolderEntry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number }
@@ -51,10 +51,10 @@ export const pathRuleOf = (file: string, text: string): PathRule | undefined => 
 
 export const promptRuleOf = (file: string, text: string): PromptRule | undefined => {
   const parsed = parsedOrUndefined(text)
-  const matchers = parsed === undefined ? [] : promptMatchers(parsed.data['prompt'])
-  if (parsed === undefined || matchers.length === 0) return undefined
+  const when = parsed === undefined ? undefined : whenItApplies(parsed.data)
+  if (parsed === undefined || when === undefined) return undefined
 
-  return { kind: 'prompt', file, body: parsed.body, hash: contentHash(text), matchers }
+  return { kind: 'prompt', file, body: parsed.body, hash: contentHash(text), when }
 }
 
 type ListedFile = { file: string; version: string }
