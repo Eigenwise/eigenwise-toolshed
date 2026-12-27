@@ -6,6 +6,8 @@ A Claude Code plugin for Windows. The first chat in a new git worktree has the s
 
 Claude Code keeps those settings in `.claude/settings.local.json`. On Linux, a chat in a worktree uses the file of the main folder, which is the folder you cloned or created the project in. On Windows it looks in the worktree itself, and a worktree made with `git worktree add` has no such file, because git ignores it. So your plugins are missing there and Claude asks again for what you already allowed.
 
+If you only make worktrees with `claude --worktree`, Claude Code can do part of this by itself: put a [`.worktreeinclude` file](https://code.claude.com/docs/en/worktrees#copy-gitignored-files-into-worktrees) in the project's main folder with the line `.claude/settings.local.json`, and your settings are copied along when the worktree is made. It does nothing for a plain `git worktree add`, and what you allow in the worktree doesn't come back to the main folder. This plugin does both.
+
 With this plugin, Windows does the same as Linux, apart from [a few differences](#what-stays-different). By its documentation a Mac works like Linux; I haven't tried one. On a Mac, on Linux and in WSL the plugin does nothing.
 
 ## Switch it on
