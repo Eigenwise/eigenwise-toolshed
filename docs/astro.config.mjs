@@ -23,7 +23,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Toolshed',
-      description: 'Five Claude Code plugins that make a project easier to work in, with you deciding every change.',
+      description: 'Six Claude Code plugins that make a project easier to work in, with you deciding every change.',
       logo: { src: './src/assets/toolshed-mark.svg', alt: '' },
       favicon: '/favicon.svg',
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
@@ -39,7 +39,7 @@ export default defineConfig({
         starlightLlmsTxt({
           projectName: 'Toolshed',
           description:
-            'Toolshed is a marketplace of five Claude Code plugins: Sidequest (a work board in plain files, with model routing), Quartermaster (workspace setup and a one-change-at-a-time improvement loop), Codebase Mapper, Live Rules and Observability (a local record of what each turn cost). Every plugin works alone. State lives in plain files in the project.',
+            'Toolshed is a marketplace of six Claude Code plugins: Sidequest (a work board in plain files, with model routing), Quartermaster (workspace setup and a one-change-at-a-time improvement loop), Codebase Mapper, Live Rules, Observability (a local record of what each turn cost) and Worktree Settings (your own project settings in every git worktree on Windows). Every plugin works alone. State lives in plain files in the project.',
           details: [
             '## For agents reading this file',
             '',

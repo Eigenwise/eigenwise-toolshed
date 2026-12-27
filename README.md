@@ -15,6 +15,7 @@ The docs are at [eigenwise.github.io/eigenwise-toolshed](https://eigenwise.githu
 | **codebase-mapper** | A map of your codebase as native path-scoped rules, so the right card loads when Claude touches that area. |
 | **live-rules** | Write and audit `.claude/rules/` files without guessing the format. |
 | **observability** | A local record of what each turn cost: one line per finished turn, per project, on your machine. Off until you switch it on. |
+| **worktree-settings** | On Windows, gives a new git worktree the plugins, approvals, variables and hooks you keep for yourself in a project. What you allow in one worktree counts in the whole project. |
 
 Each one works alone. Install only Sidequest and you get the board, the planning and model routing with zero setup.
 
@@ -32,7 +33,7 @@ claude plugin marketplace add Eigenwise/eigenwise-toolshed
 claude plugin install quartermaster@eigenwise-toolshed
 ```
 
-You can also install only `sidequest@eigenwise-toolshed`. Nothing needs Quartermaster.
+You can also install only `sidequest@eigenwise-toolshed`. Nothing needs Quartermaster. `worktree-settings` is switched on per project, and needs git 2.54 or newer for the first chat: [its README](plugins/worktree-settings/README.md) has the steps.
 
 ## First thing to try
 
@@ -65,7 +66,7 @@ Found something wrong? Open an issue on [Eigenwise/eigenwise-toolshed](https://g
 
 ## Longer pages
 
-- Each plugin's own README: [quartermaster](plugins/quartermaster/README.md), [sidequest](plugins/sidequest/README.md), [codebase-mapper](plugins/codebase-mapper/README.md), [live-rules](plugins/live-rules/README.md), [observability](plugins/observability/README.md).
+- Each plugin's own README: [quartermaster](plugins/quartermaster/README.md), [sidequest](plugins/sidequest/README.md), [codebase-mapper](plugins/codebase-mapper/README.md), [live-rules](plugins/live-rules/README.md), [observability](plugins/observability/README.md), [worktree-settings](plugins/worktree-settings/README.md).
 - [ARCHITECTURE.md](ARCHITECTURE.md): the design contract.
 - [SCOPE.md](SCOPE.md): the bar a new mechanism has to clear. `.out-of-scope/` lists what was decided against, with reasons.
 
