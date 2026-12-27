@@ -1,0 +1,23 @@
+---
+import DefaultFooter from '@astrojs/starlight/components/Footer.astro';
+---
+
+<DefaultFooter><slot /></DefaultFooter>
+<p class="support">
+  The Toolshed is free and MIT-licensed. If it saves you time, <a href="https://ko-fi.com/eigenwise">a coffee</a> or
+  <a href="https://github.com/sponsors/Eigenwise">a GitHub sponsorship</a> helps me keep building and maintaining it.
+</p>
+
+<style>
+  .support {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--sl-color-hairline);
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+
+  .support a {
+    color: var(--sl-color-text-accent);
+  }
+</style>

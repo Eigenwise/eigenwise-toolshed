@@ -27,6 +27,8 @@ export default defineConfig({
       logo: { src: './src/assets/toolshed-mark.svg', alt: '' },
       favicon: '/favicon.svg',
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
+      social: [{ icon: 'heart', label: 'Sponsor on GitHub', href: 'https://github.com/sponsors/Eigenwise' }],
+      components: { Footer: './src/components/FooterWithSupport.astro' },
       customCss: ['./src/styles/theme.css', './src/styles/mocks.css'],
       expressiveCode: {
         // A command to copy is drawn as plain code. The terminal window look is kept for the text
