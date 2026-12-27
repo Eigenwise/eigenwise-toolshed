@@ -1,0 +1,10 @@
+{
+  "name": "worktree-settings",
+  "version": "0.2.2",
+  "description": "On Windows, gives a new git worktree your own project settings: plugins, approvals, variables and hooks. What you allow in one worktree counts in the whole project.",
+  "license": "MIT",
+  "repository": "https://github.com/Eigenwise/eigenwise-toolshed",
+  "author": {
+    "name": "Eigenwise"
+  }
+}

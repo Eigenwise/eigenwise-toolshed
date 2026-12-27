@@ -48,6 +48,7 @@ Each plugin is standalone. No plugin lists another under `dependencies`. Where t
 | `codebase-mapper` | A codebase map delivered as native path-scoped rules. | skills + tiny mod |
 | `live-rules` | Authoring and audit for native `.claude/rules/`, plus prompt rules Claude reads when their one line applies, and putting path and prompt rules back after a compaction. | skills + tiny mod |
 | `observability` | A local usage ledger per developer: one line per finished turn, a board and a text report. Off until switched on per project. | mod + skill |
+| `worktree-settings` | On Windows, gives git worktrees the project's `.claude/settings.local.json` and brings what is set there back to the main folder. Adds one git hook to the project's own git configuration. | mod |
 
 ## Sidequest contracts
 
