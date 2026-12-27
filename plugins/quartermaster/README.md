@@ -173,3 +173,7 @@ Quartermaster's own tools (the evidence tool and the proposal tool, which also w
 | The day's one new proposal | `~/.claude/quartermaster/drafts/<UTC date>/<time>.<session>.<project-slug>.claim`, one per session that had a draft to write; with no home folder, or one that refuses the write, `.claude/quartermaster/drafts/` in the project, and then the day is per project |
 
 The project files are plain markdown. The folder ignores itself with its own `.gitignore`, because it also holds the saved bytes of files a change touched, your local settings among them. A team that wants to share what was tried, kept and rejected deletes that file.
+
+## Support
+
+Quartermaster is free and MIT-licensed. If it saves you time, [a coffee](https://ko-fi.com/eigenwise) or [a GitHub sponsorship](https://github.com/sponsors/Eigenwise) helps me keep building and maintaining it.

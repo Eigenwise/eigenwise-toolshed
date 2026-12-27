@@ -2,6 +2,8 @@
 
 A Claude Code plugin for Windows. The first chat in a new git worktree has the settings you keep for yourself in a project: your plugins, approvals, variables and hooks. And what you allow in one worktree counts in the whole project.
 
+> **Free and MIT-licensed.** If it saves you time, [sponsoring on GitHub](https://github.com/sponsors/Eigenwise) or [buying me a coffee](https://ko-fi.com/eigenwise) helps me keep building and maintaining it. More in [Support](#support).
+
 Claude Code keeps those settings in `.claude/settings.local.json`. On Linux, a chat in a worktree uses the file of the main folder, which is the folder you cloned or created the project in. On Windows it looks in the worktree itself, and a worktree made with `git worktree add` has no such file, because git ignores it. So your plugins are missing there and Claude asks again for what you already allowed.
 
 With this plugin, Windows does the same as Linux, apart from [a few differences](#what-stays-different). By its documentation a Mac works like Linux; I haven't tried one. On a Mac, on Linux and in WSL the plugin does nothing.
@@ -90,6 +92,14 @@ Without an open chat, the hook goes at the next new worktree. The line in `.git/
 The settings files in the worktrees stay, because approvals that are only there can be in them. `git status` can show them from then on, when nothing else ignores them, so check that you don't commit the keys in them. They also still name this plugin, so a chat there can load it, but it no longer changes anything. Delete a file when you don't need its approvals.
 
 If you switch the plugin on again later, a worktree keeps what it has by then to itself, and gets what it lacks from the main folder.
+
+## Support
+
+Worktree Settings is free and MIT-licensed. If it saves you time, [a coffee](https://ko-fi.com/eigenwise) or [a GitHub sponsorship](https://github.com/sponsors/Eigenwise) helps me keep building and maintaining it.
+
+| Ko-fi | GitHub Sponsors |
+|:-----:|:---------------:|
+| <a href="https://ko-fi.com/eigenwise"><img height="32" alt="Support me on Ko-fi" src="https://ko-fi.com/img/githubbutton_sm.svg"></a> | <a href="https://github.com/sponsors/Eigenwise"><img height="32" alt="Sponsor on GitHub" src="https://img.shields.io/badge/Sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a> |
 
 ## License
 

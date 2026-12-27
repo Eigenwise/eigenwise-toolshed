@@ -141,3 +141,7 @@ claude plugin validate plugins/codebase-mapper
 claude plugin test plugins/codebase-mapper
 node --test plugins/codebase-mapper/scripts/map-status.test.mjs
 ```
+
+## Support
+
+Codebase Mapper is free and MIT-licensed. If it saves you time, [a coffee](https://ko-fi.com/eigenwise) or [a GitHub sponsorship](https://github.com/sponsors/Eigenwise) helps me keep building and maintaining it.

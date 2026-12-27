@@ -110,3 +110,7 @@ A subagent in a worktree of its own is matched against the session's project roo
 After a compaction a rule the host also restored can be in context twice: the hook cannot tell which file a restore holds.
 
 The hook notices a compaction through the `session.compact` event. An organisation that switches that event off loses the put-back after a compaction; the rest still works.
+
+## Support
+
+Live Rules is free and MIT-licensed. If it saves you time, [a coffee](https://ko-fi.com/eigenwise) or [a GitHub sponsorship](https://github.com/sponsors/Eigenwise) helps me keep building and maintaining it.

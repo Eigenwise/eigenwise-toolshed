@@ -1,8 +1,13 @@
 # Toolshed
 
+[![GitHub Sponsors](https://img.shields.io/badge/sponsor-%E2%9D%A4-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Eigenwise)
+[![Ko-fi](https://img.shields.io/badge/ko--fi-buy%20me%20a%20coffee-FF5E5B?style=flat-square&logo=kofi&logoColor=white)](https://ko-fi.com/eigenwise)
+
 > **This version is being deprecated.** The Toolshed is being rebuilt as one experience. The Companion application and the Sidequest version 8 changes that came with it were reverted in favour of that rebuild. What you install here is Sidequest as it worked before them, with a plan's questions in the side pane, and Codebase Mapper is listed again. These plugins keep working as they are. New work goes into the rebuild.
 
 A set of Claude Code plugins that set up your workspace, plan the work with you, and route each kind of work to the right model. Files in your project are the source of truth: tickets, proposals and routing tables are markdown and JSON you can open and edit. You decide what gets built, once, after the agent has read the code and come back with what it found. Changes to your setup only happen with your yes, one at a time, and each one can be rolled back.
+
+> **Free and MIT-licensed.** If the Toolshed saves you time, [sponsoring on GitHub](https://github.com/sponsors/Eigenwise) or [buying me a coffee](https://ko-fi.com/eigenwise) helps me keep building and maintaining it. More in [Support](#support).
 
 The docs are at [eigenwise.github.io/eigenwise-toolshed](https://eigenwise.github.io/eigenwise-toolshed/).
 
@@ -63,6 +68,14 @@ After some sessions of work, `/quartermaster:resupply` runs one whole improvemen
 ## Status
 
 Found something wrong? Open an issue on [Eigenwise/eigenwise-toolshed](https://github.com/Eigenwise/eigenwise-toolshed/issues).
+
+## Support
+
+The Toolshed is free and MIT-licensed. If it saves you time, [a coffee](https://ko-fi.com/eigenwise) or [a GitHub sponsorship](https://github.com/sponsors/Eigenwise) helps me keep building and maintaining it.
+
+| Ko-fi | GitHub Sponsors |
+|:-----:|:---------------:|
+| <a href="https://ko-fi.com/eigenwise"><img height="32" alt="Support me on Ko-fi" src="https://ko-fi.com/img/githubbutton_sm.svg"></a> | <a href="https://github.com/sponsors/Eigenwise"><img height="32" alt="Sponsor on GitHub" src="https://img.shields.io/badge/Sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a> |
 
 ## Longer pages
 
