@@ -174,3 +174,7 @@ Sidequest works with the host's experimental Code Mode, where the model runs its
 - Board text search, so duplicates are found by reading the list.
 - Resuming a crashed wave from a session other than the one that started it.
 - Cost per ticket on the board.
+
+## Support
+
+Sidequest is free and MIT-licensed. If it saves you time, [a coffee](https://ko-fi.com/eigenwise) or [a GitHub sponsorship](https://github.com/sponsors/Eigenwise) helps me keep building and maintaining it.

@@ -94,3 +94,7 @@ claude plugin validate plugins/observability
 claude plugin test plugins/observability
 node --test plugins/observability/scripts/summarize.test.mjs plugins/observability/scripts/board-page.test.mjs
 ```
+
+## Support
+
+Observability is free and MIT-licensed. If it saves you time, [a coffee](https://ko-fi.com/eigenwise) or [a GitHub sponsorship](https://github.com/sponsors/Eigenwise) helps me keep building and maintaining it.
